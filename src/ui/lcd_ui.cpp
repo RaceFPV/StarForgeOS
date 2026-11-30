@@ -1198,7 +1198,21 @@ void LcdUI::uiTask(void* parameter) {
         // This matches the Waveshare demo approach - use the buffer directly
         // In direct_mode, LVGL renders directly to our allocated buffer
         if (ui && LcdUI::buf) {
-            lcd_panel_draw(0, 0, 240, 320, LcdUI::buf);
+            // Blitting the whole frame on every 5 ms tick asked the bus for four
+            // frames' worth of traffic per frame time: transactions timed out
+            // mid-frame and only the first chunk (80 rows, a third of the panel)
+            // ever reached the glass. Blit at a rate the bus can sustain, in
+            // bands sized to max_transfer_sz, and skip rather than queue.
+            static uint32_t last_blit = 0;
+            const uint32_t now_ms = hal_millis();
+            const bool touched = (now_ms - ui->_lastTouchTime) < 1500;
+            const uint32_t period = touched ? 33u : 50u;   // 30 fps, 20 fps idle
+            if (now_ms - last_blit >= period) {
+                last_blit = now_ms;
+                for (int by = 0; by < 320; by += 80) {
+                    lcd_panel_draw(0, by, 240, 80, LcdUI::buf + (by * 240));
+                }
+            }
         }
 #endif
         
