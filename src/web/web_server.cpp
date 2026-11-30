@@ -5,7 +5,7 @@
 #include "config/config.h"
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
-#include "link/sf_link.h"
+#include "link/receiver_source.h"
 #include "platform/nvs_store.h"
 #include <cstdio>
 #include <freertos/FreeRTOS.h>
@@ -255,6 +255,15 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
         "\"enter_rssi\":%u,\"exit_rssi\":%u,\"threshold\":%u,\"crossing\":%s",
         (*_raceActive ? "racing" : "ready"), lapCount, uptime, current_rssi, frequency,
         enter_rssi, exit_rssi, enter_rssi, crossing ? "true" : "false");
+
+    // Which receiver is in use, and how many seats it provides.
+    if (ReceiverRouter* r = receiver_global::instance()) {
+        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 140)) {
+            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
+                ",\"receiver\":\"%s\",\"seats\":%u,\"receiver_lost\":%s",
+                r->name(), r->seatCount(), r->lost() ? "true" : "false");
+        }
+    }
 
 #if USE_C5_DAUGHTERBOARD
     // Daughterboard identity, when one has answered.

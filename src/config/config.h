@@ -3,6 +3,12 @@
 
 #define SF_FW_VERSION "3.0.0"
 
+// Which receiver paths a board can use. A board declares its caps; the
+// receiver router (src/link/receiver_source.cpp) decides at boot which one
+// is actually present. Still single-pilot on the SPI path.
+#define RECEIVER_SPI_RX5808  (1u << 0)
+#define RECEIVER_C5_LINK     (1u << 1)
+
 // Hardware pin definitions - board-specific
 #if defined(CONFIG_IDF_TARGET_ESP32C6)
     // ESP32-C6 (WiFi 6, single-core RISC-V)
@@ -69,6 +75,7 @@
     // C5 daughterboard link. Matches FPVGate's wiring: host UART0 (GPIO43/44) to
     // the XIAO's D4/D5. See docs/DAUGHTERBOARD_PROTOCOL.md.
     #define USE_C5_DAUGHTERBOARD  1
+    #define RECEIVER_CAPS         (RECEIVER_SPI_RX5808 | RECEIVER_C5_LINK)
     #define C5_LINK_TX_PIN       43    // U0TXD -> C5 RX (D4 / GPIO23)
     #define C5_LINK_RX_PIN       44    // U0RXD <- C5 TX (D5 / GPIO24)
     #define C5_LINK_BAUD         921600
@@ -357,4 +364,10 @@
 #endif
 #ifndef C5_LINK_BAUD
 #define C5_LINK_BAUD 921600
+#endif
+
+// Receiver capabilities default to the SPI path, which is what every board did
+// before the link existed.
+#ifndef RECEIVER_CAPS
+#define RECEIVER_CAPS RECEIVER_SPI_RX5808
 #endif
