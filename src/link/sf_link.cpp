@@ -59,6 +59,8 @@ void SfLink::begin() {
            C5_LINK_BAUD);
 }
 
+namespace { constexpr uint32_t HEARTBEAT_MS = 2000; }
+
 void SfLink::poll() {
   const uint32_t now = now_ms();
 
@@ -70,13 +72,18 @@ void SfLink::poll() {
     last_rx = st_.last_rx_ms;
   }
 
-  if (!connected) {
-    if (now - last_hello_ms_ >= HELLO_INTERVAL_MS) {
+  // Heartbeat, not just discovery: the node re-probes after a silence timeout,
+  // and a connected host otherwise sends nothing at all - which looked exactly
+  // like a dead link and made both ends flap every few seconds.
+  {
+    const uint32_t period = connected ? HEARTBEAT_MS : HELLO_INTERVAL_MS;
+    if (now - last_hello_ms_ >= period) {
       last_hello_ms_ = now;
       sendHello();
     }
-    return;
   }
+
+  if (!connected) return;
 
   if (now - last_rx > LOSS_TIMEOUT_MS) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
