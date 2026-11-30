@@ -1416,6 +1416,11 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count
     if (!seats_forced_main_ && lv_scr_act() != seats_screen_) {
         lv_scr_load(seats_screen_);
         _lastSeatsUpdate = 0;               // repaint immediately on switch
+        static uint8_t logged_for = 0;
+        if (logged_for != count) {
+            logged_for = count;
+            log_fmt("LCD: seats grid shown (%u seats)\n", count);
+        }
     }
     if (seats_forced_main_) return;         // keep updating data, leave the screen alone
     if (_lastSeatsUpdate && now - _lastSeatsUpdate < 100) return;
