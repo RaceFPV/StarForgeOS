@@ -108,12 +108,17 @@ floor of 60 and signal of 100 map directly.
 
 | type | name | payload |
 |---|---|---|
-| 0x81 | `HELLO_ACK` | `proto:u8`, `fw:u8×3`, `seats_max:u8`, `seats_active:u8`, `caps:u16` |
+| 0x81 | `HELLO_ACK` | `proto:u8`, `fw:u8×3`, `seats_max:u8`, `seats_active:u8`, `caps:u16`, `link:u8` |
 | 0x82 | `PASS` | `seat:u8`, `flags:u8`, `enter_us:u32`, `exit_us:u32`, `peak:u8` |
 | 0x83 | `LEVELS` | `count:u8`, then (`seat:u8`, `rssi:u8`) × count |
 | 0x84 | `STATUS` | `state:u8`, `code:u8` |
 | 0x85 | `TIME_SYNC_ACK` | `host_us:u32` (echoed), `node_us:u32` |
 | 0x86 | `NAK` | `code:u8` |
+
+`link` reports which UART pair the node adopted: `0` = GPIO11/12 (D6/D7,
+FPVGate standard), `1` = GPIO23/24 (D4/D5, legacy), `2` = other/unknown. The
+settings page shows it, so a mis-wired harness is obvious instead of silent —
+this matters because the harness pinout is expected to change.
 
 `PASS.enter_us` is the moment the level crossed ENTER (the gate break) and is the
 value lap timing uses; `exit_us` closes the pass. `peak` is the maximum level
@@ -174,7 +179,7 @@ bypassed for sync replies (they are answered immediately).
 
 | phase | scope | exit criteria |
 |---|---|---|
-| **P0** | Console move, UART link, `HELLO`/`HELLO_ACK`, version shown in UI | Host reports `C5 fw 2.1.x, 8 seats` on the settings page; survives 100 plug/unplug cycles without a stuck state |
+| **P0** | Console move, UART link, **dual-pair auto-detect**, `HELLO`/`HELLO_ACK`, version shown in UI | Host reports `C5 fw 2.1.x, 8 seats` on the settings page; survives 100 plug/unplug cycles without a stuck state |
 | **P1** | `SET_SEATS` (4), `SET_FREQ`, `LEVELS`, RSSI bars on touch + web | Four seats show live levels within 1 s of boot; level noise matches the C5's own measurement (sd < 1 count) |
 | **P2** | `SET_THRESHOLDS`, `ARM`, `PASS`, lap timing per seat | Four restarts of one VTX produce exactly four laps, zero phantom laps in 100 s of steady carrier — the same test the C5 passes standalone |
 | **P3** | 8 seats, hot-plug recovery, `STATUS`/`NAK` surfacing | 8 seats at ~940 Hz/seat with no dropped passes over 10 minutes |
@@ -203,3 +208,4 @@ bypassed for sync replies (they are answered immediately).
 | Two XIAO UART pairs auto-detected | FPVGate standardised on D6/D7 but keeps D4/D5 as legacy and refuses cross-wiring images; listening on both keeps a flashed board swappable either way |
 | Harness mirrors FPVGate's pin choices | a user can replace the software on either end without rewiring; the host pins follow FPVGate's DevKitC/ETH convention (GPIO43/44) |
 | 5 V from the host, not 3V3 | the C5's radio start-up burst exceeds the S3 regulator's capacity — FPVGate hit exactly this |
+| Dual-pair detection in P0, not P3 | the harness pinout is expected to move to FPVGate's D6/D7 standard, so making the firmware indifferent first turns that change into a solder joint instead of a code change |
