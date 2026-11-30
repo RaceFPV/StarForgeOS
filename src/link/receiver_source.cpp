@@ -1,13 +1,12 @@
 #include "link/receiver_source.h"
 
-#include "esp_log.h"
 #include "esp_timer.h"
 
+#include "platform/hal.h"
 #include "config/config.h"
 #include "platform/nvs_store.h"
 
 namespace {
-constexpr char TAG[] = "Receiver";
 constexpr char kPrefKey[] = "rx_src";
 ReceiverRouter* g_router = nullptr;
 
@@ -72,10 +71,10 @@ void ReceiverRouter::settle(ReceiverSource src, const char* why) {
   active_ = src;
   settled_ = true;
   if (src == ReceiverSource::None) {
-    ESP_LOGW(TAG, "receiver: none (%s) - no StarForge-compatible daughterboard "
+    log_fmt("receiver: none (%s) - no StarForge-compatible daughterboard \n"
                   "answered and no SPI pins configured", why);
   } else {
-    ESP_LOGI(TAG, "receiver: %s, %u seat%s (%s)", name(), seatCount(),
+    log_fmt("receiver: %s, %u seat%s (%s)\n", name(), seatCount(),
              seatCount() == 1 ? "" : "s", why);
   }
 }

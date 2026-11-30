@@ -5,16 +5,14 @@
 #include <mutex>
 
 #include "driver/uart.h"
-#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "platform/hal.h"
 #include "config/config.h"
 
 namespace {
-
-constexpr char TAG[] = "SfLink";
 constexpr uart_port_t LINK_PORT = UART_NUM_1;
 constexpr int LINK_RX_BUF = 1024;
 constexpr uint32_t HELLO_INTERVAL_MS = 500;
@@ -49,7 +47,7 @@ void SfLink::begin() {
 
   esp_err_t err = uart_driver_install(LINK_PORT, LINK_RX_BUF, 0, 0, nullptr, 0);
   if (err != ESP_OK) {
-    ESP_LOGE(TAG, "uart_driver_install failed: %s", esp_err_to_name(err));
+    log_fmt("uart_driver_install failed: %s\n", esp_err_to_name(err));
     return;
   }
   uart_param_config(LINK_PORT, &cfg);
@@ -57,7 +55,7 @@ void SfLink::begin() {
                UART_PIN_NO_CHANGE);
 
   xTaskCreate(rxTask, "c5link_rx", 4096, this, 5, nullptr);
-  ESP_LOGI(TAG, "link up: TX=%d RX=%d %d baud", C5_LINK_TX_PIN, C5_LINK_RX_PIN,
+  log_fmt("link up: TX=%d RX=%d %d baud\n", C5_LINK_TX_PIN, C5_LINK_RX_PIN,
            C5_LINK_BAUD);
 }
 
@@ -84,7 +82,7 @@ void SfLink::poll() {
     std::lock_guard<std::mutex> lock(mu_);
     if (st_.connected) {
       st_.connected = false;
-      ESP_LOGW(TAG, "daughterboard lost (%u ms without a frame)", now - last_rx);
+      log_fmt("daughterboard lost (%u ms without a frame)\n", now - last_rx);
     }
   }
 }
@@ -209,11 +207,11 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
   if (became_connected) {
     const SfLinkStatus s = status();
     if (!s.version_ok) {
-      ESP_LOGE(TAG, "protocol mismatch: node speaks v%u, host speaks v%u", s.proto,
+      log_fmt("protocol mismatch: node speaks v%u, host speaks v%u\n", s.proto,
                sflink::PROTO_VER);
       return;
     }
-    ESP_LOGI(TAG, "daughterboard up: C5 %u.%u.%u, %u/%u seats, link_pair=%u",
+    log_fmt("daughterboard up: C5 %u.%u.%u, %u/%u seats, link_pair=%u\n",
              s.fw_major, s.fw_minor, s.fw_patch, s.seats_active, s.seats_max,
              s.link_pair);
     setSeats(kDefaultFreqs, s.seats_active ? s.seats_active : 8);
