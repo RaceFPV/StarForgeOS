@@ -1357,20 +1357,28 @@ void LcdUI::setSelectedSeat(uint8_t seat) {
     }
 }
 
+void LcdUI::setSeatBumpCallback(void (*cb)(uint8_t)) { _seatBumpCallback = cb; }
+
 void LcdUI::tileEventCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
     if (!ui) return;
-    const uintptr_t seat = reinterpret_cast<uintptr_t>(lv_event_get_param(e));
-    (void)seat;
-    // The seat index comes from the tile that fired; resolve it by pointer.
     lv_obj_t* target = lv_event_get_target(e);
+
+    uint8_t seat = 0xFF;
     for (uint8_t i = 0; i < 8; ++i) {
-        if (ui->tiles_[i] == target) {
-            ui->setSelectedSeat(i);
-            if (ui->_seatSelectCallback) ui->_seatSelectCallback(i);
-            break;
-        }
+        if (ui->tiles_[i] == target) { seat = i; break; }
     }
+    if (seat == 0xFF) return;
+
+    if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
+        // Retune in place; the label follows on the next update.
+        if (ui->_seatBumpCallback) ui->_seatBumpCallback(seat);
+        ui->_lastSeatsUpdate = 0;
+        return;
+    }
+
+    ui->setSelectedSeat(seat);
+    if (ui->_seatSelectCallback) ui->_seatSelectCallback(seat);
     ui->showMainScreen();
 }
 
@@ -1395,6 +1403,7 @@ void LcdUI::createSeatsScreen() {
         lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_CLICKED, this);
+        lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_LONG_PRESSED, this);
         tiles_[i] = tile;
 
         lv_obj_t* rssi = lv_label_create(tile);
@@ -1425,7 +1434,8 @@ void LcdUI::createSeatsScreen() {
     setSelectedSeat(seat_selected_);
 }
 
-void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count) {
+void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
+                        const uint16_t* mhz, uint8_t count) {
     if (count <= 1) {
         seats_forced_main_ = false;
         if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
@@ -1459,7 +1469,11 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count
 
         lv_label_set_text_fmt(seat_rssi_[i], "%u", level);
         if (seat_bar_[i]) lv_bar_set_value(seat_bar_[i], level, LV_ANIM_OFF);
-        if (seat_laps_[i]) lv_label_set_text_fmt(seat_laps_[i], "P%u\xC2\xB7 %u", i + 1, l);
+        if (seat_laps_[i]) {
+            const uint16_t f = (mhz && i < count) ? mhz[i] : 0;
+            if (f) lv_label_set_text_fmt(seat_laps_[i], "P%u %u\xC2\xB7%u", i + 1, f, l);
+            else lv_label_set_text_fmt(seat_laps_[i], "P%u\xC2\xB7%u", i + 1, l);
+        }
 
         if (laps && i < count && l > seat_last_laps_[i]) {
             seat_last_laps_[i] = l;

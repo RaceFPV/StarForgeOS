@@ -94,6 +94,27 @@ void Session::updateFromLink(uint8_t seats) {
   }
 }
 
+bool Session::bumpSeatFrequency(uint8_t seat) {
+  ReceiverRouter* router = receiver_global::instance();
+  if (!router || router->active() != ReceiverSource::C5Link) return false;
+  SfLink* link = router->link();
+  if (!link || !link->status().connected || seat >= 8) return false;
+
+  // Raceband R1..R8. The node holds these per seat; stepping here keeps the
+  // touchscreen to one gesture and no extra screen.
+  static const uint16_t kRaceband[8] = {5658, 5695, 5732, 5769,
+                                        5806, 5843, 5880, 5917};
+  const uint16_t current = link->seatMHz(seat);
+  int idx = -1;
+  for (int i = 0; i < 8; ++i) {
+    if (kRaceband[i] == current) { idx = i; break; }
+  }
+  const uint16_t next = kRaceband[(idx + 1) % 8];
+  const bool ok = link->setFrequency(seat, next);
+  if (ok) seats_[seat].mhz = next;
+  return ok;
+}
+
 SeatSnapshot Session::seat(uint8_t i) const {
   if (i >= 8) return SeatSnapshot{};
   return seats_[i];

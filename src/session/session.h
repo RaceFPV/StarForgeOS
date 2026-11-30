@@ -35,6 +35,10 @@ class Session {
   void update();
 
   uint8_t seatCount() const { return seat_count_; }
+  // Step a seat up one Raceband channel (wraps at R8) and tell the node.
+  // Returns false when the active receiver is not the link.
+  bool bumpSeatFrequency(uint8_t seat);
+
   // Which pilot the touchscreen settings act on (0-based).
   void selectSeat(uint8_t seat) { selected_ = seat < 8 ? seat : 0; }
   uint8_t selectedSeat() const { return selected_; }

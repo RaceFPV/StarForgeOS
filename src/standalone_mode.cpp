@@ -155,6 +155,10 @@ void StandaloneMode::begin(TimingCore* timingCore) {
         _lcdUI->setSeatSelectCallback([](uint8_t seat) {
             if (Session* sess = session_global::instance()) sess->selectSeat(seat);
         });
+        // Long-press a tile: step that pilot up a Raceband channel.
+        _lcdUI->setSeatBumpCallback([](uint8_t seat) {
+            if (Session* sess = session_global::instance()) sess->bumpSeatFrequency(seat);
+        });
 #endif
 
         // Initialize settings display
@@ -205,12 +209,14 @@ void StandaloneMode::process() {
                 const uint8_t n = sess->seatCount();
                 uint8_t rssi[8] = {0};
                 uint16_t laps[8] = {0};
+                uint16_t mhz[8] = {0};
                 for (uint8_t i = 0; i < n && i < 8; ++i) {
                     const SeatSnapshot seat = sess->seat(i);
                     rssi[i] = seat.rssi;
                     laps[i] = seat.laps;
+                    mhz[i] = seat.mhz;
                 }
-                _lcdUI->updateSeats(rssi, laps, n);
+                _lcdUI->updateSeats(rssi, laps, mhz, n);
             }
         }
     }
