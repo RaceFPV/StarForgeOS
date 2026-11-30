@@ -36,6 +36,15 @@ class SfLink {
   bool disarm();
   bool timeSync(uint32_t host_us);
 
+  // Per-seat telemetry from LEVELS/PASS. Safe to call from any task.
+  uint8_t level(uint8_t seat) const;
+  uint16_t laps(uint8_t seat) const;
+  uint8_t peak(uint8_t seat) const;
+  uint32_t lastPassMs(uint8_t seat) const;
+  uint16_t seatMHz(uint8_t seat) const;
+  uint8_t enterThreshold() const;
+  uint8_t exitThreshold() const;
+
   // Text for a status line, e.g. "C5 2.1.3 / 8 seats / GPIO43-44".
   void describe(char* out, unsigned cap) const;
 
@@ -44,11 +53,22 @@ class SfLink {
   void handleFrame(const sflink::Decoder& d);
   bool send(uint8_t type, const uint8_t* payload, uint8_t len);
 
-  mutable std::mutex mu_;
+  // recursive: handleFrame holds it while replying through send()
+  mutable std::recursive_mutex mu_;
   SfLinkStatus st_;
   uint8_t seq_ = 0;
   uint32_t last_hello_ms_ = 0;
   bool started_ = false;
+
+  // Latest per-seat telemetry. Written from the RX task, read from anywhere,
+  // hence the same mutex as the status.
+  uint8_t level_[8] = {};
+  uint16_t laps_[8] = {};
+  uint8_t peak_[8] = {};
+  uint32_t pass_ms_[8] = {};
+  uint16_t mhz_[8] = {};
+  uint8_t enter_ = 0;
+  uint8_t exit_ = 0;
 };
 
 namespace sflink_global {

@@ -4,6 +4,7 @@
 #include "timing_core.h"
 #include "standalone_mode.h"
 #include "link/receiver_source.h"
+#include "session/session.h"
 #include <nvs_flash.h>
 #include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
@@ -60,6 +61,7 @@ int8_t g_lcd_backlight = LCD_BACKLIGHT;
 // Global objects
 TimingCore timing;
 static ReceiverRouter receiver;
+static Session session;
 StandaloneMode standalone;
 
 #if ENABLE_POWER_BUTTON
@@ -180,6 +182,7 @@ void setup() {
   hal_delay_ms(500);
   timing.begin();
   receiver.begin();
+  session.begin(&timing);
   timing.setActivated(true);
   log_line("Timing core activated and running");
 }
@@ -192,6 +195,7 @@ void loop() {
   
   timing.process();
   receiver.poll();
+  session.update();
   standalone.process();
   taskYIELD();
 }

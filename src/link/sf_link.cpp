@@ -65,7 +65,7 @@ void SfLink::poll() {
   bool connected;
   uint32_t last_rx;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     connected = st_.connected;
     last_rx = st_.last_rx_ms;
   }
@@ -79,7 +79,7 @@ void SfLink::poll() {
   }
 
   if (now - last_rx > LOSS_TIMEOUT_MS) {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     if (st_.connected) {
       st_.connected = false;
       log_fmt("daughterboard lost (%u ms without a frame)\n", now - last_rx);
@@ -88,17 +88,25 @@ void SfLink::poll() {
 }
 
 SfLinkStatus SfLink::status() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  std::lock_guard<std::recursive_mutex> lock(mu_);
   return st_;
 }
 
 bool SfLink::send(uint8_t type, const uint8_t* payload, uint8_t len) {
   uint8_t frame[sflink::MAX_FRAME];
-  const uint8_t seq = seq_++;
+
+  // Only the sequence counter needs the lock. Holding mu_ across
+  // uart_write_bytes() stalls every reader (Session, poll, the web) whenever the
+  // TX ring is full - which is exactly when a status call wants the lock too.
+  uint8_t seq;
+  {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    seq = seq_++;
+  }
+
   const size_t n = sflink::encode(type, seq, payload, len, frame, sizeof(frame));
   if (!n) return false;
 
-  std::lock_guard<std::mutex> lock(mu_);
   const int written = uart_write_bytes(LINK_PORT, frame, n);
   return written == static_cast<int>(n);
 }
@@ -113,6 +121,10 @@ bool SfLink::setSeats(const uint16_t* mhz, uint8_t count) {
     p[1 + i * 2] = static_cast<uint8_t>(mhz[i] >> 8);  // big-endian, as specified
     p[2 + i * 2] = static_cast<uint8_t>(mhz[i] & 0xFF);
   }
+  {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    for (uint8_t i = 0; i < count; ++i) mhz_[i] = mhz[i];
+  }
   return send(sflink::T_SET_SEATS, p, static_cast<uint8_t>(1 + count * 2));
 }
 
@@ -122,6 +134,13 @@ bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
 }
 
 bool SfLink::setThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
+  if (seat == 0) {
+    // send() takes the mutex; recording here must not hold it across the call.
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    enter_ = enter;
+    exit_ = exit;
+  }
+  // send() is called after the scope above closes.
   uint8_t p[3] = {seat, enter, exit};
   return send(sflink::T_SET_THRESHOLDS, p, sizeof(p));
 }
@@ -169,7 +188,7 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
   bool became_connected = false;
 
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     st_.last_rx_ms = now_ms();
 
     switch (d.type()) {
@@ -197,6 +216,29 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
         if (n >= 2) st_.last_error = p[1];
         st_.frames_ok++;
         break;
+      case sflink::T_LEVELS: {
+        // {count, (seat, rssi)*count}
+        if (n < 1) { st_.frames_bad++; return; }
+        const uint8_t count = p[0];
+        if (n < (uint8_t)(1 + count * 2)) { st_.frames_bad++; return; }
+        // mu_ is already held by handleFrame's outer lock.
+        for (uint8_t i = 0; i < count && i < 8; ++i) {
+          const uint8_t seat = p[1 + i * 2];
+          if (seat < 8) level_[seat] = p[2 + i * 2];
+        }
+        st_.frames_ok++;
+        break;
+      }
+      case sflink::T_PASS: {
+        // {seat, flags, enter_us(4), exit_us(4), peak}
+        if (n < 11 || p[0] >= 8) { st_.frames_bad++; return; }
+        // mu_ is already held by handleFrame's outer lock.
+        laps_[p[0]]++;
+        peak_[p[0]] = p[10];
+        pass_ms_[p[0]] = now_ms();
+        st_.frames_ok++;
+        break;
+      }
       default:
         // PASS/LEVELS arrive in P2; counting them now keeps the log honest.
         st_.frames_ok++;
@@ -216,4 +258,44 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
              s.link_pair);
     setSeats(kDefaultFreqs, s.seats_active ? s.seats_active : 8);
   }
+}
+
+uint8_t SfLink::level(uint8_t seat) const {
+  if (seat >= 8) return 0;
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return level_[seat];
+}
+
+uint16_t SfLink::laps(uint8_t seat) const {
+  if (seat >= 8) return 0;
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return laps_[seat];
+}
+
+uint8_t SfLink::peak(uint8_t seat) const {
+  if (seat >= 8) return 0;
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return peak_[seat];
+}
+
+uint32_t SfLink::lastPassMs(uint8_t seat) const {
+  if (seat >= 8) return 0;
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return pass_ms_[seat];
+}
+
+uint16_t SfLink::seatMHz(uint8_t seat) const {
+  if (seat >= 8) return 0;
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return mhz_[seat];
+}
+
+uint8_t SfLink::enterThreshold() const {
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return enter_;
+}
+
+uint8_t SfLink::exitThreshold() const {
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return exit_;
 }
