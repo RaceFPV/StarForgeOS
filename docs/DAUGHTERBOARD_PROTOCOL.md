@@ -20,21 +20,49 @@ with a 30 ms median filter, which is why the S3 does not poll for levels at
 
 ## 2. Electrical link
 
+This harness deliberately matches FPVGate's, so a user can reflash either end
+without touching a wire.
+
+| FPVGate wiring | C5 RX ← host TX | C5 TX → host RX | FPVGate image |
+|---|---|---|---|
+| XIAO, standard | D7 / GPIO12 | D6 / GPIO11 | `c5mkaio` |
+| **XIAO, legacy (this build)** | **D4 / GPIO23** | **D5 / GPIO24** | `xiaoc5` |
+| Waveshare C5-Zero | GPIO4 | GPIO5 | `c5zero` |
+
+Host side: FPVGate packages its XIAO-S3 boards on D3/D4 (GPIO4/5) and its
+DevKitC-1 / S3-ETH boards on **GPIO43/44**. The Waveshare touch board follows the
+latter, which is what this harness uses:
+
 | signal | C5 (XIAO ESP32-C5) | Host (Waveshare S3) |
 |---|---|---|
 | C5 RX | **D4 = GPIO23** | TX = **GPIO43** (U0TXD) |
 | C5 TX | **D5 = GPIO24** | RX = **GPIO44** (U0RXD) |
-| GND | GND | GND |
+| power | **5V / VUSB** | 5V |
+| ground | GND | GND |
 
-- 3.3 V logic both sides, no level shifting.
-- **GPIO43/44 are UART0 — the host console.** StarForgeOS currently logs there
-  and has no hardware UART driver at all. The console must move to USB
-  Serial/JTAG (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`) before the link is
-  usable; otherwise every `ESP_LOG` line is transmitted into the C5.
-- 921600 8N1, matching `UART_BAUD_RATE` in `src/config/config.h`.
-- The XIAO's own TX/RX silkscreen pins are D6/D7 (GPIO11/12). This harness uses
-  the I2C-labelled pins instead, which is legal on ESP32 (GPIO matrix) but means
-  any third-party firmware placed on this socket must also use GPIO23/24.
+- **Power the C5 from 5 V, never the host's 3V3 pin.** FPVGate documented a C5
+  that never finished booting because the S3's regulator could not supply the
+  radio's start-up burst. Signal pins remain 3.3 V logic only.
+- 921600 8N1, no flow control — the same rate FPVGate uses.
+- **GPIO43/44 are UART0 — the host console.** StarForgeOS logs there today and
+  has no hardware UART driver at all. The console must move to USB Serial/JTAG
+  (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`) before the link is usable, otherwise
+  every `ESP_LOG` line is transmitted into the C5.
+- The XIAO's own TX/RX silkscreen pads are D6/D7 (GPIO11/12); this harness uses
+  the I2C-labelled D4/D5 instead, which is legal through the GPIO matrix.
+- Reset noise: whichever UART instance lands on GPIO23/24 may also carry ROM
+  console output at power-on. The framing already tolerates it (magic search plus
+  CRC), so no special handling is required — but do not interpret the first line
+  of bytes as a valid frame.
+
+### Firmware must accept both XIAO wirings
+
+FPVGate is standardising new boards on D6/D7 while keeping D4/D5 as legacy, and
+refuses to flash an image built for the other wiring. To stay swappable, the C5
+firmware here should open **both** candidate pairs (GPIO11/12 and GPIO23/24) and
+adopt whichever receives a valid frame — no build variant, no jumper. A board
+then works on an old harness, a new one, or a DIY cable, and switching to
+FPVGate needs only a reflash.
 
 ## 3. Frame
 
@@ -172,3 +200,6 @@ bypassed for sync replies (they are answered immediately).
 | Frequencies as plain MHz, not band/channel | one representation, no table duplication; band is a UI concern |
 | Passes as events with node timestamps | 1 kHz polling over UART is impossible; the node already detects passes |
 | Both transports live on the C5 | one firmware serves RotorHazard over USB and StarForgeOS over UART |
+| Two XIAO UART pairs auto-detected | FPVGate standardised on D6/D7 but keeps D4/D5 as legacy and refuses cross-wiring images; listening on both keeps a flashed board swappable either way |
+| Harness mirrors FPVGate's pin choices | a user can replace the software on either end without rewiring; the host pins follow FPVGate's DevKitC/ETH convention (GPIO43/44) |
+| 5 V from the host, not 3V3 | the C5's radio start-up burst exceeds the S3 regulator's capacity — FPVGate hit exactly this |
