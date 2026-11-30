@@ -66,6 +66,12 @@
     #define USE_DMA_ADC         1     // Enabled for best RSSI performance
     #define UART_BAUD_RATE      921600  // USB CDC for serial communication
     #define RSSI_HISTORY_SIZE   10000  // 10,000 samples = ~3.3 minutes @ 50Hz (50 KB) - reduced for S3 memory constraints
+    // C5 daughterboard link. Matches FPVGate's wiring: host UART0 (GPIO43/44) to
+    // the XIAO's D4/D5. See docs/DAUGHTERBOARD_PROTOCOL.md.
+    #define USE_C5_DAUGHTERBOARD  1
+    #define C5_LINK_TX_PIN       43    // U0TXD -> C5 RX (D4 / GPIO23)
+    #define C5_LINK_RX_PIN       44    // U0RXD <- C5 TX (D5 / GPIO24)
+    #define C5_LINK_BAUD         921600
 #elif defined(BOARD_JC2432W328C)
     // JC2432W328C - ESP32-D0WD-V3 with ST7789 LCD (240x320) and CST820 touch
     // This board has a unique pin layout for the integrated display
@@ -337,3 +343,18 @@
 #endif
 
 #endif // CONFIG_H
+
+// C5 daughterboard defaults for boards that do not define them. The link
+// compiles everywhere; only begin() is board-gated.
+#ifndef USE_C5_DAUGHTERBOARD
+#define USE_C5_DAUGHTERBOARD 0
+#endif
+#ifndef C5_LINK_TX_PIN
+#define C5_LINK_TX_PIN 43
+#endif
+#ifndef C5_LINK_RX_PIN
+#define C5_LINK_RX_PIN 44
+#endif
+#ifndef C5_LINK_BAUD
+#define C5_LINK_BAUD 921600
+#endif

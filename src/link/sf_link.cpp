@@ -1,0 +1,221 @@
+#include "link/sf_link.h"
+
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+
+#include "driver/uart.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "config/config.h"
+
+namespace {
+
+constexpr char TAG[] = "SfLink";
+constexpr uart_port_t LINK_PORT = UART_NUM_1;
+constexpr int LINK_RX_BUF = 1024;
+constexpr uint32_t HELLO_INTERVAL_MS = 500;
+constexpr uint32_t LOSS_TIMEOUT_MS = 3000;
+
+// Raceband R1-R8, used only to exercise SET_SEATS during bring-up.
+const uint16_t kDefaultFreqs[8] = {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917};
+
+SfLink* g_link = nullptr;
+
+inline uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+}  // namespace
+
+namespace sflink_global {
+SfLink* instance() { return g_link; }
+void setInstance(SfLink* link) { g_link = link; }
+}  // namespace sflink_global
+
+void SfLink::begin() {
+  if (started_) return;
+  started_ = true;
+  sflink_global::setInstance(this);
+
+  uart_config_t cfg = {};
+  cfg.baud_rate = C5_LINK_BAUD;
+  cfg.data_bits = UART_DATA_8_BITS;
+  cfg.parity = UART_PARITY_DISABLE;
+  cfg.stop_bits = UART_STOP_BITS_1;
+  cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+  cfg.source_clk = UART_SCLK_DEFAULT;
+
+  esp_err_t err = uart_driver_install(LINK_PORT, LINK_RX_BUF, 0, 0, nullptr, 0);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "uart_driver_install failed: %s", esp_err_to_name(err));
+    return;
+  }
+  uart_param_config(LINK_PORT, &cfg);
+  uart_set_pin(LINK_PORT, C5_LINK_TX_PIN, C5_LINK_RX_PIN, UART_PIN_NO_CHANGE,
+               UART_PIN_NO_CHANGE);
+
+  xTaskCreate(rxTask, "c5link_rx", 4096, this, 5, nullptr);
+  ESP_LOGI(TAG, "link up: TX=%d RX=%d %d baud", C5_LINK_TX_PIN, C5_LINK_RX_PIN,
+           C5_LINK_BAUD);
+}
+
+void SfLink::poll() {
+  const uint32_t now = now_ms();
+
+  bool connected;
+  uint32_t last_rx;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    connected = st_.connected;
+    last_rx = st_.last_rx_ms;
+  }
+
+  if (!connected) {
+    if (now - last_hello_ms_ >= HELLO_INTERVAL_MS) {
+      last_hello_ms_ = now;
+      sendHello();
+    }
+    return;
+  }
+
+  if (now - last_rx > LOSS_TIMEOUT_MS) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (st_.connected) {
+      st_.connected = false;
+      ESP_LOGW(TAG, "daughterboard lost (%u ms without a frame)", now - last_rx);
+    }
+  }
+}
+
+SfLinkStatus SfLink::status() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return st_;
+}
+
+bool SfLink::send(uint8_t type, const uint8_t* payload, uint8_t len) {
+  uint8_t frame[sflink::MAX_FRAME];
+  const uint8_t seq = seq_++;
+  const size_t n = sflink::encode(type, seq, payload, len, frame, sizeof(frame));
+  if (!n) return false;
+
+  std::lock_guard<std::mutex> lock(mu_);
+  const int written = uart_write_bytes(LINK_PORT, frame, n);
+  return written == static_cast<int>(n);
+}
+
+bool SfLink::sendHello() { return send(sflink::T_HELLO, nullptr, 0); }
+
+bool SfLink::setSeats(const uint16_t* mhz, uint8_t count) {
+  if (!mhz || count == 0 || count > 8) return false;
+  uint8_t p[1 + 8 * 2];
+  p[0] = count;
+  for (uint8_t i = 0; i < count; ++i) {
+    p[1 + i * 2] = static_cast<uint8_t>(mhz[i] >> 8);  // big-endian, as specified
+    p[2 + i * 2] = static_cast<uint8_t>(mhz[i] & 0xFF);
+  }
+  return send(sflink::T_SET_SEATS, p, static_cast<uint8_t>(1 + count * 2));
+}
+
+bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
+  uint8_t p[3] = {seat, static_cast<uint8_t>(mhz >> 8), static_cast<uint8_t>(mhz & 0xFF)};
+  return send(sflink::T_SET_FREQ, p, sizeof(p));
+}
+
+bool SfLink::setThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
+  uint8_t p[3] = {seat, enter, exit};
+  return send(sflink::T_SET_THRESHOLDS, p, sizeof(p));
+}
+
+bool SfLink::arm() { return send(sflink::T_ARM, nullptr, 0); }
+bool SfLink::disarm() { return send(sflink::T_DISARM, nullptr, 0); }
+
+bool SfLink::timeSync(uint32_t host_us) {
+  uint8_t p[4] = {static_cast<uint8_t>(host_us), static_cast<uint8_t>(host_us >> 8),
+                  static_cast<uint8_t>(host_us >> 16), static_cast<uint8_t>(host_us >> 24)};
+  return send(sflink::T_TIME_SYNC, p, sizeof(p));
+}
+
+void SfLink::describe(char* out, unsigned cap) const {
+  const SfLinkStatus s = status();
+  if (!out || !cap) return;
+  if (!s.connected) {
+    std::snprintf(out, cap, "RF board: not found");
+    return;
+  }
+  const char* pair = (s.link_pair == sflink::LINK_PAIR_STANDARD) ? "GPIO11-12"
+                     : (s.link_pair == sflink::LINK_PAIR_LEGACY) ? "GPIO23-24"
+                                                                 : "link?";
+  std::snprintf(out, cap, "RF board: C5 %u.%u.%u / %u seats / %s", s.fw_major,
+                s.fw_minor, s.fw_patch, s.seats_active, pair);
+}
+
+void SfLink::rxTask(void* arg) {
+  auto* self = static_cast<SfLink*>(arg);
+  sflink::Decoder decoder;
+  uint8_t buf[128];
+
+  for (;;) {
+    const int n = uart_read_bytes(LINK_PORT, buf, sizeof(buf), pdMS_TO_TICKS(20));
+    if (n <= 0) continue;
+    for (int i = 0; i < n; ++i) {
+      if (decoder.push(buf[i])) self->handleFrame(decoder);
+    }
+  }
+}
+
+void SfLink::handleFrame(const sflink::Decoder& d) {
+  const uint8_t* p = d.payload();
+  const uint8_t n = d.len();
+  bool became_connected = false;
+
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    st_.last_rx_ms = now_ms();
+
+    switch (d.type()) {
+      case sflink::T_HELLO_ACK: {
+        if (n < 9) { st_.frames_bad++; return; }
+        const bool was = st_.connected;
+        st_.proto = p[0];
+        st_.fw_major = p[1];
+        st_.fw_minor = p[2];
+        st_.fw_patch = p[3];
+        st_.seats_max = p[4];
+        st_.seats_active = p[5];
+        st_.link_pair = p[8];
+        st_.version_ok = (p[0] == sflink::PROTO_VER);
+        st_.connected = st_.version_ok;
+        st_.frames_ok++;
+        became_connected = st_.connected && !was;
+        break;
+      }
+      case sflink::T_NAK:
+        if (n >= 1) st_.last_error = p[0];
+        st_.frames_ok++;
+        break;
+      case sflink::T_STATUS:
+        if (n >= 2) st_.last_error = p[1];
+        st_.frames_ok++;
+        break;
+      default:
+        // PASS/LEVELS arrive in P2; counting them now keeps the log honest.
+        st_.frames_ok++;
+        break;
+    }
+  }
+
+  if (became_connected) {
+    const SfLinkStatus s = status();
+    if (!s.version_ok) {
+      ESP_LOGE(TAG, "protocol mismatch: node speaks v%u, host speaks v%u", s.proto,
+               sflink::PROTO_VER);
+      return;
+    }
+    ESP_LOGI(TAG, "daughterboard up: C5 %u.%u.%u, %u/%u seats, link_pair=%u",
+             s.fw_major, s.fw_minor, s.fw_patch, s.seats_active, s.seats_max,
+             s.link_pair);
+    setSeats(kDefaultFreqs, s.seats_active ? s.seats_active : 8);
+  }
+}

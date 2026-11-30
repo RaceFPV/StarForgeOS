@@ -5,6 +5,7 @@
 #include "config/config.h"
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
+#include "link/sf_link.h"
 #include "platform/nvs_store.h"
 #include <cstdio>
 #include <freertos/FreeRTOS.h>
@@ -254,6 +255,20 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
         "\"enter_rssi\":%u,\"exit_rssi\":%u,\"threshold\":%u,\"crossing\":%s",
         (*_raceActive ? "racing" : "ready"), lapCount, uptime, current_rssi, frequency,
         enter_rssi, exit_rssi, enter_rssi, crossing ? "true" : "false");
+
+#if USE_C5_DAUGHTERBOARD
+    // Daughterboard identity, when one has answered.
+    if (SfLink* link = sflink_global::instance()) {
+        const SfLinkStatus s = link->status();
+        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 120)) {
+            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
+                ",\"c5\":{\"connected\":%s,\"fw\":\"%u.%u.%u\",\"seats_max\":%u,"
+                "\"seats_active\":%u,\"link_pair\":%u,\"frames_ok\":%lu}",
+                s.connected ? "true" : "false", s.fw_major, s.fw_minor, s.fw_patch,
+                s.seats_max, s.seats_active, s.link_pair, (unsigned long)s.frames_ok);
+        }
+    }
+#endif
 
 #if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
     // Add battery status if available

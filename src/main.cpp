@@ -3,6 +3,7 @@
 #include "config/config_loader.h"
 #include "timing_core.h"
 #include "standalone_mode.h"
+#include "link/sf_link.h"
 #include <nvs_flash.h>
 #include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
@@ -58,6 +59,9 @@ int8_t g_lcd_backlight = LCD_BACKLIGHT;
 
 // Global objects
 TimingCore timing;
+#if USE_C5_DAUGHTERBOARD
+static SfLink c5link;
+#endif
 StandaloneMode standalone;
 
 #if ENABLE_POWER_BUTTON
@@ -177,6 +181,9 @@ void setup() {
   initializeMode();
   hal_delay_ms(500);
   timing.begin();
+#if USE_C5_DAUGHTERBOARD
+  c5link.begin();
+#endif
   timing.setActivated(true);
   log_line("Timing core activated and running");
 }
@@ -188,6 +195,9 @@ void loop() {
 #endif
   
   timing.process();
+#if USE_C5_DAUGHTERBOARD
+  c5link.poll();
+#endif
   standalone.process();
   taskYIELD();
 }
