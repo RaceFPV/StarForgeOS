@@ -6,6 +6,9 @@
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
 #include "link/receiver_source.h"
+#if SF_MULTIPILOT
+#include "session/session.h"
+#endif
 #include "platform/nvs_store.h"
 #include <cstdio>
 #include <freertos/FreeRTOS.h>
@@ -14,7 +17,7 @@
 #include <freertos/task.h>
 
 // Buffer sizes for JSON responses (with safety margins)
-#define JSON_STATUS_BUFFER_SIZE 512      // Status response (most frequent)
+#define JSON_STATUS_BUFFER_SIZE 1024     // Status response; eight seats do not fit in 512
 #define JSON_LAPS_BUFFER_SIZE 16384       // Laps response (100 laps max: ~160 bytes each)
 #define JSON_RSSI_BUFFER_SIZE 32768       // RSSI history (30K samples max: ~20 bytes each)
 #define JSON_CHANNELS_BUFFER_SIZE 2048    // Channels response (static data)
@@ -264,6 +267,25 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
                 r->name(), r->seatCount(), r->lost() ? "true" : "false");
         }
     }
+
+#if SF_MULTIPILOT
+    // Per-seat view. The scalars above remain seat 0, so existing consumers of
+    // this endpoint keep working; this array is additive.
+    if (Session* sess = session_global::instance()) {
+        const uint8_t n = sess->seatCount();
+        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 600)) {
+            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
+                ",\"seat_count\":%u,\"seats_detail\":[", n);
+            for (uint8_t i = 0; i < n && i < 8 && len < (int)(JSON_STATUS_BUFFER_SIZE - 80); ++i) {
+                const SeatSnapshot s = sess->seat(i);
+                len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
+                    "%s{\"s\":%u,\"rssi\":%u,\"laps\":%u,\"peak\":%u,\"mhz\":%u}",
+                    i ? "," : "", s.index, s.rssi, s.laps, s.peak, s.mhz);
+            }
+            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len, "]");
+        }
+    }
+#endif  // SF_MULTIPILOT
 
 #if USE_C5_DAUGHTERBOARD
     // Daughterboard identity, when one has answered.

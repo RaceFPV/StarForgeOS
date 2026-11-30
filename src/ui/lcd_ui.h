@@ -30,6 +30,16 @@ public:
     void updateThreshold(uint8_t threshold);
     void updateBattery(float voltage, uint8_t percentage, bool isCharging = false);  // For custom PCB with voltage divider
     void updateLapTimes(const std::vector<LapData>& laps);  // Update lap times display
+
+#if SF_MULTIPILOT
+    // Multi-pilot grid. count <= 1 switches back to the single-pilot screen,
+    // which is what every RX5808/NovaCore build shows.
+    void updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count);
+    // Tapping a pilot tile goes back to the single-pilot screen (settings,
+    // start/stop live there); the "8P" button returns to the grid.
+    void showMainScreen();
+    void showSeatsScreen();
+#endif
     
     // Link timing core for settings access
     void setTimingCore(TimingCore* core);
@@ -46,6 +56,19 @@ public:
 private:
     CST820* touch;
     TimingCore* _timingCore;  // For accessing RX5808 settings
+
+#if SF_MULTIPILOT
+    void createSeatsScreen();
+    lv_obj_t* main_screen_ = nullptr;
+    lv_obj_t* seats_screen_ = nullptr;
+    lv_obj_t* seat_rssi_[8] = {};
+    lv_obj_t* seat_bar_[8] = {};
+    lv_obj_t* seat_laps_[8] = {};
+    unsigned long _lastSeatsUpdate = 0;
+    bool seats_forced_main_ = false;   // user asked for the main screen
+    lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
+    static void tileEventCb(lv_event_t* e);
+#endif
     
     // LVGL objects
     lv_obj_t* rssi_label;

@@ -888,3 +888,55 @@ body.race-stopped .control-panel {
 .lap-item.new-lap {
     animation: lapFlash 1s ease-in-out;
 }
+
+/* ---- Multi-pilot pilot grid -------------------------------------------- */
+.seats-panel { padding: 10px 12px; }
+.seats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.seat-tile {
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 8px;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+.seat-tile.seat-pass {
+    border-color: #35d07f;
+    background: rgba(53, 208, 127, 0.18);
+}
+.seat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.8em;
+    opacity: 0.85;
+}
+.seat-name { font-weight: 700; letter-spacing: 0.04em; }
+.seat-rssi {
+    font-size: 1.6em;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+.seat-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    margin: 4px 0 2px;
+}
+.seat-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #3fa9f5, #35d07f);
+    transition: width 120ms linear;
+}
+.seat-laps { font-size: 0.78em; opacity: 0.8; }
+
+@media (max-width: 620px) {
+    .seats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .seat-rssi { font-size: 1.3em; }
+}

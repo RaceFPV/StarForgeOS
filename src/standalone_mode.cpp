@@ -1,4 +1,5 @@
 #include "standalone_mode.h"
+#include "session/session.h"
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
 #include "settings/wifi_manager.h"
@@ -186,6 +187,28 @@ void StandaloneMode::begin(TimingCore* timingCore) {
 }
 
 void StandaloneMode::process() {
+#if ENABLE_LCD_UI && SF_MULTIPILOT
+    // Multi-pilot grid, 10 Hz. Single-seat sources fall straight through
+    // to the screen this board has always shown.
+    if (_lcdUI) {
+        static uint32_t last_seats = 0;
+        const uint32_t now_seats = hal_millis();
+        if (now_seats - last_seats >= 100) {
+            last_seats = now_seats;
+            if (Session* sess = session_global::instance()) {
+                const uint8_t n = sess->seatCount();
+                uint8_t rssi[8] = {0};
+                uint16_t laps[8] = {0};
+                for (uint8_t i = 0; i < n && i < 8; ++i) {
+                    const SeatSnapshot seat = sess->seat(i);
+                    rssi[i] = seat.rssi;
+                    laps[i] = seat.laps;
+                }
+                _lcdUI->updateSeats(rssi, laps, n);
+            }
+        }
+    }
+#endif
     // mDNS handles requests automatically in background
 
     // Check for new lap data - only record during active race

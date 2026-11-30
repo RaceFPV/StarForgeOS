@@ -4,6 +4,9 @@
 #include "timing_core.h"
 #include "standalone_mode.h"
 #include "link/receiver_source.h"
+#if SF_MULTIPILOT
+#include "session/session.h"
+#endif
 #include <nvs_flash.h>
 #include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
@@ -60,6 +63,9 @@ int8_t g_lcd_backlight = LCD_BACKLIGHT;
 // Global objects
 TimingCore timing;
 static ReceiverRouter receiver;
+#if SF_MULTIPILOT
+static Session session;
+#endif
 StandaloneMode standalone;
 
 #if ENABLE_POWER_BUTTON
@@ -180,6 +186,9 @@ void setup() {
   hal_delay_ms(500);
   timing.begin();
   receiver.begin();
+#if SF_MULTIPILOT
+  session.begin(&timing);
+#endif
   timing.setActivated(true);
   log_line("Timing core activated and running");
 }
@@ -192,8 +201,17 @@ void loop() {
   
   timing.process();
   receiver.poll();
+#if SF_MULTIPILOT
+  session.update();
+#endif
   standalone.process();
   taskYIELD();
+
+  // The loop never blocks, so the idle task never runs and the task watchdog
+  // fires every few seconds printing a backtrace that looks like a crash.
+  // One tick every 50 iterations is ~2% of a millisecond-scale loop.
+  static uint32_t spin = 0;
+  if (++spin % 50u == 0u) vTaskDelay(1);
 }
 
 void initializeMode() {
