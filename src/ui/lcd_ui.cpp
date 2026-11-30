@@ -1313,11 +1313,6 @@ void LcdUI::brightness_slider_event(lv_event_t* e) {
 
 
 #if SF_MULTIPILOT
-// The screen is 240x320 in portrait, so eight pilots get a 2x4 grid of 112x72
-// tiles: number, level, bar, laps. No chart here - at this size a graph per
-// pilot is unreadable, and the point of this screen is "who is where".
-
-#if SF_MULTIPILOT
 void LcdUI::showMainScreen() {
     seats_forced_main_ = true;
     if (main_screen_) lv_scr_load(main_screen_);
@@ -1330,6 +1325,8 @@ void LcdUI::showSeatsScreen() {
     if (seats_screen_) {
         _lastSeatsUpdate = 0;
         lv_scr_load(seats_screen_);
+        lv_obj_invalidate(seats_screen_);
+        log_line("LCD: seats grid shown\n");
     }
 }
 
@@ -1337,8 +1334,11 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
     if (ui) ui->showMainScreen();
 }
-#endif  // SF_MULTIPILOT
 
+// Eight pilots on a 240x320 panel: a 2x4 grid of 112x72 tiles. Three objects
+// per tile - the container, the level, and a small name/laps line - because the
+// first version's five-object tiles did not all survive construction on this
+// board.
 void LcdUI::createSeatsScreen() {
     seats_screen_ = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(seats_screen_, lv_color_hex(0x000000), 0);
@@ -1361,42 +1361,23 @@ void LcdUI::createSeatsScreen() {
         lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_CLICKED, this);
 
-        lv_obj_t* name = lv_label_create(tile);
-        lv_label_set_text_fmt(name, "P%d", i + 1);
-        lv_obj_set_style_text_font(name, &lv_font_montserrat_12, 0);
-        lv_obj_set_style_text_color(name, lv_color_hex(0x9aa0aa), 0);
-        lv_obj_set_pos(name, 7, 4);
-
         lv_obj_t* rssi = lv_label_create(tile);
         lv_label_set_text(rssi, "0");
         lv_obj_set_style_text_font(rssi, &lv_font_montserrat_16, 0);
         lv_obj_set_style_text_color(rssi, lv_color_hex(0xffffff), 0);
-        lv_obj_align(rssi, LV_ALIGN_TOP_RIGHT, -7, 2);
+        lv_obj_align(rssi, LV_ALIGN_TOP_LEFT, 7, 6);
         seat_rssi_[i] = rssi;
 
-        lv_obj_t* bar = lv_bar_create(tile);
-        lv_obj_set_size(bar, 98, 6);
-        lv_obj_set_pos(bar, 7, 32);
-        lv_bar_set_range(bar, 0, 255);
-        lv_bar_set_value(bar, 0, LV_ANIM_OFF);
-        lv_obj_set_style_bg_color(bar, lv_color_hex(0x26262e), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(bar, lv_color_hex(0x35d07f), LV_PART_INDICATOR);
-        lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
-        lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
-        seat_bar_[i] = bar;
-
-        lv_obj_t* laps = lv_label_create(tile);
-        lv_label_set_text(laps, "0 laps");
-        lv_obj_set_style_text_font(laps, &lv_font_montserrat_12, 0);
-        lv_obj_set_style_text_color(laps, lv_color_hex(0x9aa0aa), 0);
-        lv_obj_set_pos(laps, 7, 46);
-        seat_laps_[i] = laps;
+        lv_obj_t* meta = lv_label_create(tile);
+        lv_label_set_text_fmt(meta, "P%d\xC2\xB7 0", i + 1);
+        lv_obj_set_style_text_font(meta, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(meta, lv_color_hex(0x7f8691), 0);
+        lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 7, -6);
+        seat_laps_[i] = meta;
     }
 }
 
 void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count) {
-    // Single seat: this is an RX5808 board, or the daughterboard is not
-    // reporting more than one pilot. Show the screen it has always shown.
     if (count <= 1) {
         seats_forced_main_ = false;
         if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
@@ -1407,43 +1388,26 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count
     }
     if (btn_seats_) lv_obj_clear_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
 
-    if (!main_screen_) return;              // UI not built yet
-    if (!seats_screen_) createSeatsScreen();
-    if (!seats_screen_) return;
+    // Never take the screen over on its own: an unattended switch that renders
+    // badly looks like a broken timer. "8P" opens the grid, a tap closes it.
+    if (!seats_screen_ || lv_scr_act() != seats_screen_ || seats_forced_main_) return;
 
     const unsigned long now = hal_millis();
-    // Only take over the screen if the user has not deliberately gone back.
-    if (!seats_forced_main_ && lv_scr_act() != seats_screen_) {
-        lv_scr_load(seats_screen_);
-        _lastSeatsUpdate = 0;               // repaint immediately on switch
-        static uint8_t logged_for = 0;
-        if (logged_for != count) {
-            logged_for = count;
-            log_fmt("LCD: seats grid shown (%u seats)\n", count);
-        }
-    }
-    if (seats_forced_main_) return;         // keep updating data, leave the screen alone
-    if (_lastSeatsUpdate && now - _lastSeatsUpdate < 100) return;
+    if (_lastSeatsUpdate && now - _lastSeatsUpdate < 250) return;
     _lastSeatsUpdate = now;
 
     for (uint8_t i = 0; i < 8; ++i) {
         if (!seat_rssi_[i]) continue;
         const uint8_t level = (rssi && i < count) ? rssi[i] : 0;
         lv_label_set_text_fmt(seat_rssi_[i], "%u", level);
-        if (seat_bar_[i]) lv_bar_set_value(seat_bar_[i], level, LV_ANIM_OFF);
-        if (seat_laps_[i] && laps && i < count) {
-            lv_label_set_text_fmt(seat_laps_[i], "%u laps", laps[i]);
+        if (seat_laps_[i]) {
+            const uint16_t l = (laps && i < count) ? laps[i] : 0;
+            lv_label_set_text_fmt(seat_laps_[i], "P%u\xC2\xB7 %u", i + 1, l);
         }
-        // Dim tiles that are not part of the active seat count.
-        if (i >= count) {
-            lv_obj_set_style_text_color(seat_rssi_[i], lv_color_hex(0x3a3a44), 0);
-        } else {
-            lv_obj_set_style_text_color(seat_rssi_[i], lv_color_hex(0xffffff), 0);
-        }
+        lv_obj_set_style_text_color(seat_rssi_[i],
+                                    i < count ? lv_color_hex(0xffffff) : lv_color_hex(0x3a3a44), 0);
     }
 }
 #endif  // SF_MULTIPILOT
 
 #endif // ENABLE_LCD_UI
-
-
