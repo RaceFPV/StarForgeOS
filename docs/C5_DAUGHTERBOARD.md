@@ -75,3 +75,37 @@ Auto / C5 daughterboard / RX5808 (SPI)*.
 - Scope of the current link: discovery, seat count, version and the status
   surfaces. Thresholds, arming, pass events and clock sync are defined on the
   wire and land in P1/P2.
+
+## The web page needs its own flash
+
+The page is served from SPIFFS, not from the application image. Flashing only
+`firmware.bin` leaves the API working and `index.html` missing - the browser gets
+`index.html not found` and everything looks like a firmware fault while `/api/status`
+answers perfectly.
+
+Build and flash it as well:
+
+```bash
+# SPIFFS image sized to the *device's* partition table (1408K at 0x290000)
+pio run -e esp32-s3-touch -t buildfs
+esptool -p <port> -b 921600 write-flash 0x290000 .pio/build/esp32-s3-touch/spiffs.bin
+```
+
+Two traps:
+
+- `platformio -t buildfs` sizes the image from the board default, and
+  `partitions_custom.csv` is not what the board is running. Read the real table
+  with `esptool read_flash 0x8000 0xC00 pt.bin` and
+  `gen_esp32part.py pt.bin`; on this board it is `spiffs @ 0x290000, 1408K`.
+- The server sends `Cache-Control: max-age=300`, so an edited CSS/JS looks
+  unchanged for five minutes. Cache-bust when checking.
+
+After a correct flash the boot log says `SPIFFS Partition: ... bytes used` with a
+non-zero figure, and `8P` tiles appear with live levels.
+
+## Multi-pilot is a build flag
+
+`SF_MULTIPILOT` gates the whole feature - session layer, link, web grid, LCD
+grid. It is set for the touch board only. `nuclearcounter` and the other RX5808
+builds compile it out and behave exactly as before, which is the point: the
+existing timer path is not being rewritten to serve this.
