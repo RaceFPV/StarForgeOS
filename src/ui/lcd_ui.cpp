@@ -1344,15 +1344,36 @@ void LcdUI::showSeatsScreen() {
     }
 }
 
-void LcdUI::tileEventCb(lv_event_t* e) {
-    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
-    if (ui) ui->showMainScreen();
+void LcdUI::setSeatSelectCallback(void (*cb)(uint8_t)) { _seatSelectCallback = cb; }
+
+void LcdUI::setSelectedSeat(uint8_t seat) {
+    seat_selected_ = seat < 8 ? seat : 0;
+    if (!tiles_[0]) return;
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (!tiles_[i]) continue;
+        const bool sel = (i == seat_selected_);
+        lv_obj_set_style_border_color(tiles_[i], lv_color_hex(sel ? 0x3fa9f5 : 0x2c2c36), 0);
+        lv_obj_set_style_border_width(tiles_[i], sel ? 2 : 1, 0);
+    }
 }
 
-// Eight pilots on a 240x320 panel: a 2x4 grid of 112x72 tiles. Three objects
-// per tile - the container, the level, and a small name/laps line - because the
-// first version's five-object tiles did not all survive construction on this
-// board.
+void LcdUI::tileEventCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (!ui) return;
+    const uintptr_t seat = reinterpret_cast<uintptr_t>(lv_event_get_param(e));
+    (void)seat;
+    // The seat index comes from the tile that fired; resolve it by pointer.
+    lv_obj_t* target = lv_event_get_target(e);
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (ui->tiles_[i] == target) {
+            ui->setSelectedSeat(i);
+            if (ui->_seatSelectCallback) ui->_seatSelectCallback(i);
+            break;
+        }
+    }
+    ui->showMainScreen();
+}
+
 void LcdUI::createSeatsScreen() {
     seats_screen_ = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(seats_screen_, lv_color_hex(0x000000), 0);
@@ -1374,21 +1395,34 @@ void LcdUI::createSeatsScreen() {
         lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_CLICKED, this);
+        tiles_[i] = tile;
 
         lv_obj_t* rssi = lv_label_create(tile);
         lv_label_set_text(rssi, "0");
         lv_obj_set_style_text_font(rssi, &lv_font_montserrat_16, 0);
         lv_obj_set_style_text_color(rssi, lv_color_hex(0xffffff), 0);
-        lv_obj_align(rssi, LV_ALIGN_TOP_LEFT, 7, 6);
+        lv_obj_align(rssi, LV_ALIGN_TOP_LEFT, 7, 4);
         seat_rssi_[i] = rssi;
 
+        lv_obj_t* bar = lv_bar_create(tile);
+        lv_obj_set_size(bar, 98, 5);
+        lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, 30);
+        lv_bar_set_range(bar, 0, 255);
+        lv_bar_set_value(bar, 0, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0x26262e), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0x35d07f), LV_PART_INDICATOR);
+        lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
+        lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
+        seat_bar_[i] = bar;
+
         lv_obj_t* meta = lv_label_create(tile);
-        lv_label_set_text_fmt(meta, "P%d\xC2\xB7 0", i + 1);
+        lv_label_set_text_fmt(meta, "P%d", i + 1);
         lv_obj_set_style_text_font(meta, &lv_font_montserrat_12, 0);
         lv_obj_set_style_text_color(meta, lv_color_hex(0x7f8691), 0);
-        lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 7, -6);
+        lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 7, -5);
         seat_laps_[i] = meta;
     }
+    setSelectedSeat(seat_selected_);
 }
 
 void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count) {
@@ -1402,26 +1436,48 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count
     }
     if (btn_seats_) lv_obj_clear_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
 
-    // Never take the screen over on its own: an unattended switch that renders
-    // badly looks like a broken timer. "8P" opens the grid, a tap closes it.
-    if (!seats_screen_ || lv_scr_act() != seats_screen_ || seats_forced_main_) return;
+    // The grid is the default view when more than one pilot is present; tapping
+    // a tile returns to the timer and selects that pilot.
+    if (!seats_forced_main_ && lv_scr_act() != seats_screen_) {
+        showSeatsScreen();
+    }
+    if (!seats_screen_ || lv_scr_act() != seats_screen_) {
+        // Still track laps while the user is on another screen, so the flash is
+        // not lost by the time they look back.
+        if (laps) for (uint8_t i = 0; i < count && i < 8; ++i) seat_last_laps_[i] = laps[i];
+        return;
+    }
 
-    const unsigned long now = hal_millis();
+    const uint32_t now = hal_millis();
     if (_lastSeatsUpdate && now - _lastSeatsUpdate < 250) return;
     _lastSeatsUpdate = now;
 
     for (uint8_t i = 0; i < 8; ++i) {
         if (!seat_rssi_[i]) continue;
         const uint8_t level = (rssi && i < count) ? rssi[i] : 0;
+        const uint16_t l = (laps && i < count) ? laps[i] : 0;
+
         lv_label_set_text_fmt(seat_rssi_[i], "%u", level);
-        if (seat_laps_[i]) {
-            const uint16_t l = (laps && i < count) ? laps[i] : 0;
-            lv_label_set_text_fmt(seat_laps_[i], "P%u\xC2\xB7 %u", i + 1, l);
+        if (seat_bar_[i]) lv_bar_set_value(seat_bar_[i], level, LV_ANIM_OFF);
+        if (seat_laps_[i]) lv_label_set_text_fmt(seat_laps_[i], "P%u\xC2\xB7 %u", i + 1, l);
+
+        if (laps && i < count && l > seat_last_laps_[i]) {
+            seat_last_laps_[i] = l;
+            seat_flash_until_[i] = now + 700;
+        }
+
+        const bool flashing = seat_flash_until_[i] && now < seat_flash_until_[i];
+        if (tiles_[i]) {
+            lv_obj_set_style_border_color(
+                tiles_[i],
+                lv_color_hex(flashing ? 0x35d07f : (i == seat_selected_ ? 0x3fa9f5 : 0x2c2c36)), 0);
+            lv_obj_set_style_border_width(tiles_[i], (flashing || i == seat_selected_) ? 2 : 1, 0);
         }
         lv_obj_set_style_text_color(seat_rssi_[i],
                                     i < count ? lv_color_hex(0xffffff) : lv_color_hex(0x3a3a44), 0);
     }
 }
+
 #endif  // SF_MULTIPILOT
 
 #endif // ENABLE_LCD_UI

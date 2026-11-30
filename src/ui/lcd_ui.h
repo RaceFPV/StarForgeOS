@@ -39,6 +39,10 @@ public:
     // start/stop live there); the "8P" button returns to the grid.
     void showMainScreen();
     void showSeatsScreen();
+    // Which pilot the settings screens act on. 0 = P1.
+    void setSeatSelectCallback(void (*cb)(uint8_t));
+    void setSelectedSeat(uint8_t seat);
+    uint8_t selectedSeat() const { return seat_selected_; }
 #endif
     
     // Link timing core for settings access
@@ -61,10 +65,15 @@ private:
     void createSeatsScreen();
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;
+    lv_obj_t* tiles_[8] = {};
     lv_obj_t* seat_rssi_[8] = {};
     lv_obj_t* seat_bar_[8] = {};
     lv_obj_t* seat_laps_[8] = {};
     unsigned long _lastSeatsUpdate = 0;
+    uint16_t seat_last_laps_[8] = {};
+    uint32_t seat_flash_until_[8] = {};
+    uint8_t seat_selected_ = 0;
+    void (*_seatSelectCallback)(uint8_t) = nullptr;
     bool seats_forced_main_ = false;   // user asked for the main screen
     lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
     static void tileEventCb(lv_event_t* e);

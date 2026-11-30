@@ -35,6 +35,9 @@ class Session {
   void update();
 
   uint8_t seatCount() const { return seat_count_; }
+  // Which pilot the touchscreen settings act on (0-based).
+  void selectSeat(uint8_t seat) { selected_ = seat < 8 ? seat : 0; }
+  uint8_t selectedSeat() const { return selected_; }
   SeatSnapshot seat(uint8_t i) const;
 
   // "spi", "c5", or "none" - mirrors the active receiver.
@@ -49,6 +52,7 @@ class Session {
   TimingCore* core_ = nullptr;
   uint8_t seat_count_ = 1;
   uint32_t last_ms_ = 0;
+  uint8_t selected_ = 0;
   bool primed_ = false;
   SeatSnapshot seats_[8];
 };

@@ -150,6 +150,12 @@ void StandaloneMode::begin(TimingCore* timingCore) {
             }
         });
         _lcdUI->setTimingCore(_timingCore);  // Link timing core for settings access
+#if SF_MULTIPILOT
+        // Tapping a pilot tile decides which seat the settings screens act on.
+        _lcdUI->setSeatSelectCallback([](uint8_t seat) {
+            if (Session* sess = session_global::instance()) sess->selectSeat(seat);
+        });
+#endif
 
         // Initialize settings display
         uint8_t band, channel;
