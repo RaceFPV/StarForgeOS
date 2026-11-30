@@ -6,7 +6,9 @@
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
 #include "link/receiver_source.h"
+#if SF_MULTIPILOT
 #include "session/session.h"
+#endif
 #include "platform/nvs_store.h"
 #include <cstdio>
 #include <freertos/FreeRTOS.h>
@@ -266,6 +268,7 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
         }
     }
 
+#if SF_MULTIPILOT
     // Per-seat view. The scalars above remain seat 0, so existing consumers of
     // this endpoint keep working; this array is additive.
     if (Session* sess = session_global::instance()) {
@@ -282,6 +285,7 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
             len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len, "]");
         }
     }
+#endif  // SF_MULTIPILOT
 
 #if USE_C5_DAUGHTERBOARD
     // Daughterboard identity, when one has answered.

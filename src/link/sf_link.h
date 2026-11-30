@@ -21,11 +21,29 @@ struct SfLinkStatus {
   uint32_t frames_ok = 0, frames_bad = 0;
 };
 
+// Everything the UI needs, copied under one lock. Reading it field by field
+// meant dozens of lock/unlock pairs per loop iteration and starved the RX
+// task (task watchdog) on the S3.
+struct SfLinkSnapshot {
+  bool connected = false;
+  bool version_ok = false;
+  uint8_t fw_major = 0, fw_minor = 0, fw_patch = 0;
+  uint8_t seats_active = 0, seats_max = 0;
+  uint8_t link_pair = 0;
+  uint8_t enter = 0, exit = 0;
+  uint8_t level[8] = {};
+  uint16_t laps[8] = {};
+  uint8_t peak[8] = {};
+  uint32_t pass_ms[8] = {};
+  uint16_t mhz[8] = {};
+};
+
 class SfLink {
  public:
   void begin();
   void poll();                 // call from the main loop, ~10 ms cadence
 
+  void snapshot(SfLinkSnapshot& out) const;
   SfLinkStatus status() const; // copy, safe to call from any task
 
   bool sendHello();

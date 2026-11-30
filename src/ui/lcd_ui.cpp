@@ -167,6 +167,9 @@ void LcdUI::createUI() {
     // Create a scrollable screen with dark background
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_scr_load(scr);
+#if SF_MULTIPILOT
+    main_screen_ = scr;
+#endif
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(scr, 0, 0);
     lv_obj_set_scroll_dir(scr, LV_DIR_VER);  // Enable vertical scrolling
@@ -544,6 +547,26 @@ void LcdUI::createUI() {
         lv_obj_set_pos(lap_times_labels[i], 5, 18 + (i * 14));  // Start at 18px, 14px spacing
     }
     
+#if SF_MULTIPILOT
+    // "8P": reach the pilot grid from the single-pilot screen. Only meaningful
+    // when a daughterboard reports more than one seat; tapping a tile there
+    // comes back here, so the settings and start/stop stay reachable.
+    btn_seats_ = lv_btn_create(scr);
+    lv_obj_set_size(btn_seats_, 42, 26);
+    lv_obj_align(btn_seats_, LV_ALIGN_TOP_RIGHT, -6, 6);
+    lv_obj_set_style_bg_color(btn_seats_, lv_color_hex(0x1f2a33), 0);
+    lv_obj_set_style_border_width(btn_seats_, 1, 0);
+    lv_obj_set_style_border_color(btn_seats_, lv_color_hex(0x35424d), 0);
+    lv_obj_t* btn_seats_label = lv_label_create(btn_seats_);
+    lv_label_set_text(btn_seats_label, "8P");
+    lv_obj_set_style_text_font(btn_seats_label, &lv_font_montserrat_12, 0);
+    lv_obj_center(btn_seats_label);
+    lv_obj_add_event_cb(btn_seats_, [](lv_event_t* e) {
+        LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+        if (ui) ui->showSeatsScreen();
+    }, LV_EVENT_CLICKED, this);
+#endif
+
     log_line("LCD: UI created successfully");
 }
 
@@ -1287,6 +1310,134 @@ void LcdUI::brightness_slider_event(lv_event_t* e) {
     _instance->_lastTouchTime = hal_millis();
     _instance->_screenDimmed = false;
 }
+
+
+#if SF_MULTIPILOT
+// The screen is 240x320 in portrait, so eight pilots get a 2x4 grid of 112x72
+// tiles: number, level, bar, laps. No chart here - at this size a graph per
+// pilot is unreadable, and the point of this screen is "who is where".
+
+#if SF_MULTIPILOT
+void LcdUI::showMainScreen() {
+    seats_forced_main_ = true;
+    if (main_screen_) lv_scr_load(main_screen_);
+}
+
+void LcdUI::showSeatsScreen() {
+    seats_forced_main_ = false;
+    if (!main_screen_) return;
+    if (!seats_screen_) createSeatsScreen();
+    if (seats_screen_) {
+        _lastSeatsUpdate = 0;
+        lv_scr_load(seats_screen_);
+    }
+}
+
+void LcdUI::tileEventCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (ui) ui->showMainScreen();
+}
+#endif  // SF_MULTIPILOT
+
+void LcdUI::createSeatsScreen() {
+    seats_screen_ = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(seats_screen_, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_pad_all(seats_screen_, 0, 0);
+    lv_obj_clear_flag(seats_screen_, LV_OBJ_FLAG_SCROLLABLE);
+
+    for (int i = 0; i < 8; ++i) {
+        const int col = i % 2;
+        const int row = i / 2;
+
+        lv_obj_t* tile = lv_obj_create(seats_screen_);
+        lv_obj_set_size(tile, 112, 72);
+        lv_obj_set_pos(tile, 4 + col * 116, 4 + row * 76);
+        lv_obj_set_style_bg_color(tile, lv_color_hex(0x16161c), 0);
+        lv_obj_set_style_border_width(tile, 1, 0);
+        lv_obj_set_style_border_color(tile, lv_color_hex(0x2c2c36), 0);
+        lv_obj_set_style_radius(tile, 6, 0);
+        lv_obj_set_style_pad_all(tile, 0, 0);
+        lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_CLICKED, this);
+
+        lv_obj_t* name = lv_label_create(tile);
+        lv_label_set_text_fmt(name, "P%d", i + 1);
+        lv_obj_set_style_text_font(name, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(name, lv_color_hex(0x9aa0aa), 0);
+        lv_obj_set_pos(name, 7, 4);
+
+        lv_obj_t* rssi = lv_label_create(tile);
+        lv_label_set_text(rssi, "0");
+        lv_obj_set_style_text_font(rssi, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(rssi, lv_color_hex(0xffffff), 0);
+        lv_obj_align(rssi, LV_ALIGN_TOP_RIGHT, -7, 2);
+        seat_rssi_[i] = rssi;
+
+        lv_obj_t* bar = lv_bar_create(tile);
+        lv_obj_set_size(bar, 98, 6);
+        lv_obj_set_pos(bar, 7, 32);
+        lv_bar_set_range(bar, 0, 255);
+        lv_bar_set_value(bar, 0, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0x26262e), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0x35d07f), LV_PART_INDICATOR);
+        lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
+        lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
+        seat_bar_[i] = bar;
+
+        lv_obj_t* laps = lv_label_create(tile);
+        lv_label_set_text(laps, "0 laps");
+        lv_obj_set_style_text_font(laps, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(laps, lv_color_hex(0x9aa0aa), 0);
+        lv_obj_set_pos(laps, 7, 46);
+        seat_laps_[i] = laps;
+    }
+}
+
+void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps, uint8_t count) {
+    // Single seat: this is an RX5808 board, or the daughterboard is not
+    // reporting more than one pilot. Show the screen it has always shown.
+    if (count <= 1) {
+        seats_forced_main_ = false;
+        if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
+        if (seats_screen_ && lv_scr_act() == seats_screen_ && main_screen_) {
+            lv_scr_load(main_screen_);
+        }
+        return;
+    }
+    if (btn_seats_) lv_obj_clear_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
+
+    if (!main_screen_) return;              // UI not built yet
+    if (!seats_screen_) createSeatsScreen();
+    if (!seats_screen_) return;
+
+    const unsigned long now = hal_millis();
+    // Only take over the screen if the user has not deliberately gone back.
+    if (!seats_forced_main_ && lv_scr_act() != seats_screen_) {
+        lv_scr_load(seats_screen_);
+        _lastSeatsUpdate = 0;               // repaint immediately on switch
+    }
+    if (seats_forced_main_) return;         // keep updating data, leave the screen alone
+    if (_lastSeatsUpdate && now - _lastSeatsUpdate < 100) return;
+    _lastSeatsUpdate = now;
+
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (!seat_rssi_[i]) continue;
+        const uint8_t level = (rssi && i < count) ? rssi[i] : 0;
+        lv_label_set_text_fmt(seat_rssi_[i], "%u", level);
+        if (seat_bar_[i]) lv_bar_set_value(seat_bar_[i], level, LV_ANIM_OFF);
+        if (seat_laps_[i] && laps && i < count) {
+            lv_label_set_text_fmt(seat_laps_[i], "%u laps", laps[i]);
+        }
+        // Dim tiles that are not part of the active seat count.
+        if (i >= count) {
+            lv_obj_set_style_text_color(seat_rssi_[i], lv_color_hex(0x3a3a44), 0);
+        } else {
+            lv_obj_set_style_text_color(seat_rssi_[i], lv_color_hex(0xffffff), 0);
+        }
+    }
+}
+#endif  // SF_MULTIPILOT
 
 #endif // ENABLE_LCD_UI
 

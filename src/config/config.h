@@ -6,6 +6,13 @@
 // Which receiver paths a board can use. A board declares its caps; the
 // receiver router (src/link/receiver_source.cpp) decides at boot which one
 // is actually present. Still single-pilot on the SPI path.
+// Multi-pilot (C5 daughterboard) support. Off for every board that does not
+// have a daughterboard link: the RX5808/NovaCore timer path is then compiled
+// exactly as it was, with no session layer and no link code.
+#ifndef SF_MULTIPILOT
+#define SF_MULTIPILOT 0
+#endif
+
 #define RECEIVER_SPI_RX5808  (1u << 0)
 #define RECEIVER_C5_LINK     (1u << 1)
 
@@ -75,6 +82,7 @@
     // C5 daughterboard link. Matches FPVGate's wiring: host UART0 (GPIO43/44) to
     // the XIAO's D4/D5. See docs/DAUGHTERBOARD_PROTOCOL.md.
     #define USE_C5_DAUGHTERBOARD  1
+    #define SF_MULTIPILOT         1
     #define RECEIVER_CAPS         (RECEIVER_SPI_RX5808 | RECEIVER_C5_LINK)
     #define C5_LINK_TX_PIN       43    // U0TXD -> C5 RX (D4 / GPIO23)
     #define C5_LINK_RX_PIN       44    // U0RXD <- C5 TX (D5 / GPIO24)

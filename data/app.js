@@ -226,8 +226,97 @@ class RaceTimer {
         }
     }
     
+// ---- Multi-pilot (C5 daughterboard) ----------------------------------------
+// Rendered only when /api/status reports seat_count > 1, so a single-RX5808
+// build keeps exactly the page it has today.
+//
+// Tiles are built with DOM calls and textContent rather than innerHTML: the
+// values are numeric and come from our own firmware, but there is no reason to
+// hand the browser an HTML parser for them.
+renderSeats(data) {
+    const seats = Array.isArray(data.seats_detail) ? data.seats_detail : null;
+    const n = Number(data.seat_count) || 0;
+    const panel = document.getElementById('seatsPanel');
+    const grid = document.getElementById('seatsGrid');
+    if (!panel || !grid) return;
+
+    if (!seats || n <= 1) {
+        panel.style.display = 'none';
+        return;
+    }
+    panel.style.display = '';
+
+    if (grid.children.length !== seats.length) {
+        while (grid.firstChild) grid.removeChild(grid.firstChild);
+        seats.forEach(function (s) {
+            const idx = Number(s.s) || 0;
+
+            const tile = document.createElement('div');
+            tile.className = 'seat-tile';
+            tile.id = 'seat-' + idx;
+
+            const head = document.createElement('div');
+            head.className = 'seat-head';
+            const name = document.createElement('span');
+            name.className = 'seat-name';
+            name.textContent = 'P' + (idx + 1);
+            const freq = document.createElement('span');
+            freq.className = 'seat-freq';
+            freq.textContent = s.mhz ? String(s.mhz) : '--';
+            head.appendChild(name);
+            head.appendChild(freq);
+
+            const rssi = document.createElement('div');
+            rssi.className = 'seat-rssi';
+            rssi.id = 'seat-rssi-' + idx;
+            rssi.textContent = String(s.rssi | 0);
+
+            const bar = document.createElement('div');
+            bar.className = 'seat-bar';
+            const fill = document.createElement('div');
+            fill.className = 'seat-fill';
+            fill.id = 'seat-fill-' + idx;
+            bar.appendChild(fill);
+
+            const laps = document.createElement('div');
+            laps.className = 'seat-laps';
+            const lapNum = document.createElement('span');
+            lapNum.id = 'seat-laps-' + idx;
+            lapNum.textContent = String(s.laps | 0);
+            laps.appendChild(lapNum);
+            laps.appendChild(document.createTextNode(' laps'));
+
+            tile.appendChild(head);
+            tile.appendChild(rssi);
+            tile.appendChild(bar);
+            tile.appendChild(laps);
+            grid.appendChild(tile);
+        });
+    }
+
+    seats.forEach(function (s) {
+        const idx = Number(s.s) || 0;
+        const fill = document.getElementById('seat-fill-' + idx);
+        const rssi = document.getElementById('seat-rssi-' + idx);
+        const laps = document.getElementById('seat-laps-' + idx);
+        const tile = document.getElementById('seat-' + idx);
+        if (fill) fill.style.width = Math.max(0, Math.min(100, ((Number(s.rssi) || 0) / 255) * 100)) + '%';
+        if (rssi) rssi.textContent = String(Number(s.rssi) || 0);
+        if (laps) laps.textContent = String(Number(s.laps) || 0);
+        if (tile) {
+            const last = tile.dataset.laps !== undefined ? parseInt(tile.dataset.laps, 10) : -1;
+            if (last >= 0 && (Number(s.laps) || 0) > last) {
+                tile.classList.add('seat-pass');
+                setTimeout(function () { tile.classList.remove('seat-pass'); }, 700);
+            }
+            tile.dataset.laps = String(Number(s.laps) || 0);
+        }
+    });
+}
+
     updateStatus(data) {
         this.currentStatus = data;
+        this.renderSeats(data);
 
         // Store RSSI for graphing
         const rssiValue = data.rssi || data.current_rssi || 0;

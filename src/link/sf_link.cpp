@@ -306,3 +306,24 @@ uint8_t SfLink::exitThreshold() const {
   std::lock_guard<std::recursive_mutex> lk(mu_);
   return exit_;
 }
+
+void SfLink::snapshot(SfLinkSnapshot& out) const {
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  out.connected = st_.connected;
+  out.version_ok = st_.version_ok;
+  out.fw_major = st_.fw_major;
+  out.fw_minor = st_.fw_minor;
+  out.fw_patch = st_.fw_patch;
+  out.seats_active = st_.seats_active;
+  out.seats_max = st_.seats_max;
+  out.link_pair = st_.link_pair;
+  out.enter = enter_;
+  out.exit = exit_;
+  for (uint8_t i = 0; i < 8; ++i) {
+    out.level[i] = level_[i];
+    out.laps[i] = laps_[i];
+    out.peak[i] = peak_[i];
+    out.pass_ms[i] = pass_ms_[i];
+    out.mhz[i] = mhz_[i];
+  }
+}

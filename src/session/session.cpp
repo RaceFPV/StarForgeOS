@@ -1,7 +1,12 @@
 #include "session/session.h"
 
+#include "config/config.h"
+
+#if SF_MULTIPILOT
+
 #include "link/receiver_source.h"
 #include "link/sf_link.h"
+#include "platform/hal.h"
 #include "timing_core.h"
 
 namespace {
@@ -24,16 +29,19 @@ void Session::begin(TimingCore* core) {
 }
 
 void Session::update() {
-  ReceiverRouter* router = receiver_global::instance();
-  const ReceiverSource src = router ? router->active() : ReceiverSource::SpiRx5808;
+  const uint32_t now = hal_millis();
+  if (primed_ && now - last_ms_ < UPDATE_MS) return;
+  last_ms_ = now;
+  primed_ = true;
 
-  if (src == ReceiverSource::C5Link) {
+  ReceiverRouter* router = receiver_global::instance();
+  if (!router) return;
+
+  if (router->active() == ReceiverSource::C5Link) {
     SfLink* link = router->link();
-    const uint8_t seats = router->seatCount();
-    seat_count_ = seats ? seats : 1;
-    if (link && link->status().connected) {
-      updateFromLink(seat_count_);
-    }
+    const uint8_t seats = router->seatCount() ? router->seatCount() : 1;
+    seat_count_ = seats;
+    if (link) updateFromLink(seats);
     return;
   }
 
@@ -58,6 +66,17 @@ void Session::updateFromLink(uint8_t seats) {
   SfLink* link = router ? router->link() : nullptr;
   if (!link) return;
 
+  // One lock for the whole set, not seven per seat.
+  SfLinkSnapshot snap;
+  link->snapshot(snap);
+
+  if (!snap.connected) {
+    // Keep the last levels on screen rather than blanking during a hiccup, but
+    // stop claiming they are live.
+    for (uint8_t i = 0; i < 8; ++i) seats_[i].present = seats_[i].present && i < seats;
+    return;
+  }
+
   for (uint8_t i = 0; i < 8; ++i) {
     SeatSnapshot& s = seats_[i];
     if (i >= seats) {
@@ -65,15 +84,13 @@ void Session::updateFromLink(uint8_t seats) {
       continue;
     }
     s.present = true;
-    s.rssi = link->level(i);
-    s.laps = link->laps(i);
-    s.peak = link->peak(i);
-    s.last_pass_ms = link->lastPassMs(i);
-    // Thresholds and per-seat frequency come back over the link in the next
-    // pass; until then the host reports what it last set.
-    s.enter = link->enterThreshold();
-    s.exit = link->exitThreshold();
-    s.mhz = link->seatMHz(i);
+    s.rssi = snap.level[i];
+    s.laps = snap.laps[i];
+    s.peak = snap.peak[i];
+    s.mhz = snap.mhz[i];
+    s.last_pass_ms = snap.pass_ms[i];
+    s.enter = snap.enter;
+    s.exit = snap.exit;
   }
 }
 
@@ -91,3 +108,5 @@ const char* Session::source() const {
     default: return "none";
   }
 }
+
+#endif  // SF_MULTIPILOT

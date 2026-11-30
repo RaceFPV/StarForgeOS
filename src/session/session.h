@@ -8,6 +8,10 @@
 
 #include <cstdint>
 
+#include "config/config.h"
+
+#if SF_MULTIPILOT
+
 class TimingCore;
 
 struct SeatSnapshot {
@@ -26,7 +30,8 @@ class Session {
  public:
   void begin(TimingCore* core);
 
-  // Call from the main loop; cheap, no allocation.
+  // Call from the main loop. Throttled internally: the link is a 10 Hz source,
+  // and polling it every loop starved the RX task and tripped the watchdog.
   void update();
 
   uint8_t seatCount() const { return seat_count_; }
@@ -36,11 +41,15 @@ class Session {
   const char* source() const;
 
  private:
+  static constexpr uint32_t UPDATE_MS = 50;
+
   void updateFromCore();
   void updateFromLink(uint8_t seats);
 
   TimingCore* core_ = nullptr;
   uint8_t seat_count_ = 1;
+  uint32_t last_ms_ = 0;
+  bool primed_ = false;
   SeatSnapshot seats_[8];
 };
 
@@ -48,3 +57,5 @@ namespace session_global {
 Session* instance();
 void setInstance(Session* s);
 }  // namespace session_global
+
+#endif  // SF_MULTIPILOT
