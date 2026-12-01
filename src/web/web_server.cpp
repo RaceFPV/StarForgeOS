@@ -592,6 +592,13 @@ void WebServerManager::handleSetThreshold(HttpRequest* request) {
                     _settingsManager->saveSettings(_timingCore);
                 }
             }
+#if SF_MULTIPILOT
+            // The C5 seats carry their own thresholds; without this the sliders
+            // tune an RX5808 that is not in use and the node keeps its defaults.
+            if (Session* sess = sessionOrGlobal()) {
+                sess->setThresholds((uint8_t)enter_rssi, (uint8_t)exit_rssi);
+            }
+#endif
             snprintf(response, sizeof(response), "{\"status\":\"threshold_set\",\"enter_rssi\":%d,\"exit_rssi\":%d}",
                     enter_rssi, exit_rssi);
             request->send(200, "application/json", response);

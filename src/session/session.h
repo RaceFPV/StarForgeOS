@@ -44,6 +44,9 @@ class Session {
   // Set one seat to an explicit frequency (band/channel edits).
   bool setSeatFrequency(uint8_t seat, uint16_t mhz);
 
+  // Push ENTER/EXIT to every seat on the node.
+  bool setThresholds(uint8_t enter, uint8_t exit);
+
   // Race state. Arming is per-race, not per-seat: the node arms every seat at
   // once, and laps only count while armed.
   void startRace();

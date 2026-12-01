@@ -179,6 +179,17 @@ void Session::updateFromLink(uint8_t seats) {
   }
 }
 
+bool Session::setThresholds(uint8_t enter, uint8_t exit) {
+  ReceiverRouter* router = receiver_global::instance();
+  if (!router || router->active() != ReceiverSource::C5Link) return false;
+  SfLink* link = router->link();
+  if (!link || !link->status().connected) return false;
+  bool ok = false;
+  for (uint8_t i = 0; i < 8; ++i) ok = link->setThresholds(i, enter, exit) || ok;
+  log_fmt("node thresholds: enter=%u exit=%u (%s)\n", enter, exit, ok ? "sent" : "busy");
+  return ok;
+}
+
 bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {
   ReceiverRouter* router = receiver_global::instance();
   if (!router || router->active() != ReceiverSource::C5Link) return false;

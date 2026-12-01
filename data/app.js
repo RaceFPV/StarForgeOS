@@ -315,6 +315,13 @@ renderSeats(data) {
         if (fill) fill.style.width = Math.max(0, Math.min(100, ((Number(s.rssi) || 0) / 255) * 100)) + '%';
         if (rssi) rssi.textContent = String(Number(s.rssi) || 0);
         if (laps) laps.textContent = String(Number(s.laps) || 0);
+        if (times) {
+            const best = Number(s.best_lap_ms) || 0;
+            const lastMs = Number(s.last_lap_ms) || 0;
+            times.textContent = best
+                ? 'best ' + fmtLap(best) + (lastMs ? '  ·  last ' + fmtLap(lastMs) : '')
+                : '--';
+        }
         if (tile) {
             const last = tile.dataset.laps !== undefined ? parseInt(tile.dataset.laps, 10) : -1;
             if (last >= 0 && (Number(s.laps) || 0) > last) {
