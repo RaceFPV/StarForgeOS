@@ -37,14 +37,17 @@ public:
     void updateSeats(const uint8_t* rssi, const uint16_t* laps,
                      const uint16_t* mhz, const uint16_t* lap_times,
                      const uint16_t* best_times, uint8_t count);
-    // Tapping a pilot tile goes back to the single-pilot screen (settings,
-    // start/stop live there); the "8P" button returns to the grid.
+    // Tapping a pilot tile opens that pilot: big +/- channel buttons and the
+    // lap readout. The gesture is a plain tap - a hold is not discoverable on
+    // this panel and users do not expect one.
     void showMainScreen();
     void showSeatsScreen();
+    void showPilotScreen(uint8_t seat);
+    void refreshPilotScreen();
     // Which pilot the settings screens act on. 0 = P1.
     void setSeatSelectCallback(void (*cb)(uint8_t));
-    // Long-press a tile: retune that pilot. Returns true if applied.
-    void setSeatBumpCallback(void (*cb)(uint8_t));
+    // Step a pilot's channel from the pilot screen. dir = +1 or -1.
+    void setSeatBumpCallback(void (*cb)(uint8_t, int));
     // Band/channel edits, applied to the selected pilot on a C5 link.
     void setSeatApplyCallback(void (*cb)(uint8_t, uint16_t));
     void setSelectedSeat(uint8_t seat);
@@ -82,7 +85,7 @@ private:
     uint32_t seat_flash_until_[8] = {};
     uint8_t seat_selected_ = 0;
     void (*_seatSelectCallback)(uint8_t) = nullptr;
-    void (*_seatBumpCallback)(uint8_t) = nullptr;
+    void (*_seatBumpCallback)(uint8_t, int) = nullptr;
     void (*_seatApplyCallback)(uint8_t, uint16_t) = nullptr;
     bool applySeatBandDelta(int dband, int dchannel);
     uint8_t seat_band_ = 4;   // Raceband
@@ -92,6 +95,19 @@ private:
     bool seats_forced_main_ = false;   // user asked for the main screen
     lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
     static void tileEventCb(lv_event_t* e);
+    // Pilot screen: one seat, visible controls.
+    lv_obj_t* pilot_screen_ = nullptr;
+    lv_obj_t* pilot_title_ = nullptr;
+    lv_obj_t* pilot_stats_ = nullptr;
+    uint8_t pilot_seat_ = 0xFF;
+    uint16_t seat_laps_val_[8] = {};
+    uint16_t seat_best_val_[8] = {};
+    uint16_t seat_last_val_[8] = {};
+    uint16_t seat_mhz_val_[8] = {};
+    static void pilotChDownCb(lv_event_t* e);
+    static void pilotChUpCb(lv_event_t* e);
+    static void pilotGridCb(lv_event_t* e);
+    static void pilotTimerCb(lv_event_t* e);
 #endif
     
     // LVGL objects

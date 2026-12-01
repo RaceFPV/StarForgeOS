@@ -1394,7 +1394,7 @@ void LcdUI::setSelectedSeat(uint8_t seat) {
     }
 }
 
-void LcdUI::setSeatBumpCallback(void (*cb)(uint8_t)) { _seatBumpCallback = cb; }
+void LcdUI::setSeatBumpCallback(void (*cb)(uint8_t, int)) { _seatBumpCallback = cb; }
 
 void LcdUI::tileEventCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
@@ -1425,18 +1425,114 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     }
     ui->_tile_press_seat = 0xFF;
 
+    // A tap opens the pilot. There is no hold gesture: nothing on this panel
+    // hints at one, and the retune buttons on the pilot screen are visible.
     const uint32_t held = hal_millis() - ui->_tile_press_ms;
-    if (held >= 500) {
-        log_fmt("LCD: P%u hold %ums\n", seat + 1, (unsigned)held);
-        if (ui->_seatBumpCallback) ui->_seatBumpCallback(seat);
-        ui->_lastSeatsUpdate = 0;
-        return;
-    }
-
     log_fmt("LCD: P%u tap %ums\n", seat + 1, (unsigned)held);
     ui->setSelectedSeat(seat);
     if (ui->_seatSelectCallback) ui->_seatSelectCallback(seat);
-    ui->showMainScreen();
+    ui->showPilotScreen(seat);
+}
+
+static void fmtLapMs(char* out, size_t n, uint16_t ms) {
+    if (!ms) snprintf(out, n, "--");
+    else snprintf(out, n, "%u.%02u", ms / 1000, (ms % 1000) / 10);
+}
+
+static lv_obj_t* pilotButton(lv_obj_t* parent, const char* text, int x, int y, int w, int h,
+                             lv_event_cb_t cb, void* user) {
+    lv_obj_t* b = lv_obj_create(parent);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x23232c), 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(0x3a3a46), 0);
+    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+    lv_obj_t* l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_center(l);
+    return b;
+}
+
+void LcdUI::showPilotScreen(uint8_t seat) {
+    if (seat >= 8) return;
+    pilot_seat_ = seat;
+    if (!pilot_screen_) {
+        pilot_screen_ = lv_obj_create(NULL);
+        lv_obj_set_style_bg_color(pilot_screen_, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_pad_all(pilot_screen_, 0, 0);
+        lv_obj_clear_flag(pilot_screen_, LV_OBJ_FLAG_SCROLLABLE);
+
+        pilot_title_ = lv_label_create(pilot_screen_);
+        lv_obj_set_style_text_font(pilot_title_, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(pilot_title_, lv_color_hex(0xffffff), 0);
+        lv_obj_set_pos(pilot_title_, 12, 12);
+
+        pilot_stats_ = lv_label_create(pilot_screen_);
+        lv_obj_set_style_text_font(pilot_stats_, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(pilot_stats_, lv_color_hex(0xc8ccd4), 0);
+        lv_obj_set_pos(pilot_stats_, 12, 48);
+        lv_label_set_text(pilot_stats_, "laps   0\nbest   --\nlast   --");
+
+        // Two big channel buttons: the retune used to be a hidden hold.
+        pilotButton(pilot_screen_, "-  CH", 12, 168, 100, 62, pilotChDownCb, this);
+        pilotButton(pilot_screen_, "+  CH", 128, 168, 100, 62, pilotChUpCb, this);
+        pilotButton(pilot_screen_, "GRID", 12, 246, 100, 50, pilotGridCb, this);
+        pilotButton(pilot_screen_, "TIMER", 128, 246, 100, 50, pilotTimerCb, this);
+    }
+    refreshPilotScreen();
+    lv_obj_invalidate(pilot_screen_);
+    lv_scr_load(pilot_screen_);
+    log_fmt("LCD: pilot screen P%u\n", seat + 1);
+}
+
+void LcdUI::refreshPilotScreen() {
+    if (!pilot_screen_ || pilot_seat_ >= 8) return;
+    const uint8_t s = pilot_seat_;
+    char t[64];
+
+    if (seat_mhz_val_[s]) snprintf(t, sizeof t, "P%u   %u MHz", s + 1, seat_mhz_val_[s]);
+    else snprintf(t, sizeof t, "P%u   -- MHz", s + 1);
+    lv_label_set_text(pilot_title_, t);
+
+    char best[16], last[16];
+    fmtLapMs(best, sizeof best, seat_best_val_[s]);
+    fmtLapMs(last, sizeof last, seat_last_val_[s]);
+    snprintf(t, sizeof t, "laps   %u\nbest   %s\nlast   %s",
+             (unsigned)seat_laps_val_[s], best, last);
+    lv_label_set_text(pilot_stats_, t);
+}
+
+void LcdUI::pilotChDownCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (!ui || ui->pilot_seat_ >= 8) return;
+    if (ui->_seatBumpCallback) ui->_seatBumpCallback(ui->pilot_seat_, -1);
+    ui->_lastSeatsUpdate = 0;
+    ui->refreshPilotScreen();
+}
+
+void LcdUI::pilotChUpCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (!ui || ui->pilot_seat_ >= 8) return;
+    if (ui->_seatBumpCallback) ui->_seatBumpCallback(ui->pilot_seat_, +1);
+    ui->_lastSeatsUpdate = 0;
+    ui->refreshPilotScreen();
+}
+
+void LcdUI::pilotGridCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (ui) ui->showSeatsScreen();
+}
+
+void LcdUI::pilotTimerCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (ui) ui->showMainScreen();
 }
 
 void LcdUI::createSeatsScreen() {
@@ -1554,6 +1650,10 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
 
     for (uint8_t i = 0; i < 8; ++i) {
         if (!seat_rssi_[i]) continue;
+        seat_laps_val_[i] = (laps && i < count) ? laps[i] : 0;
+        seat_last_val_[i] = (lap_times && i < count) ? lap_times[i] : 0;
+        seat_best_val_[i] = (best_times && i < count) ? best_times[i] : 0;
+        seat_mhz_val_[i] = (mhz && i < count) ? mhz[i] : 0;
         const uint8_t level = (rssi && i < count) ? rssi[i] : 0;
         const uint16_t l = (laps && i < count) ? laps[i] : 0;
 
@@ -1569,12 +1669,12 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
                                       best_ms / 1000, (best_ms % 1000) / 10,
                                       lap_ms / 1000, (lap_ms % 1000) / 10);
             } else if (lap_ms) {
-                lv_label_set_text_fmt(seat_laps_[i], "P%u %u.%02u\xC2\xB7%u", i + 1,
+                lv_label_set_text_fmt(seat_laps_[i], "P%u %u.%02u/%u", i + 1,
                                       lap_ms / 1000, (lap_ms % 1000) / 10, l);
             } else if (f) {
-                lv_label_set_text_fmt(seat_laps_[i], "P%u %u\xC2\xB7%u", i + 1, f, l);
+                lv_label_set_text_fmt(seat_laps_[i], "P%u %u/%u", i + 1, f, l);
             } else {
-                lv_label_set_text_fmt(seat_laps_[i], "P%u\xC2\xB7%u", i + 1, l);
+                lv_label_set_text_fmt(seat_laps_[i], "P%u/%u", i + 1, l);
             }
         }
 

@@ -158,12 +158,12 @@ void StandaloneMode::begin(TimingCore* timingCore) {
         _lcdUI->setSeatSelectCallback([](uint8_t seat) {
             if (Session* sess = session_global::instance()) sess->selectSeat(seat);
         });
-        // Long-press a tile: step that pilot up a Raceband channel.
+        // Pilot screen buttons: step that pilot up or down a Raceband channel.
         _lcdUI->setSeatApplyCallback([](uint8_t seat, uint16_t mhz) {
             if (Session* sess = session_global::instance()) sess->setSeatFrequency(seat, mhz);
         });
-        _lcdUI->setSeatBumpCallback([](uint8_t seat) {
-            if (Session* sess = session_global::instance()) sess->bumpSeatFrequency(seat);
+        _lcdUI->setSeatBumpCallback([](uint8_t seat, int dir) {
+            if (Session* sess = session_global::instance()) sess->bumpSeatFrequency(seat, dir);
         });
 #endif
 

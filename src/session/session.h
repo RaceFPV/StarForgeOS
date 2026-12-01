@@ -39,7 +39,7 @@ class Session {
   uint8_t seatCount() const { return seat_count_; }
   // Step a seat up one Raceband channel (wraps at R8) and tell the node.
   // Returns false when the active receiver is not the link.
-  bool bumpSeatFrequency(uint8_t seat);
+  bool bumpSeatFrequency(uint8_t seat, int dir = 1);
 
   // Set one seat to an explicit frequency (band/channel edits).
   bool setSeatFrequency(uint8_t seat, uint16_t mhz);

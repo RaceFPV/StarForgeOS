@@ -211,7 +211,7 @@ bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {
   return ok;
 }
 
-bool Session::bumpSeatFrequency(uint8_t seat) {
+bool Session::bumpSeatFrequency(uint8_t seat, int dir) {
   ReceiverRouter* router = receiver_global::instance();
   if (!router || router->active() != ReceiverSource::C5Link) return false;
   SfLink* link = router->link();
@@ -226,7 +226,8 @@ bool Session::bumpSeatFrequency(uint8_t seat) {
   for (int i = 0; i < 8; ++i) {
     if (kRaceband[i] == current) { idx = i; break; }
   }
-  const uint16_t next = kRaceband[(idx + 1) % 8];
+  if (dir == 0) dir = 1;
+  const uint16_t next = kRaceband[((idx + dir) % 8 + 8) % 8];
   const bool ok = link->setFrequency(seat, next);
   if (ok) seats_[seat].mhz = next;
   return ok;
