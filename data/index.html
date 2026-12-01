@@ -4,16 +4,17 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=5">
+    <link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
     <div class="container">
-        <!-- Multi-pilot: shown only when the link reports more than one seat -->
-        <section class="card seats-panel" id="seatsPanel" style="display:none">
-            <div class="seats-grid" id="seatsGrid"></div>
-        </section>
         <header>
             <h1>STARFORGE TIMER</h1>
+            <!-- Multi-pilot only: switches between the pilot board and the timer -->
+            <div class="view-toggle" id="viewToggle" style="display:none">
+                <button class="view-btn" id="viewPilots" onclick="setView('pilots')">Pilots</button>
+                <button class="view-btn" id="viewTimer" onclick="setView('timer')">Timer</button>
+            </div>
             <div class="status-container">
                 <div class="status">
                     <div class="status-dot" id="statusDot"></div>
@@ -25,7 +26,12 @@
                 </div>
             </div>
         </header>
-        
+
+        <!-- Multi-pilot: the primary view when the link reports more than one seat -->
+        <section class="card seats-panel" id="seatsPanel" style="display:none">
+            <div class="seats-grid" id="seatsGrid"></div>
+        </section>
+
         <div class="config-section">
             <div class="config-header" onclick="toggleConfig()">
                 <h3>⚙ Configuration</h3>
@@ -76,7 +82,7 @@
             </div>
         </div>
         
-        <div class="rssi-section">
+        <div class="rssi-section" id="rssiSection">
             <div class="rssi-graph-container">
                 <canvas id="rssiCanvas"></canvas>
             </div>
@@ -95,7 +101,7 @@
             </div>
         </div>
         
-        <div class="current-status">
+        <div class="current-status" id="statsSection">
             <div class="stats">
                 <div class="stat-card">
                     <div class="stat-label">Total Laps</div>
@@ -125,7 +131,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=5"></script>
+    <script src="/app.js?v=7"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

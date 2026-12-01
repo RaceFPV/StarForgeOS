@@ -242,9 +242,11 @@ renderSeats(data) {
 
     if (!seats || n <= 1) {
         panel.style.display = 'none';
+        this.applyView(n);
         return;
     }
-    panel.style.display = '';
+    panel.style.display = document.body.classList.contains('view-pilots') ? '' : 'none';
+    this.applyView(n);
 
     if (grid.children.length !== seats.length) {
         while (grid.firstChild) grid.removeChild(grid.firstChild);
@@ -254,6 +256,9 @@ renderSeats(data) {
             const tile = document.createElement('div');
             tile.className = 'seat-tile';
             tile.id = 'seat-' + idx;
+            tile.addEventListener('click', function () {
+                if (window.raceTimer) window.raceTimer.selectSeat(idx);
+            });
 
             const head = document.createElement('div');
             head.className = 'seat-head';
@@ -313,6 +318,41 @@ renderSeats(data) {
         }
     });
 }
+
+    // A C5 makes the pilot board the page. The timer stays one tap away, and
+    // the choice is remembered - but only once a multi-seat link has been seen.
+    applyView(n) {
+        const toggle = document.getElementById('viewToggle');
+        if (toggle) toggle.style.display = n > 1 ? '' : 'none';
+        if (n <= 1) {
+            document.body.classList.remove('view-pilots');
+            return;
+        }
+        const saved = localStorage.getItem('sfos_view');
+        this.setView(saved === 'timer' ? 'timer' : 'pilots');
+    }
+
+    setView(name) {
+        const pilots = name === 'pilots';
+        document.body.classList.toggle('view-pilots', pilots);
+        const a = document.getElementById('viewPilots');
+        const b = document.getElementById('viewTimer');
+        if (a) a.classList.toggle('active', pilots);
+        if (b) b.classList.toggle('active', !pilots);
+        const panel = document.getElementById('seatsPanel');
+        if (panel) panel.style.display = pilots ? '' : 'none';
+        localStorage.setItem('sfos_view', pilots ? 'pilots' : 'timer');
+    }
+
+    // Web-side selection only for now: the firmware's selected seat is set by
+    // the touchscreen. Highlighting here keeps the board readable.
+    selectSeat(idx) {
+        this.selectedSeat = idx;
+        const tiles = document.querySelectorAll('.seat-tile');
+        tiles.forEach(function (t) {
+            t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
+        });
+    }
 
     updateStatus(data) {
         this.currentStatus = data;
@@ -1292,3 +1332,8 @@ document.addEventListener('visibilitychange', () => {
         raceTimer.requestInitialData();
     }
 });
+
+// Inline onclick handlers in index.html resolve against window, not the class.
+function setView(name) {
+    if (window.raceTimer) window.raceTimer.setView(name);
+}

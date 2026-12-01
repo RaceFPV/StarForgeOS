@@ -940,3 +940,55 @@ body.race-stopped .control-panel {
     .seats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .seat-rssi { font-size: 1.3em; }
 }
+
+
+/* ---- View toggle: pilots vs timer ---------------------------------------- */
+.view-toggle {
+    display: flex;
+    gap: 6px;
+    margin: 8px 0 2px;
+}
+.view-btn {
+    flex: 1;
+    padding: 7px 10px;
+    font-size: 0.85em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted, #8a8f98);
+    background: var(--bg-card, #16161c);
+    border: 1px solid var(--border, #2c2c36);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.view-btn.active {
+    color: #fff;
+    border-color: var(--accent, #3fa9f5);
+    background: rgba(63, 169, 245, 0.14);
+}
+
+/* In the pilot view the single-pilot furniture is not just redundant, it is
+   wrong: the RSSI graph and the big lap readout both track seat 0 only. */
+body.view-pilots .rssi-section,
+body.view-pilots .current-status { display: none; }
+
+body.view-pilots .seats-panel {
+    padding: 12px;
+    margin-bottom: 12px;
+}
+body.view-pilots .seats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+body.view-pilots .seat-tile { padding: 14px 14px 12px; }
+body.view-pilots .seat-rssi { font-size: 2.1rem; line-height: 1.1; }
+body.view-pilots .seat-bar { height: 8px; }
+body.view-pilots .seat-laps { font-size: 0.95em; }
+
+.seat-tile.seat-selected {
+    border-color: var(--accent, #3fa9f5);
+    box-shadow: 0 0 0 1px rgba(63, 169, 245, 0.5) inset;
+}
+
+@media (min-width: 720px) {
+    body.view-pilots .seats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
