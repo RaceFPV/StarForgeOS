@@ -17,7 +17,7 @@ jobs:
   # Build and test for ESP32-C3
   test-esp32-c3:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-1]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -100,7 +100,7 @@ jobs:
   # Build (and optionally test) for NuclearCounter (ESP32-C3 based)
   test-nuclearcounter:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-2]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -176,7 +176,7 @@ jobs:
   # Build and test for ESP32-C6
   test-esp32-c6:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-3]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -251,7 +251,7 @@ jobs:
   # Build and test for Generic ESP32 (4MB)
   test-esp32:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-4]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -326,7 +326,7 @@ jobs:
   # Build and test for Generic ESP32 (2MB Flash)
   test-esp32-2mb:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-5]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -401,7 +401,7 @@ jobs:
   # Build and test for ESP32-S2
   test-esp32-s2:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-6]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -476,7 +476,7 @@ jobs:
   # Build and test for ESP32-S3
   test-esp32-s3:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-7]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -551,7 +551,7 @@ jobs:
   # Build and test for ESP32-S3-T-Energy (LilyGo T-Energy with battery)
   test-esp32-s3-t-energy:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-0]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -626,7 +626,7 @@ jobs:
   # Build and test for ESP32-S3-Touch (Waveshare)
   test-esp32-s3-touch:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-8]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -701,7 +701,7 @@ jobs:
   # Build and test for JC2432W328C
   test-jc2432w328c:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: self-hosted
+    runs-on: [self-hosted, hub-2]
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
