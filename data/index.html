@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=14">
+    <link rel="stylesheet" href="/style.css?v=16">
 </head>
 <body>
     <div class="container">
@@ -63,7 +63,7 @@
                 
                 <div class="config-row">
                     <div class="config-item">
-                        <label for="enterRssiSlider">Enter RSSI (Start Peak):</label>
+                        <label for="enterRssiSlider">Enter RSSI (Start Peak) <small style="color:#7f8691;">- all pilots</small></label>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <input type="range" id="enterRssiSlider" min="50" max="255" value="120" oninput="updateEnterRssiVisual(this.value)" onchange="updateThresholdsServer()" style="flex: 1;">
                             <span id="enterRssiValue">120</span>
@@ -146,7 +146,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=14"></script>
+    <script src="/app.js?v=16"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {
@@ -252,7 +252,10 @@
                     const xs = document.getElementById('exitRssiSlider');
                     if (es) { es.value = d.enter_rssi; updateEnterRssiVisual(d.enter_rssi); }
                     if (xs) { xs.value = d.exit_rssi; updateExitRssiVisual(d.exit_rssi); }
-                    if (out) out.textContent = 'floor ' + d.floor_rssi + ' -> ' + d.enter_rssi + '/' + d.exit_rssi;
+                    if (out) {
+                        out.textContent = 'floor ' + d.floor_rssi + ' -> ' + d.enter_rssi + '/' + d.exit_rssi
+                            + (d.warning === 'floor_high' ? '  (floor looks high - was a VTX on?)' : '');
+                    }
                 })
                 .catch(e => { if (out) out.textContent = 'failed'; console.error(e); });
         }
@@ -287,13 +290,21 @@
             
             console.log('Setting frequency to:', frequency);
             
-            // Send to server via API
-            fetch('/api/set_frequency', {
+            // With a C5 daughterboard the selectors belong to the selected
+            // pilot, so the edit has to land on that seat.
+            const rt = window.raceTimer;
+            const multi = rt && rt.currentStatus && Number(rt.currentStatus.seat_count) > 1;
+            const url = multi ? '/api/set_seat_frequency' : '/api/set_frequency';
+            const body = multi
+                ? `seat=${rt.selectedSeat || 0}&frequency=${frequency}`
+                : `frequency=${frequency}`;
+
+            fetch(url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
-                body: `frequency=${frequency}`
+                body: body
             })
             .then(response => response.json())
             .then(data => {

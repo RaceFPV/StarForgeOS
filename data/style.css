@@ -1028,5 +1028,13 @@ body.view-pilots .seat-laps { font-size: 0.95em; }
     grid-column: 1 / -1;
     font-size: 0.9em;
     color: var(--text-muted, #8a8f98);
+    /* Breathing room above the configuration panel below it. */
+    padding: 10px 2px 18px;
 }
 body.view-pilots .laps-section { display: none; }
+
+/* The laps card sits directly on top of the configuration panel; give it air so
+   the two do not read as one block. */
+#seatLapsPanel {
+    margin-bottom: 16px;
+}

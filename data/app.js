@@ -347,10 +347,12 @@ renderSeats(data) {
     }
 
     selectSeatLocal(idx) {
+        const changed = this.selectedSeat !== idx;
         this.selectedSeat = idx;
         document.querySelectorAll('.seat-tile').forEach(function (t) {
             t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
         });
+        if (changed) this.applySeatConfig(idx);
     }
 
     setView(name) {
@@ -379,6 +381,35 @@ renderSeats(data) {
         tiles.forEach(function (t) {
             t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
         });
+        this.applySeatConfig(idx);
+    }
+
+    // Follow the selected pilot: the band/channel selectors show the frequency
+    // that seat is actually on, not whatever the page happened to load with.
+    applySeatConfig(idx) {
+        const data = this.currentStatus;
+        if (!data || !data.seats_detail || !this.channelData) return;
+        const seat = data.seats_detail.find(function (s) { return Number(s.s) === Number(idx); });
+        if (!seat || !seat.mhz) return;
+        const mhz = Number(seat.mhz);
+        const bandSelect = document.getElementById('bandSelect');
+        const channelSelect = document.getElementById('channelSelect');
+        if (!bandSelect || !channelSelect) return;
+
+        let bandName = null;
+        for (const name in this.channelData) {
+            const hit = this.channelData[name].some(function (ch) {
+                return Number(ch.frequency) === mhz;
+            });
+            if (hit) { bandName = name; break; }
+        }
+        if (!bandName) return;
+
+        if (bandSelect.value !== bandName) {
+            bandSelect.value = bandName;
+            if (this.updateChannelOptions) this.updateChannelOptions(bandName);
+        }
+        channelSelect.value = String(mhz);
     }
 
     // Per-pilot lap lists. Refetched only when the total lap count moves, so a

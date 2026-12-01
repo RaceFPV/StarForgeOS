@@ -137,7 +137,15 @@ bool SfLink::setSeats(const uint16_t* mhz, uint8_t count) {
 
 bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
   uint8_t p[3] = {seat, static_cast<uint8_t>(mhz >> 8), static_cast<uint8_t>(mhz & 0xFF)};
-  return send(sflink::T_SET_FREQ, p, sizeof(p));
+  const bool ok = send(sflink::T_SET_FREQ, p, sizeof(p));
+  // mhz_[] is what the snapshot and /api/status read. Without this the host
+  // kept reporting the frequency from the last SET_SEATS, so a retune looked
+  // like it had been ignored even when the node applied it.
+  if (ok && seat < 8) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    mhz_[seat] = mhz;
+  }
+  return ok;
 }
 
 bool SfLink::setThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {

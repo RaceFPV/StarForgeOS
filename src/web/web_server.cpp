@@ -130,6 +130,7 @@ static esp_err_t route_select_seat(httpd_req_t* req) { HttpRequest wrapped(req);
 #endif
 static esp_err_t route_clear(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleClearLaps(&wrapped); return ESP_OK; }
 static esp_err_t route_frequency(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetFrequency(&wrapped); return ESP_OK; }
+static esp_err_t route_set_seat_frequency(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetSeatFrequency(&wrapped); return ESP_OK; }
 static esp_err_t route_calibrate(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleCalibrate(&wrapped); return ESP_OK; }
 static esp_err_t route_threshold(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetThreshold(&wrapped); return ESP_OK; }
 static esp_err_t route_channels(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetChannels(&wrapped); return ESP_OK; }
@@ -195,6 +196,7 @@ void WebServerManager::begin(TimingCore* timingCore, SettingsManager* settingsMa
     register_route(_server, "/api/set_frequency", HTTP_POST, route_frequency);
     register_route(_server, "/api/set_threshold", HTTP_POST, route_threshold);
     register_route(_server, "/api/calibrate", HTTP_POST, route_calibrate);
+    register_route(_server, "/api/set_seat_frequency", HTTP_POST, route_set_seat_frequency);
     register_route(_server, "/api/get_channels", HTTP_GET, route_channels);
     register_route(_server, "/api/spiffs_info", HTTP_GET, route_spiffs);
     register_route(_server, "/api/config", HTTP_GET, route_config);
@@ -554,6 +556,40 @@ void WebServerManager::handleSelectSeat(HttpRequest* request) {
 }
 #endif
 
+// Per-seat frequency: the web's band/channel selectors follow the selected
+// pilot once a C5 link is present, so an edit must land on that seat and not on
+// the RX5808 that is not in use.
+void WebServerManager::handleSetSeatFrequency(HttpRequest* request) {
+    static char response[160];
+#if !SF_MULTIPILOT
+    request->send(501, "application/json", "{\"error\":\"requires_c5\"}");
+#else
+    if (!request->hasParam("seat", true) || !request->hasParam("frequency", true)) {
+        request->send(400, "application/json", "{\"error\":\"missing_seat_or_frequency\"}");
+        return;
+    }
+    const int seat = request->getParam("seat", true)->value().toInt();
+    const int freq = request->getParam("frequency", true)->value().toInt();
+    if (seat < 0 || seat > 7) {
+        request->send(400, "application/json", "{\"error\":\"invalid_seat\"}");
+        return;
+    }
+    if (freq < 5645 || freq > 5945) {
+        request->send(400, "application/json", "{\"error\":\"invalid_frequency\"}");
+        return;
+    }
+    Session* sess = sessionOrGlobal();
+    if (!sess || !sess->setSeatFrequency((uint8_t)seat, (uint16_t)freq)) {
+        request->send(409, "application/json", "{\"error\":\"link_not_c5\"}");
+        return;
+    }
+    snprintf(response, sizeof(response),
+             "{\"status\":\"seat_frequency_set\",\"seat\":%d,\"frequency\":%d}", seat, freq);
+    request->send(200, "application/json", response);
+    log_fmt("Seat %d frequency set to %d MHz\n", seat + 1, freq);
+#endif
+}
+
 void WebServerManager::handleSetFrequency(HttpRequest* request) {
     if (request->hasParam("frequency", true)) {
         int freq = request->getParam("frequency", true)->value().toInt();
@@ -678,11 +714,23 @@ void WebServerManager::handleCalibrate(HttpRequest* request) {
 #if SF_MULTIPILOT
     sess->setThresholds((uint8_t)enter_rssi, (uint8_t)exit_rssi);
 #endif
-    snprintf(response, sizeof(response),
-             "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,\"exit_rssi\":%d}",
-             (unsigned)worst, enter_rssi, exit_rssi);
+    // A floor this loud usually means something was transmitting during the
+    // measurement; the derived pair then sits above real passes and the timer
+    // looks deaf. Advisory only - the value is still applied.
+    if (worst >= 128) {
+        snprintf(response, sizeof(response),
+                 "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,"
+                 "\"exit_rssi\":%d,\"warning\":\"floor_high\"}",
+                 (unsigned)worst, enter_rssi, exit_rssi);
+        log_fmt("Calibrated: floor=%u looks high (a VTX transmitting?) - Enter=%d Exit=%d saved\n",
+                (unsigned)worst, enter_rssi, exit_rssi);
+    } else {
+        snprintf(response, sizeof(response),
+                 "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,\"exit_rssi\":%d}",
+                 (unsigned)worst, enter_rssi, exit_rssi);
+        log_fmt("Calibrated: floor=%u Enter=%d Exit=%d (saved)\n", (unsigned)worst, enter_rssi, exit_rssi);
+    }
     request->send(200, "application/json", response);
-    log_fmt("Calibrated: floor=%u Enter=%d Exit=%d (saved)\n", (unsigned)worst, enter_rssi, exit_rssi);
 #endif
 }
 
