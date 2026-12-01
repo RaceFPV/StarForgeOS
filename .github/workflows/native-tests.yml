@@ -1,0 +1,52 @@
+name: Native Tests
+
+# The pure-logic suite: bands, lap timing, calibration maths, seat health.
+# Runs on a GitHub-hosted runner in seconds - no hardware, no ESP-IDF.
+
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'src/**'
+      - 'test/test_native/**'
+      - 'platformio.ini'
+      - '.github/workflows/native-tests.yml'
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-native-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-native-
+
+      - name: Install PlatformIO
+        run: |
+          python -m pip install --upgrade pip
+          pip install platformio
+
+      - name: Run host tests
+        run: pio test -e native
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Native host tests" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Pure-logic suite: band tables, lap acceptance, calibration maths," >> $GITHUB_STEP_SUMMARY
+          echo "seat-health rules. See docs/TESTING.md." >> $GITHUB_STEP_SUMMARY

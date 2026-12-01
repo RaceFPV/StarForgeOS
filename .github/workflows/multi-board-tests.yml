@@ -63,7 +63,12 @@ jobs:
           pio --version
       
       - name: Build for ESP32-C3
-        run: pio run -e esp32-c3-supermini
+        # esp32-c3 and esp32-c3-zero have no dedicated job; build them here
+        # so every environment in platformio.ini is covered by the push gate.
+        run: |
+          pio run -e esp32-c3-supermini
+          pio run -e esp32-c3
+          pio run -e esp32-c3-zero
       
       - name: Run Tests for ESP32-C3
         working-directory: ./test
@@ -75,7 +80,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: firmware-esp32-c3
-          path: .pio/build/esp32-c3-supermini/firmware.bin
+          path: |
+            .pio/build/esp32-c3-supermini/firmware.bin
+            .pio/build/esp32-c3/firmware.bin
+            .pio/build/esp32-c3-zero/firmware.bin
           retention-days: 30
 
   # Build (and optionally test) for NuclearCounter (ESP32-C3 based)
