@@ -637,6 +637,11 @@ void WebServerManager::handleSetThreshold(HttpRequest* request) {
 // the idle level sits around 118, so EXIT=100 could never be reached and a pass
 // was never counted twice. Nothing may be transmitting during calibration.
 void WebServerManager::handleCalibrate(HttpRequest* request) {
+#if !SF_MULTIPILOT
+    // Calibration samples the C5 seats' idle level; a single RX5808 has
+    // no per-seat stream to sample.
+    request->send(501, "application/json", "{\"error\":\"calibration_requires_c5\"}");
+#else
     static char response[192];
     Session* sess = sessionOrGlobal();
     if (!sess || sess->seatCount() == 0) {
@@ -678,6 +683,7 @@ void WebServerManager::handleCalibrate(HttpRequest* request) {
              (unsigned)worst, enter_rssi, exit_rssi);
     request->send(200, "application/json", response);
     log_fmt("Calibrated: floor=%u Enter=%d Exit=%d (saved)\n", (unsigned)worst, enter_rssi, exit_rssi);
+#endif
 }
 
 void WebServerManager::handleGetChannels(HttpRequest* request) {
