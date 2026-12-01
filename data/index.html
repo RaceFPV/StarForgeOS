@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=13">
+    <link rel="stylesheet" href="/style.css?v=14">
 </head>
 <body>
     <div class="container">
@@ -80,6 +80,16 @@
                     </div>
                 </div>
                 <div class="config-row">
+                    <div class="config-item">
+                        <label>Calibrate to this room:</label>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <button id="calibrateBtn" onclick="calibrateNow()" class="btn btn-info">📡 Measure noise floor</button>
+                            <span id="calibrateResult"></span>
+                        </div>
+                        <small style="color:#7f8691;">Nothing may be transmitting. Takes 2 s.</small>
+                    </div>
+                </div>
+                <div class="config-row">
                     <div class="config-item" style="opacity: 0.7; font-size: 0.9em;">
                         <label>Note: Enter RSSI should be higher than Exit RSSI</label>
                     </div>
@@ -136,7 +146,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=13"></script>
+    <script src="/app.js?v=14"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {
@@ -231,6 +241,22 @@
             });
         }
         
+        function calibrateNow() {
+            const out = document.getElementById('calibrateResult');
+            if (out) out.textContent = 'measuring...';
+            fetch('/api/calibrate', { method: 'POST' })
+                .then(r => r.json())
+                .then(d => {
+                    if (d.error) { if (out) out.textContent = d.error; return; }
+                    const es = document.getElementById('enterRssiSlider');
+                    const xs = document.getElementById('exitRssiSlider');
+                    if (es) { es.value = d.enter_rssi; updateEnterRssiVisual(d.enter_rssi); }
+                    if (xs) { xs.value = d.exit_rssi; updateExitRssiVisual(d.exit_rssi); }
+                    if (out) out.textContent = 'floor ' + d.floor_rssi + ' -> ' + d.enter_rssi + '/' + d.exit_rssi;
+                })
+                .catch(e => { if (out) out.textContent = 'failed'; console.error(e); });
+        }
+
         function toggleAudio() {
             if (window.raceTimer) {
                 raceTimer.toggleAudio();

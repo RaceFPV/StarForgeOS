@@ -137,6 +137,17 @@ void Session::updateFromLink(uint8_t seats) {
   SfLinkSnapshot snap;
   link->snapshot(snap);
 
+  // Thresholds live in NVS on the host, but the node keeps its own until told.
+  // Push the saved pair once per connection, so a reboot does not silently fall
+  // back to node defaults.
+  if (snap.connected && !link_was_connected_ && core_) {
+    const uint8_t en = core_->getEnterRssi();
+    const uint8_t ex = core_->getExitRssi();
+    for (uint8_t i = 0; i < 8; ++i) link->setThresholds(i, en, ex);
+    log_fmt("node thresholds pushed: enter=%u exit=%u\n", en, ex);
+  }
+  link_was_connected_ = snap.connected;
+
   if (!snap.connected) {
     // Keep the last levels on screen rather than blanking during a hiccup, but
     // stop claiming they are live.

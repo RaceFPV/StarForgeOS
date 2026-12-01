@@ -36,7 +36,7 @@ public:
     // which is what every RX5808/NovaCore build shows.
     void updateSeats(const uint8_t* rssi, const uint16_t* laps,
                      const uint16_t* mhz, const uint16_t* lap_times,
-                     uint8_t count);
+                     const uint16_t* best_times, uint8_t count);
     // Tapping a pilot tile goes back to the single-pilot screen (settings,
     // start/stop live there); the "8P" button returns to the grid.
     void showMainScreen();

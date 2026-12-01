@@ -86,6 +86,7 @@ class Session {
   uint8_t hist_head_[8] = {};       // next write slot
   uint8_t hist_len_[8] = {};        // filled entries, saturating
   bool armed_ = false;
+  bool link_was_connected_ = false;   // to push thresholds once per connection
   // +1 arm / -1 disarm, applied from update() on the main task.
   // Sending on the link from the HTTP task reboots the board.
   int8_t pending_arm_ = 0;

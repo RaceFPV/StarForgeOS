@@ -34,6 +34,7 @@ public:
     void handleClearLaps(HttpRequest* request);
     void handleSetFrequency(HttpRequest* request);
     void handleSetThreshold(HttpRequest* request);
+    void handleCalibrate(HttpRequest* request);
     void handleGetChannels(HttpRequest* request);
     void handleGetSPIFFSInfo(HttpRequest* request);
     void handleGetConfig(HttpRequest* request);

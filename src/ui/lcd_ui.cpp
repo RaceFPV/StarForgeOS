@@ -1495,7 +1495,7 @@ void LcdUI::createSeatsScreen() {
 
 void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
                         const uint16_t* mhz, const uint16_t* lap_times,
-                        uint8_t count) {
+                        const uint16_t* best_times, uint8_t count) {
     _seat_count = count;
     if (count <= 1) {
         seats_forced_main_ = false;
@@ -1562,8 +1562,13 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         if (seat_laps_[i]) {
             const uint16_t f = (mhz && i < count) ? mhz[i] : 0;
             const uint16_t lap_ms = (lap_times && i < count) ? lap_times[i] : 0;
-            if (lap_ms) {
-                // A lap time is the number that matters; seconds to 2 dp fits.
+            const uint16_t best_ms = (best_times && i < count) ? best_times[i] : 0;
+            if (lap_ms && best_ms) {
+                // best/last in seconds to 2 dp: "P3 6.09/6.48".
+                lv_label_set_text_fmt(seat_laps_[i], "P%u %u.%02u/%u.%02u", i + 1,
+                                      best_ms / 1000, (best_ms % 1000) / 10,
+                                      lap_ms / 1000, (lap_ms % 1000) / 10);
+            } else if (lap_ms) {
                 lv_label_set_text_fmt(seat_laps_[i], "P%u %u.%02u\xC2\xB7%u", i + 1,
                                       lap_ms / 1000, (lap_ms % 1000) / 10, l);
             } else if (f) {

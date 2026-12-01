@@ -130,6 +130,7 @@ static esp_err_t route_select_seat(httpd_req_t* req) { HttpRequest wrapped(req);
 #endif
 static esp_err_t route_clear(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleClearLaps(&wrapped); return ESP_OK; }
 static esp_err_t route_frequency(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetFrequency(&wrapped); return ESP_OK; }
+static esp_err_t route_calibrate(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleCalibrate(&wrapped); return ESP_OK; }
 static esp_err_t route_threshold(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetThreshold(&wrapped); return ESP_OK; }
 static esp_err_t route_channels(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetChannels(&wrapped); return ESP_OK; }
 static esp_err_t route_spiffs(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetSPIFFSInfo(&wrapped); return ESP_OK; }
@@ -193,6 +194,7 @@ void WebServerManager::begin(TimingCore* timingCore, SettingsManager* settingsMa
 #endif
     register_route(_server, "/api/set_frequency", HTTP_POST, route_frequency);
     register_route(_server, "/api/set_threshold", HTTP_POST, route_threshold);
+    register_route(_server, "/api/calibrate", HTTP_POST, route_calibrate);
     register_route(_server, "/api/get_channels", HTTP_GET, route_channels);
     register_route(_server, "/api/spiffs_info", HTTP_GET, route_spiffs);
     register_route(_server, "/api/config", HTTP_GET, route_config);
@@ -628,6 +630,54 @@ void WebServerManager::handleSetThreshold(HttpRequest* request) {
     } else {
         request->send(400, "application/json", "{\"error\":\"missing_threshold\"}");
     }
+}
+
+// Derive ENTER/EXIT from what this receiver actually hears when nothing is
+// transmitting. The stock defaults assume a quiet floor; on the C5 daughterboard
+// the idle level sits around 118, so EXIT=100 could never be reached and a pass
+// was never counted twice. Nothing may be transmitting during calibration.
+void WebServerManager::handleCalibrate(HttpRequest* request) {
+    static char response[192];
+    Session* sess = sessionOrGlobal();
+    if (!sess || sess->seatCount() == 0) {
+        request->send(409, "application/json", "{\"error\":\"no_seats\"}");
+        return;
+    }
+
+    const uint8_t n = sess->seatCount() > 8 ? 8 : sess->seatCount();
+    uint8_t floor_rssi[8] = {0};
+    for (int s = 0; s < 40; ++s) {          // ~2 s at 50 ms
+        for (uint8_t i = 0; i < n; ++i) {
+            const uint8_t v = sess->seat(i).rssi;
+            if (v > floor_rssi[i]) floor_rssi[i] = v;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+
+    uint8_t worst = 0;
+    for (uint8_t i = 0; i < n; ++i) {
+        if (floor_rssi[i] > worst) worst = floor_rssi[i];
+    }
+    // Ten counts of headroom above the loudest idle seat, four for the release.
+    int enter_rssi = worst + 10;
+    if (enter_rssi > 255) enter_rssi = 255;
+    int exit_rssi = worst + 4;
+    if (exit_rssi > enter_rssi - 2) exit_rssi = enter_rssi - 2;
+    if (exit_rssi < 0) exit_rssi = 0;
+
+    if (_timingCore) {
+        _timingCore->setEnterRssi(enter_rssi);
+        _timingCore->setExitRssi(exit_rssi);
+        if (_settingsManager) _settingsManager->saveSettings(_timingCore);
+    }
+#if SF_MULTIPILOT
+    sess->setThresholds((uint8_t)enter_rssi, (uint8_t)exit_rssi);
+#endif
+    snprintf(response, sizeof(response),
+             "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,\"exit_rssi\":%d}",
+             (unsigned)worst, enter_rssi, exit_rssi);
+    request->send(200, "application/json", response);
+    log_fmt("Calibrated: floor=%u Enter=%d Exit=%d (saved)\n", (unsigned)worst, enter_rssi, exit_rssi);
 }
 
 void WebServerManager::handleGetChannels(HttpRequest* request) {
