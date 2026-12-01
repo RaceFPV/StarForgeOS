@@ -29,12 +29,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -107,12 +112,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -178,12 +188,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -248,12 +263,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -318,12 +338,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -388,12 +413,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -458,12 +488,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -528,12 +563,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -598,12 +638,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -668,12 +713,17 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
+            # Keep .pio: it is the SCons build tree, and reusing it turns
+            # the next run into an incremental relink instead of a full
+            # recompile of every source file.
+            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
+              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
