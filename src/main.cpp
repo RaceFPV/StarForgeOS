@@ -1,3 +1,4 @@
+#include "esp_system.h"
 #include "platform/hal.h"
 #include "config/config.h"
 #include "config/config_loader.h"
@@ -84,6 +85,7 @@ void enterDeepSleep();
 #endif
 
 void setup() {
+
   hal_delay_ms(200);
   log_fmt("StarForge %s\n", SF_FW_VERSION);
   
@@ -190,6 +192,10 @@ void setup() {
   session.begin(&timing);
 #endif
   timing.setActivated(true);
+  // Logged here, not at the top of setup(): the logger is not up yet
+  // during early init, so an earlier call is silently dropped.
+  // 4=panic, 6=task WDT, 9=brownout, 12=SW reset.
+  log_fmt("boot: reset reason %d\n", (int)esp_reset_reason());
   log_line("Timing core activated and running");
 }
 

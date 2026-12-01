@@ -17,7 +17,7 @@
 #include <freertos/task.h>
 
 // Buffer sizes for JSON responses (with safety margins)
-#define JSON_STATUS_BUFFER_SIZE 1024     // Status response; eight seats do not fit in 512
+#define JSON_STATUS_BUFFER_SIZE 2048     // eight seats with lap fields are ~720 chars
 #define JSON_LAPS_BUFFER_SIZE 16384       // Laps response (100 laps max: ~160 bytes each)
 #define JSON_RSSI_BUFFER_SIZE 32768       // RSSI history (30K samples max: ~20 bytes each)
 #define JSON_CHANNELS_BUFFER_SIZE 2048    // Channels response (static data)
@@ -124,6 +124,10 @@ static esp_err_t route_laps(httpd_req_t* req) { HttpRequest wrapped(req); active
 static esp_err_t route_rssi(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetRSSIHistory(&wrapped); return ESP_OK; }
 static esp_err_t route_start(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleStartRace(&wrapped); return ESP_OK; }
 static esp_err_t route_stop(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleStopRace(&wrapped); return ESP_OK; }
+#if SF_MULTIPILOT
+static esp_err_t route_seat_laps(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSeatLaps(&wrapped); return ESP_OK; }
+static esp_err_t route_select_seat(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSelectSeat(&wrapped); return ESP_OK; }
+#endif
 static esp_err_t route_clear(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleClearLaps(&wrapped); return ESP_OK; }
 static esp_err_t route_frequency(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetFrequency(&wrapped); return ESP_OK; }
 static esp_err_t route_threshold(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetThreshold(&wrapped); return ESP_OK; }
@@ -183,6 +187,10 @@ void WebServerManager::begin(TimingCore* timingCore, SettingsManager* settingsMa
     register_route(_server, "/api/start_race", HTTP_POST, route_start);
     register_route(_server, "/api/stop_race", HTTP_POST, route_stop);
     register_route(_server, "/api/clear_laps", HTTP_POST, route_clear);
+#if SF_MULTIPILOT
+    register_route(_server, "/api/seat_laps", HTTP_GET, route_seat_laps);
+    register_route(_server, "/api/select_seat", HTTP_POST, route_select_seat);
+#endif
     register_route(_server, "/api/set_frequency", HTTP_POST, route_frequency);
     register_route(_server, "/api/set_threshold", HTTP_POST, route_threshold);
     register_route(_server, "/api/get_channels", HTTP_GET, route_channels);
@@ -275,14 +283,20 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
         const uint8_t n = sess->seatCount();
         if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 600)) {
             len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-                ",\"seat_count\":%u,\"seats_detail\":[", n);
-            for (uint8_t i = 0; i < n && i < 8 && len < (int)(JSON_STATUS_BUFFER_SIZE - 80); ++i) {
+                ",\"seat_count\":%u,\"race_active\":%s,\"selected_seat\":%u,"
+                "\"seats_detail\":[",
+                n, sess->raceActive() ? "true" : "false",
+                (unsigned)sess->selectedSeat());
+            for (uint8_t i = 0; i < n && i < 8; ++i) {
                 const SeatSnapshot s = sess->seat(i);
-                len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
+                const int room = (int)JSON_STATUS_BUFFER_SIZE - len;
+                if (room < 96) break;   // never start a seat entry we cannot finish
+                const int w = snprintf(jsonBuffer + len, room,
                     "%s{\"s\":%u,\"rssi\":%u,\"laps\":%u,\"peak\":%u,\"mhz\":%u,"
                     "\"last_lap_ms\":%u,\"best_lap_ms\":%u}",
                     i ? "," : "", s.index, s.rssi, s.laps, s.peak, s.mhz,
                     s.last_lap_ms, s.best_lap_ms);
+                len += (w > 0 && w < room) ? w : room - 1;
             }
             len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len, "]");
         }
@@ -447,7 +461,15 @@ void WebServerManager::handleGetRSSIHistory(HttpRequest* request) {
 #endif
 }
 
+#if SF_MULTIPILOT
+// Resolve at call time, always. The pointer handed to setSession() during
+// begin() can belong to a Session that main.cpp replaces later, which then
+// reports a stale seat count (symptom: the web sees 1 seat while the UI sees 8).
+Session* WebServerManager::sessionOrGlobal() { return session_global::instance(); }
+#endif
+
 void WebServerManager::handleStartRace(HttpRequest* request) {
+    log_line("web: start_race entered\n");
     *_raceActive = true;
     *_raceStartTime = hal_millis();
     _laps->clear();
@@ -458,21 +480,77 @@ void WebServerManager::handleStartRace(HttpRequest* request) {
         }
     }
 
+#if SF_MULTIPILOT
+    // A C5 race is armed on the node; TimingCore stays the single-seat engine.
+    if (Session* sess = sessionOrGlobal()) {
+        sess->startRace();
+    }
+#endif
     log_line("Race started!");
     request->send(200, "application/json", "{\"status\":\"race_started\"}");
 }
 
 void WebServerManager::handleStopRace(HttpRequest* request) {
     *_raceActive = false;
+#if SF_MULTIPILOT
+    if (Session* sess = sessionOrGlobal()) sess->stopRace();
+#endif
     log_line("Race stopped!");
     request->send(200, "application/json", "{\"status\":\"race_stopped\"}");
 }
 
 void WebServerManager::handleClearLaps(HttpRequest* request) {
     _laps->clear();
+#if SF_MULTIPILOT
+    if (Session* sess = sessionOrGlobal()) sess->clearLaps();
+#endif
     log_line("Laps cleared!");
     request->send(200, "application/json", "{\"status\":\"laps_cleared\"}");
 }
+
+#if SF_MULTIPILOT
+// Last N laps per seat, oldest first. Capped so one response stays small.
+void WebServerManager::handleSeatLaps(HttpRequest* request) {
+    static char buf[2048];
+    Session* sess = sessionOrGlobal();
+    if (!sess || sess->seatCount() <= 1) {
+        request->send(200, "application/json", "{\"seats\":[]}");
+        return;
+    }
+    const uint8_t n = sess->seatCount() > 8 ? 8 : sess->seatCount();
+    int len = snprintf(buf, sizeof(buf), "{\"seats\":[");
+    for (uint8_t i = 0; i < n; ++i) {
+        uint16_t laps[20];
+        const uint8_t got = sess->lapHistory(i, laps, 20);
+        len += snprintf(buf + len, sizeof(buf) - len, "%s{\"s\":%u,\"laps\":[", i ? "," : "", i);
+        for (uint8_t k = 0; k < got && len < (int)sizeof(buf) - 12; ++k) {
+            len += snprintf(buf + len, sizeof(buf) - len, "%s%u", k ? "," : "", laps[k]);
+        }
+        len += snprintf(buf + len, sizeof(buf) - len, "]}");
+        if (len >= (int)sizeof(buf) - 8) break;
+    }
+    snprintf(buf + len, sizeof(buf) - len, "]}");
+    request->send(200, "application/json", buf);
+}
+
+void WebServerManager::handleSelectSeat(HttpRequest* request) {
+    Session* sess = sessionOrGlobal();
+    if (!sess) {
+        request->send(503, "application/json", "{\"error\":\"no_session\"}");
+        return;
+    }
+    const bool has = request->hasParam("seat", true);
+    const int seat = has ? request->getParam("seat", true)->value().toInt() : -1;
+    if (seat < 0 || seat > 7) {
+        request->send(400, "application/json", "{\"error\":\"invalid_seat\"}");
+        return;
+    }
+    sess->selectSeat((uint8_t)seat);
+    char out[64];
+    snprintf(out, sizeof(out), "{\"selected_seat\":%d}", seat);
+    request->send(200, "application/json", out);
+}
+#endif
 
 void WebServerManager::handleSetFrequency(HttpRequest* request) {
     if (request->hasParam("frequency", true)) {

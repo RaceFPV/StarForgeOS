@@ -339,6 +339,13 @@ renderSeats(data) {
         this.setView(saved === 'timer' ? 'timer' : 'pilots');
     }
 
+    selectSeatLocal(idx) {
+        this.selectedSeat = idx;
+        document.querySelectorAll('.seat-tile').forEach(function (t) {
+            t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
+        });
+    }
+
     setView(name) {
         const pilots = name === 'pilots';
         document.body.classList.toggle('view-pilots', pilots);
@@ -351,19 +358,76 @@ renderSeats(data) {
         localStorage.setItem('sfos_view', pilots ? 'pilots' : 'timer');
     }
 
-    // Web-side selection only for now: the firmware's selected seat is set by
+    // Web-side selection: the firmware's selected seat is set by
     // the touchscreen. Highlighting here keeps the board readable.
     selectSeat(idx) {
         this.selectedSeat = idx;
+        // Tell the firmware, so the touchscreen and the web agree on the pilot.
+        fetch('/api/select_seat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'seat=' + idx
+        }).catch(function () { /* the highlight is local if this fails */ });
         const tiles = document.querySelectorAll('.seat-tile');
         tiles.forEach(function (t) {
             t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
         });
     }
 
+    // Per-pilot lap lists. Refetched only when the total lap count moves, so a
+    // 1 Hz poll does not drag eight arrays down every time.
+    renderSeatLaps(data) {
+        const panel = document.getElementById('seatLapsPanel');
+        const grid = document.getElementById('seatLapsGrid');
+        if (!panel || !grid) return;
+        const n = Number(data.seat_count) || 0;
+        const pilots = document.body.classList.contains('view-pilots');
+        if (n <= 1 || !pilots) {
+            panel.style.display = 'none';
+            return;
+        }
+        let total = 0;
+        (data.seats_detail || []).forEach(function (s) { total += Number(s.laps) || 0; });
+        if (total === this._lapTotal && grid.children.length) {
+            panel.style.display = '';
+            return;
+        }
+        this._lapTotal = total;
+
+        fetch('/api/seat_laps').then(function (r) { return r.json(); }).then(function (d) {
+            while (grid.firstChild) grid.removeChild(grid.firstChild);
+            (d.seats || []).forEach(function (seat) {
+                if (!seat.laps || !seat.laps.length) return;
+                const row = document.createElement('div');
+                row.className = 'seat-lap-row';
+                const name = document.createElement('div');
+                name.className = 'seat-lap-name';
+                name.textContent = 'P' + (Number(seat.s) + 1);
+                row.appendChild(name);
+                const list = document.createElement('div');
+                list.className = 'seat-lap-times';
+                list.textContent = seat.laps.map(fmtLap).join('  ·  ');
+                row.appendChild(list);
+                grid.appendChild(row);
+            });
+            if (!grid.children.length) {
+                const none = document.createElement('div');
+                none.className = 'seat-lap-none';
+                none.textContent = 'No laps yet — start a race and break the gate.';
+                grid.appendChild(none);
+            }
+            panel.style.display = '';
+        }).catch(function () { panel.style.display = 'none'; });
+    }
+
     updateStatus(data) {
         this.currentStatus = data;
         this.renderSeats(data);
+
+        // Outside renderSeats on purpose: that method returns early in several
+        // cases, and these two must run on every poll.
+        if (typeof data.selected_seat === 'number') this.selectSeatLocal(data.selected_seat);
+        this.renderSeatLaps(data);
 
         // Store RSSI for graphing
         const rssiValue = data.rssi || data.current_rssi || 0;

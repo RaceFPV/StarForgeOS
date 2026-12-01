@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=9">
+    <link rel="stylesheet" href="/style.css?v=12">
 </head>
 <body>
     <div class="container">
@@ -30,6 +30,11 @@
         <!-- Multi-pilot: the primary view when the link reports more than one seat -->
         <section class="card seats-panel" id="seatsPanel" style="display:none">
             <div class="seats-grid" id="seatsGrid"></div>
+        </section>
+
+        <section class="card" id="seatLapsPanel" style="display:none">
+            <h2>🏁 Laps by pilot</h2>
+            <div class="seat-laps-grid" id="seatLapsGrid"></div>
         </section>
 
         <div class="config-section">
@@ -131,7 +136,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=9"></script>
+    <script src="/app.js?v=12"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

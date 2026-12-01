@@ -115,6 +115,9 @@ void StandaloneMode::begin(TimingCore* timingCore) {
 
     // Initialize web server
     _webServer->begin(_timingCore, _settingsManager, &_raceActive, &_raceStartTime, &_laps);
+#if SF_MULTIPILOT
+    _webServer->setSession(session_global::instance());
+#endif
 
 #if defined(BOARD_NUCLEARCOUNTER)
     // Initialize NuclearCounter display
@@ -208,6 +211,15 @@ void StandaloneMode::process() {
         const uint32_t now_seats = hal_millis();
         if (now_seats - last_seats >= 100) {
             last_seats = now_seats;
+            // The web can change the selected pilot; keep the badge in step.
+            if (Session* sess = session_global::instance()) {
+                static uint8_t _lastAppliedSeat = 0xFF;
+                const uint8_t sel = sess->selectedSeat();
+                if (sel != _lastAppliedSeat) {
+                    _lastAppliedSeat = sel;
+                    _lcdUI->setSelectedSeat(sel);
+                }
+            }
             if (Session* sess = session_global::instance()) {
                 const uint8_t n = sess->seatCount();
                 uint8_t rssi[8] = {0};

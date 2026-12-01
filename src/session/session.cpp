@@ -39,6 +39,14 @@ void Session::update() {
 
   if (router->active() == ReceiverSource::C5Link) {
     SfLink* link = router->link();
+
+    if (pending_arm_ != 0 && link) {
+      const bool arm = pending_arm_ > 0;
+      const bool ok = arm ? link->arm() : link->disarm();
+      log_fmt("race: %s (%s)\n", arm ? "armed" : "disarmed", ok ? "sent" : "link busy");
+      pending_arm_ = 0;
+    }
+
     const uint8_t seats = router->seatCount() ? router->seatCount() : 1;
     seat_count_ = seats;
     if (link) updateFromLink(seats);
@@ -59,6 +67,65 @@ void Session::updateFromCore() {
   s.peak = core_->getPeakRSSI();
   s.laps = core_->getLapCount();
   s.mhz = core_->getCurrentFrequency();
+}
+
+void Session::resetSeatTiming(uint8_t seat) {
+  laps_[seat] = 0;
+  hist_head_[seat] = 0;
+  hist_len_[seat] = 0;
+  last_lap_ms_[seat] = 0;
+  best_lap_ms_[seat] = 0;
+  last_enter_us_[seat] = 0;
+  seats_[seat].laps = 0;
+  seats_[seat].last_lap_ms = 0;
+  seats_[seat].best_lap_ms = 0;
+}
+
+void Session::recordLap(uint8_t seat, uint16_t ms) {
+  last_lap_ms_[seat] = ms;
+  if (best_lap_ms_[seat] == 0 || ms < best_lap_ms_[seat]) best_lap_ms_[seat] = ms;
+  laps_[seat]++;
+  hist_[seat][hist_head_[seat]] = ms;
+  hist_head_[seat] = (uint8_t)((hist_head_[seat] + 1) % HIST_MAX);
+  if (hist_len_[seat] < HIST_MAX) hist_len_[seat]++;
+  seats_[seat].laps = laps_[seat];
+  seats_[seat].last_lap_ms = ms;
+  seats_[seat].best_lap_ms = best_lap_ms_[seat];
+}
+
+void Session::startRace() {
+  log_fmt("session: startRace, seats=%u\n", (unsigned)seat_count_);
+  armed_ = true;
+  for (uint8_t i = 0; i < 8; ++i) resetSeatTiming(i);
+  ReceiverRouter* router = receiver_global::instance();
+  if (router && router->active() == ReceiverSource::C5Link) {
+    pending_arm_ = 1;   // applied by update() on the main task
+  } else {
+    log_line("race: armed (single-seat source)\n");
+  }
+}
+
+void Session::stopRace() {
+  armed_ = false;
+  ReceiverRouter* router = receiver_global::instance();
+  if (router && router->active() == ReceiverSource::C5Link) pending_arm_ = -1;
+  log_line("race: disarmed\n");
+}
+
+void Session::clearLaps() {
+  for (uint8_t i = 0; i < 8; ++i) resetSeatTiming(i);
+}
+
+uint8_t Session::lapHistory(uint8_t seat, uint16_t* out, uint8_t max) const {
+  if (seat >= 8 || !out) return 0;
+  const uint8_t len = hist_len_[seat];
+  const uint8_t n = len < max ? len : max;
+  // Oldest first: the ring's write head is one past the newest entry.
+  const uint8_t start = (uint8_t)((hist_head_[seat] + HIST_MAX - len) % HIST_MAX);
+  for (uint8_t i = 0; i < n; ++i) {
+    out[i] = hist_[seat][(start + i) % HIST_MAX];
+  }
+  return n;
 }
 
 void Session::updateFromLink(uint8_t seats) {
@@ -85,27 +152,26 @@ void Session::updateFromLink(uint8_t seats) {
     }
     s.present = true;
     s.rssi = snap.level[i];
-    const uint16_t prev_laps = s.laps;   // capture before the assignment
-    s.laps = snap.laps[i];
     s.peak = snap.peak[i];
     s.mhz = snap.mhz[i];
     s.last_pass_ms = snap.pass_ms[i];
 
     // Lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
     // laps[] only ever counts up; a change means a pass we have not seen.
-    if (snap.laps[i] != prev_laps) {
+    if (snap.laps[i] != node_laps_[i]) {
       const uint32_t enter = snap.pass_us[i];
-      if (last_enter_us_[i] && enter > last_enter_us_[i]) {
+      if (armed_ && last_enter_us_[i] && enter > last_enter_us_[i]) {
         const uint32_t delta_ms = (enter - last_enter_us_[i]) / 1000;
         if (delta_ms >= MIN_LAP_TIME_MS) {
-          last_lap_ms_[i] = (uint16_t)(delta_ms > 65535 ? 65535 : delta_ms);
-          if (best_lap_ms_[i] == 0 || last_lap_ms_[i] < best_lap_ms_[i]) {
-            best_lap_ms_[i] = last_lap_ms_[i];
-          }
+          recordLap(i, (uint16_t)(delta_ms > 65535 ? 65535 : delta_ms));
         }
       }
+      // Always move the reference, armed or not: the first lap of a race must
+      // not be measured from a crossing that happened before the start.
       if (enter) last_enter_us_[i] = enter;
+      node_laps_[i] = snap.laps[i];
     }
+    s.laps = laps_[i];
     s.last_lap_ms = last_lap_ms_[i];
     s.best_lap_ms = best_lap_ms_[i];
     s.enter = snap.enter;

@@ -44,6 +44,17 @@ class Session {
   // Set one seat to an explicit frequency (band/channel edits).
   bool setSeatFrequency(uint8_t seat, uint16_t mhz);
 
+  // Race state. Arming is per-race, not per-seat: the node arms every seat at
+  // once, and laps only count while armed.
+  void startRace();
+  void stopRace();
+  bool raceActive() const { return armed_; }
+  void clearLaps();
+
+  // Chronological lap times for a seat, oldest first. Returns how many were
+  // written (up to max).
+  uint8_t lapHistory(uint8_t seat, uint16_t* out, uint8_t max) const;
+
   // Which pilot the touchscreen settings act on (0-based).
   void selectSeat(uint8_t seat) { selected_ = seat < 8 ? seat : 0; }
   uint8_t selectedSeat() const { return selected_; }
@@ -65,6 +76,18 @@ class Session {
   uint32_t last_enter_us_[8] = {};
   uint16_t last_lap_ms_[8] = {};
   uint16_t best_lap_ms_[8] = {};
+  uint16_t node_laps_[8] = {};      // last count the node reported
+  uint16_t laps_[8] = {};           // laps counted while armed
+  static constexpr uint8_t HIST_MAX = 64;
+  uint16_t hist_[8][HIST_MAX] = {};
+  uint8_t hist_head_[8] = {};       // next write slot
+  uint8_t hist_len_[8] = {};        // filled entries, saturating
+  bool armed_ = false;
+  // +1 arm / -1 disarm, applied from update() on the main task.
+  // Sending on the link from the HTTP task reboots the board.
+  int8_t pending_arm_ = 0;
+  void resetSeatTiming(uint8_t seat);
+  void recordLap(uint8_t seat, uint16_t ms);
   bool primed_ = false;
   SeatSnapshot seats_[8];
 };

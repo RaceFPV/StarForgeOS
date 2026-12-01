@@ -999,3 +999,34 @@ body.view-pilots .seat-laps { font-size: 0.95em; }
     font-variant-numeric: tabular-nums;
     margin-top: 2px;
 }
+
+/* ---- Per-pilot lap lists -------------------------------------------------- */
+.seat-laps-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.seat-lap-row {
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+.seat-lap-name {
+    font-size: 0.8em;
+    letter-spacing: 0.05em;
+    color: var(--accent, #3fa9f5);
+    margin-bottom: 2px;
+}
+.seat-lap-times {
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted, #8a8f98);
+    word-break: break-word;
+}
+.seat-lap-none {
+    grid-column: 1 / -1;
+    font-size: 0.9em;
+    color: var(--text-muted, #8a8f98);
+}
+body.view-pilots .laps-section { display: none; }
