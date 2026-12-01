@@ -1,7 +1,8 @@
 #include "session/session.h"
 
 #include "freertos/FreeRTOS.h"  // portMUX for the cross-task seat view
-#include "config/bands.h"      // stepRaceband
+#include "config/bands.h"
+#include "link/seat_health.h"      // stepRaceband
 
 // Guards seats_ between the timing task and the HTTP task.
 static portMUX_TYPE seat_mux_ = portMUX_INITIALIZER_UNLOCKED;
@@ -176,6 +177,33 @@ void Session::updateFromLink(uint8_t seats) {
     s.best_lap_ms = lap_[i].bestMs();
     s.enter = snap.enter;
     s.exit = snap.exit;
+  }
+
+  // The node reports rssi 1 for a seat with no frequency (seat_engine's
+  // sentinel), not a quiet one. If every active seat says that after the board
+  // has been lively, the node has lost its table - typically a reboot short
+  // enough not to trip the link timeout. Re-send it rather than wait for a
+  // human to power-cycle the timer.
+  if (!sf::allSeatsUntuned(snap.level, seats)) ever_lively_ = true;
+  if (ever_lively_ && sf::allSeatsUntuned(snap.level, seats)) {
+    const uint32_t now = hal_millis();
+    if (all_off_since_ms_ == 0) {
+      all_off_since_ms_ = now;
+    } else if (now - all_off_since_ms_ > 3000) {
+      // The host's own table is the source of truth; an unset seat falls back
+      // to its Raceband default rather than sending 0 (which means "off").
+      uint16_t table[8];
+      for (uint8_t i = 0; i < seats; ++i) {
+        const uint16_t m = link->seatMHz(i);
+        table[i] = m ? m : sf::kBandTable[sf::kBandR][i];
+      }
+      const bool ok = link->setSeats(table, seats);
+      log_fmt("node lost its seat table: re-sent %u frequencies (%s)\n",
+              (unsigned)seats, ok ? "sent" : "busy");
+      all_off_since_ms_ = now;   // rate limit; retried if it did not take
+    }
+  } else {
+    all_off_since_ms_ = 0;
   }
 }
 

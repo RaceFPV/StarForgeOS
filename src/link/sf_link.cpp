@@ -278,7 +278,12 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
     log_fmt("daughterboard up: C5 %u.%u.%u, %u/%u seats, link_pair=%u\n",
              s.fw_major, s.fw_minor, s.fw_patch, s.seats_active, s.seats_max,
              s.link_pair);
-    setSeats(kDefaultFreqs, s.seats_active ? s.seats_active : 8);
+    // Re-send the host's own table, not the defaults: a reconnect must not move
+    // pilots off the channels the race director set. An unset seat falls back to
+    // its Raceband default.
+    uint16_t table[8];
+    for (uint8_t i = 0; i < 8; ++i) table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
+    setSeats(table, s.seats_active ? s.seats_active : 8);
   }
 }
 

@@ -82,6 +82,12 @@ class Session {
   sf::LapTimer lap_[8];             // per-seat timing, best/last and history
   bool armed_ = false;
   bool link_was_connected_ = false;   // to push thresholds once per connection
+  // A node that reboots inside the link's 3 s timeout never looks disconnected:
+  // it comes back with every seat at frequency 0, which it reports as rssi 1.
+  // The host then shows a flat board until it is restarted, because nothing ever
+  // re-sends the table. Track how long the whole board has looked un-tuned.
+  bool ever_lively_ = false;          // has any seat ever reported a real level
+  uint32_t all_off_since_ms_ = 0;     // 0 = not currently all-off
   // +1 arm / -1 disarm, applied from update() on the main task.
   // Sending on the link from the HTTP task reboots the board.
   int8_t pending_arm_ = 0;

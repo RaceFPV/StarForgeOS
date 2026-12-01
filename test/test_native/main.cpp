@@ -27,6 +27,10 @@ void test_calibration_high_floor_warns(void);
 void test_calibration_saturates_without_overflow(void);
 void test_calibration_always_has_hysteresis(void);
 
+void test_seat_level_one_means_untuned(void);
+void test_seat_all_untuned(void);
+void test_seat_all_untuned_edge_cases(void);
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -54,5 +58,8 @@ int main(int, char**) {
     RUN_TEST(test_calibration_high_floor_warns);
     RUN_TEST(test_calibration_saturates_without_overflow);
     RUN_TEST(test_calibration_always_has_hysteresis);
+    RUN_TEST(test_seat_level_one_means_untuned);
+    RUN_TEST(test_seat_all_untuned);
+    RUN_TEST(test_seat_all_untuned_edge_cases);
     return UNITY_END();
 }
