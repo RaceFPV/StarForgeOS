@@ -94,6 +94,16 @@ void Session::updateFromLink(uint8_t seats) {
   }
 }
 
+bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {
+  ReceiverRouter* router = receiver_global::instance();
+  if (!router || router->active() != ReceiverSource::C5Link) return false;
+  SfLink* link = router->link();
+  if (!link || !link->status().connected || seat >= 8) return false;
+  const bool ok = link->setFrequency(seat, mhz);
+  if (ok) seats_[seat].mhz = mhz;
+  return ok;
+}
+
 bool Session::bumpSeatFrequency(uint8_t seat) {
   ReceiverRouter* router = receiver_global::instance();
   if (!router || router->active() != ReceiverSource::C5Link) return false;

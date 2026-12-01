@@ -44,6 +44,8 @@ public:
     void setSeatSelectCallback(void (*cb)(uint8_t));
     // Long-press a tile: retune that pilot. Returns true if applied.
     void setSeatBumpCallback(void (*cb)(uint8_t));
+    // Band/channel edits, applied to the selected pilot on a C5 link.
+    void setSeatApplyCallback(void (*cb)(uint8_t, uint16_t));
     void setSelectedSeat(uint8_t seat);
     uint8_t selectedSeat() const { return seat_selected_; }
 #endif
@@ -69,6 +71,8 @@ private:
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;
     lv_obj_t* tiles_[8] = {};
+    uint32_t _tile_press_ms = 0;
+    uint8_t _tile_press_seat = 0xFF;
     lv_obj_t* seat_rssi_[8] = {};
     lv_obj_t* seat_bar_[8] = {};
     lv_obj_t* seat_laps_[8] = {};
@@ -78,6 +82,12 @@ private:
     uint8_t seat_selected_ = 0;
     void (*_seatSelectCallback)(uint8_t) = nullptr;
     void (*_seatBumpCallback)(uint8_t) = nullptr;
+    void (*_seatApplyCallback)(uint8_t, uint16_t) = nullptr;
+    bool applySeatBandDelta(int dband, int dchannel);
+    uint8_t seat_band_ = 4;   // Raceband
+    uint8_t seat_channel_ = 0;
+    uint8_t _seat_count = 0;
+    lv_obj_t* lbl_edit_ = nullptr;
     bool seats_forced_main_ = false;   // user asked for the main screen
     lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
     static void tileEventCb(lv_event_t* e);

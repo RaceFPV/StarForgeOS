@@ -793,9 +793,42 @@ void LcdUI::clear_btn_event(lv_event_t* e) {
     }
 }
 
+
+// Standard FPV band/channel table, indexed [band][channel]:
+// 0 A, 1 B, 2 E, 3 F, 4 Raceband, 5 LowRace.
+static const uint16_t kBandFreq[6][8] = {
+    {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},
+    {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},
+    {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945},
+    {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},
+    {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},
+    {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621},
+};
+
+void LcdUI::setSeatApplyCallback(void (*cb)(uint8_t, uint16_t)) { _seatApplyCallback = cb; }
+
+// On a C5 link the band/channel buttons edit the selected pilot, not the (idle)
+// local RX5808. Returns false when there is nothing multi-seat to edit.
+bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
+    if (!_seatApplyCallback || _seat_count <= 1) return false;
+    int b = (int)seat_band_ + dband;
+    if (b < 0) b = 5; else if (b > 5) b = 0;
+    int c = (int)seat_channel_ + dchannel;
+    if (c < 0) c = 7; else if (c > 7) c = 0;
+    seat_band_ = (uint8_t)b;
+    seat_channel_ = (uint8_t)c;
+    const uint16_t mhz = kBandFreq[b][c];
+    _seatApplyCallback(seat_selected_, mhz);
+    updateBandChannel(seat_band_, seat_channel_);
+    updateFrequency(mhz);
+    log_fmt("LCD: P%u -> %u MHz\n", seat_selected_ + 1, mhz);
+    return true;
+}
+
 // Settings button event handlers
 void LcdUI::band_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->applySeatBandDelta(-1, 0)) return;
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -817,6 +850,7 @@ void LcdUI::band_prev_event(lv_event_t* e) {
 
 void LcdUI::band_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->applySeatBandDelta(1, 0)) return;
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -838,6 +872,7 @@ void LcdUI::band_next_event(lv_event_t* e) {
 
 void LcdUI::channel_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->applySeatBandDelta(0, -1)) return;
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -859,6 +894,7 @@ void LcdUI::channel_prev_event(lv_event_t* e) {
 
 void LcdUI::channel_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->applySeatBandDelta(0, 1)) return;
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -1348,6 +1384,7 @@ void LcdUI::setSeatSelectCallback(void (*cb)(uint8_t)) { _seatSelectCallback = c
 
 void LcdUI::setSelectedSeat(uint8_t seat) {
     seat_selected_ = seat < 8 ? seat : 0;
+    if (lbl_edit_) lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
     if (!tiles_[0]) return;
     for (uint8_t i = 0; i < 8; ++i) {
         if (!tiles_[i]) continue;
@@ -1370,13 +1407,33 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     }
     if (seat == 0xFF) return;
 
-    if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
-        // Retune in place; the label follows on the next update.
+    const lv_event_code_t code = lv_event_get_code(e);
+
+    if (code == LV_EVENT_PRESSED) {
+        ui->_tile_press_ms = hal_millis();
+        ui->_tile_press_seat = seat;
+        return;
+    }
+
+    if (code != LV_EVENT_RELEASED) return;
+
+    // A release that belongs to a different tile than the press is a drag, not
+    // a gesture on either tile.
+    if (ui->_tile_press_seat != seat) {
+        ui->_tile_press_seat = 0xFF;
+        return;
+    }
+    ui->_tile_press_seat = 0xFF;
+
+    const uint32_t held = hal_millis() - ui->_tile_press_ms;
+    if (held >= 500) {
+        log_fmt("LCD: P%u hold %ums\n", seat + 1, (unsigned)held);
         if (ui->_seatBumpCallback) ui->_seatBumpCallback(seat);
         ui->_lastSeatsUpdate = 0;
         return;
     }
 
+    log_fmt("LCD: P%u tap %ums\n", seat + 1, (unsigned)held);
     ui->setSelectedSeat(seat);
     if (ui->_seatSelectCallback) ui->_seatSelectCallback(seat);
     ui->showMainScreen();
@@ -1402,8 +1459,10 @@ void LcdUI::createSeatsScreen() {
         lv_obj_set_style_pad_all(tile, 0, 0);
         lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_CLICKED, this);
-        lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_LONG_PRESSED, this);
+        // PRESSED/RELEASED rather than CLICKED/LONG_PRESSED: the hold is timed
+        // here, so the gesture does not depend on LVGL's long-press timer.
+        lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_PRESSED, this);
+        lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_RELEASED, this);
         tiles_[i] = tile;
 
         lv_obj_t* rssi = lv_label_create(tile);
@@ -1436,15 +1495,30 @@ void LcdUI::createSeatsScreen() {
 
 void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
                         const uint16_t* mhz, uint8_t count) {
+    _seat_count = count;
     if (count <= 1) {
         seats_forced_main_ = false;
         if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
+        if (lbl_edit_) lv_obj_add_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         if (seats_screen_ && lv_scr_act() == seats_screen_ && main_screen_) {
             lv_scr_load(main_screen_);
         }
         return;
     }
     if (btn_seats_) lv_obj_clear_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
+
+    // Which pilot the settings screens act on. Without this the timer screen
+    // gives no clue, and an edit on the wrong pilot is silent.
+    if (!lbl_edit_ && main_screen_) {
+        lbl_edit_ = lv_label_create(main_screen_);
+        lv_obj_set_style_text_font(lbl_edit_, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(lbl_edit_, lv_color_hex(0x3fa9f5), 0);
+        lv_obj_align(lbl_edit_, LV_ALIGN_TOP_RIGHT, -46, 9);
+    }
+    if (lbl_edit_) {
+        lv_obj_clear_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
+    }
 
     // The grid is the default view when more than one pilot is present; tapping
     // a tile returns to the timer and selects that pilot.
@@ -1461,6 +1535,21 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     const uint32_t now = hal_millis();
     if (_lastSeatsUpdate && now - _lastSeatsUpdate < 250) return;
     _lastSeatsUpdate = now;
+
+    // sync the band/channel display to the selected pilot, so the settings
+    // screen never claims a frequency the pilot is not on.
+    if (mhz && seat_selected_ < count && mhz[seat_selected_]) {
+        const uint16_t f = mhz[seat_selected_];
+        for (uint8_t b = 0; b < 6; ++b) {
+            for (uint8_t ch = 0; ch < 8; ++ch) {
+                if (kBandFreq[b][ch] == f && (b != seat_band_ || ch != seat_channel_)) {
+                    seat_band_ = b;
+                    seat_channel_ = ch;
+                    updateBandChannel(b, ch);
+                }
+            }
+        }
+    }
 
     for (uint8_t i = 0; i < 8; ++i) {
         if (!seat_rssi_[i]) continue;

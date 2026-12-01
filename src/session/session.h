@@ -39,6 +39,9 @@ class Session {
   // Returns false when the active receiver is not the link.
   bool bumpSeatFrequency(uint8_t seat);
 
+  // Set one seat to an explicit frequency (band/channel edits).
+  bool setSeatFrequency(uint8_t seat, uint16_t mhz);
+
   // Which pilot the touchscreen settings act on (0-based).
   void selectSeat(uint8_t seat) { selected_ = seat < 8 ? seat : 0; }
   uint8_t selectedSeat() const { return selected_; }
