@@ -17,7 +17,7 @@ jobs:
   # Build and test for ESP32-C3
   test-esp32-c3:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-1]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -29,17 +29,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -100,7 +95,7 @@ jobs:
   # Build (and optionally test) for NuclearCounter (ESP32-C3 based)
   test-nuclearcounter:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-2]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -112,17 +107,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -176,7 +166,7 @@ jobs:
   # Build and test for ESP32-C6
   test-esp32-c6:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-3]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -188,17 +178,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -251,7 +236,7 @@ jobs:
   # Build and test for Generic ESP32 (4MB)
   test-esp32:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-4]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -263,17 +248,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -326,7 +306,7 @@ jobs:
   # Build and test for Generic ESP32 (2MB Flash)
   test-esp32-2mb:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-5]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -338,17 +318,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -401,7 +376,7 @@ jobs:
   # Build and test for ESP32-S2
   test-esp32-s2:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-6]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -413,17 +388,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -476,7 +446,7 @@ jobs:
   # Build and test for ESP32-S3
   test-esp32-s3:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-7]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -488,17 +458,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -551,7 +516,7 @@ jobs:
   # Build and test for ESP32-S3-T-Energy (LilyGo T-Energy with battery)
   test-esp32-s3-t-energy:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-0]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -563,17 +528,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -626,7 +586,7 @@ jobs:
   # Build and test for ESP32-S3-Touch (Waveshare)
   test-esp32-s3-touch:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-8]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -638,17 +598,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
@@ -701,7 +656,7 @@ jobs:
   # Build and test for JC2432W328C
   test-jc2432w328c:
     # Security: Only use self-hosted runner for trusted events
-    runs-on: [self-hosted, hub-2]
+    runs-on: self-hosted
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')) ||
       github.event_name == 'workflow_dispatch' ||
@@ -713,17 +668,12 @@ jobs:
           # Remove any existing repository to prevent state conflicts
           if [ -d "${{ github.workspace }}" ] && [ -d "${{ github.workspace }}/.git" ]; then
             echo "Cleaning up stale repository state..."
-            # Keep .pio: it is the SCons build tree, and reusing it turns
-            # the next run into an incremental relink instead of a full
-            # recompile of every source file.
-            find "${{ github.workspace }}" -mindepth 1 -maxdepth 1 \
-              ! -name '.pio' -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "${{ github.workspace }}"/* "${{ github.workspace }}"/.* 2>/dev/null || true
           fi
       
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          clean: false  # keep .pio; the repo tree is reset by the step above
           fetch-depth: 0  # Fetch full history (not shallow clone)
           fetch-tags: true  # Fetch all tags to prevent "bad object" errors
           ref: ${{ github.ref }}  # Explicitly set the ref
