@@ -84,7 +84,17 @@ void ReceiverRouter::poll() {
   link_.poll();
 #endif
 
-  if (settled_) return;
+  if (settled_) {
+#if (RECEIVER_CAPS & RECEIVER_C5_LINK)
+    // Fallback taken, then the daughterboard came up: promote while the timer
+    // has nothing to lose.
+    if (active_ == ReceiverSource::SpiRx5808 && promote_allowed_ &&
+        link_.status().connected) {
+      settle(ReceiverSource::C5Link, "answered late");
+    }
+#endif
+    return;
+  }
   if (now_ms() - started_ms_ < PROBE_WINDOW_MS) return;
 
   // Probe window closed: decide once.

@@ -29,6 +29,12 @@ void Session::begin(TimingCore* core) {
 }
 
 void Session::update() {
+  // Tell the router whether a source change would be safe: nothing timed yet.
+  if (ReceiverRouter* r = receiver_global::instance()) {
+    uint32_t timed = 0;
+    for (uint8_t i = 0; i < 8; ++i) timed += seats_[i].laps;
+    r->setPromotionAllowed(!armed_ && timed == 0);
+  }
   const uint32_t now = hal_millis();
   if (primed_ && now - last_ms_ < UPDATE_MS) return;
   last_ms_ = now;

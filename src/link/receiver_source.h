@@ -51,6 +51,12 @@ class ReceiverRouter {
   uint8_t pref() const { return pref_; }
   bool setPref(uint8_t pref);
 
+  // A daughterboard that answers after the probe window must not leave the
+  // board on a dead RX5808 for the rest of the boot. Promotion to the link is
+  // allowed only while nothing has been timed; Session clears this the moment a
+  // race is armed or a lap exists.
+  void setPromotionAllowed(bool allow) { promote_allowed_ = allow; }
+
   SfLink* link() { return &link_; }
 
  private:
@@ -62,6 +68,7 @@ class ReceiverRouter {
   ReceiverSource active_ = ReceiverSource::None;
   uint8_t pref_ = static_cast<uint8_t>(SourcePref::Auto);
   bool settled_ = false;
+  bool promote_allowed_ = true;
   uint32_t started_ms_ = 0;
 };
 
