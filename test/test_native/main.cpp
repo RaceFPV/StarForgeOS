@@ -1,0 +1,47 @@
+// PlatformIO's unity runner does not synthesise a main() on the native
+// platform, so the suite provides one. Add each new test file's cases here.
+#include <unity.h>
+
+void test_bands_shape(void);
+void test_bands_raceband_exact(void);
+void test_bands_lookup_roundtrip(void);
+void test_bands_nearest_and_validation(void);
+void test_bands_step_wraps(void);
+void test_bands_step_from_off_raceband(void);
+void test_bands_names(void);
+
+void test_lap_first_crossing_is_not_a_lap(void);
+void test_lap_second_crossing_records_delta(void);
+void test_lap_bounce_below_minimum_is_ignored(void);
+void test_lap_best_tracks_minimum(void);
+void test_lap_not_armed_ignores_crossings(void);
+void test_lap_out_of_order_crossing_is_ignored(void);
+void test_lap_history_is_oldest_first(void);
+void test_lap_history_wraps(void);
+void test_lap_reset_clears_everything(void);
+void test_lap_clamps_long_gap(void);
+
+void setUp(void) {}
+void tearDown(void) {}
+
+int main(int, char**) {
+    UNITY_BEGIN();
+    RUN_TEST(test_bands_shape);
+    RUN_TEST(test_bands_raceband_exact);
+    RUN_TEST(test_bands_lookup_roundtrip);
+    RUN_TEST(test_bands_nearest_and_validation);
+    RUN_TEST(test_bands_step_wraps);
+    RUN_TEST(test_bands_step_from_off_raceband);
+    RUN_TEST(test_bands_names);
+    RUN_TEST(test_lap_first_crossing_is_not_a_lap);
+    RUN_TEST(test_lap_second_crossing_records_delta);
+    RUN_TEST(test_lap_bounce_below_minimum_is_ignored);
+    RUN_TEST(test_lap_best_tracks_minimum);
+    RUN_TEST(test_lap_not_armed_ignores_crossings);
+    RUN_TEST(test_lap_out_of_order_crossing_is_ignored);
+    RUN_TEST(test_lap_history_is_oldest_first);
+    RUN_TEST(test_lap_history_wraps);
+    RUN_TEST(test_lap_reset_clears_everything);
+    RUN_TEST(test_lap_clamps_long_gap);
+    return UNITY_END();
+}

@@ -1,4 +1,5 @@
 #include "timing_core.h"
+#include "config/bands.h"
 #include <cstring>
 #include "config/config_globals.h"
 #include "esp_adc/adc_continuous.h"
@@ -19,20 +20,9 @@ static uint32_t lastRX5808BusTimeMs = 0;
 // RX5808 Frequency Table (in MHz)
 // Bands: A, B, E, F, R, L (indices 0-5)
 // Channels: 1-8 (indices 0-7)
-static const uint16_t freqTable[6][8] = {
-  // Band A (Boscam A)
-  {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},
-  // Band B (Boscam B)
-  {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},
-  // Band E (Boscam E / DJI)
-  {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945},
-  // Band F (Fatshark / NexWave)
-  {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},
-  // Band R (Raceband)
-  {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},
-  // Band L (Low Race)
-  {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621}
-};
+// One table for the whole firmware, so a channel edit cannot drift from
+// the web page, the touchscreen or the daughterboard defaults.
+static constexpr auto& freqTable = sf::kBandTable;
 
 // Helper function to get frequency from band/channel
 static uint16_t getFrequencyFromBandChannel(uint8_t band, uint8_t channel) {
@@ -1404,3 +1394,16 @@ void TimingCore::clearRSSIHistory() {
 }
 #endif
 
+// ---------------------------------------------------------------------------
+// RSSI history disabled at build time (memory-constrained targets). The header
+// declares these unconditionally because the web API always asks.
+// ---------------------------------------------------------------------------
+#if !RSSI_HISTORY_ENABLED
+
+uint32_t TimingCore::getRSSIHistoryCount() const { return 0; }
+
+bool TimingCore::getRSSIHistorySample(uint32_t, RSSISample&) const { return false; }
+
+void TimingCore::clearRSSIHistory() {}
+
+#endif  // !RSSI_HISTORY_ENABLED

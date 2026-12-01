@@ -1,4 +1,5 @@
 #include "lcd_ui.h"
+#include "config/bands.h"
 #include <cstdio>
 
 #if ENABLE_LCD_UI
@@ -796,15 +797,10 @@ void LcdUI::clear_btn_event(lv_event_t* e) {
 
 // Standard FPV band/channel table, indexed [band][channel]:
 // 0 A, 1 B, 2 E, 3 F, 4 Raceband, 5 LowRace.
-static const uint16_t kBandFreq[6][8] = {
-    {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},
-    {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},
-    {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945},
-    {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},
-    {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},
-    {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621},
-};
+// Shared with the rest of the firmware; see config/bands.h.
+using sf::kBandTable;
 
+#if SF_MULTIPILOT  // band/channel edits act on the selected pilot
 void LcdUI::setSeatApplyCallback(void (*cb)(uint8_t, uint16_t)) { _seatApplyCallback = cb; }
 
 // On a C5 link the band/channel buttons edit the selected pilot, not the (idle)
@@ -817,18 +813,22 @@ bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
     if (c < 0) c = 7; else if (c > 7) c = 0;
     seat_band_ = (uint8_t)b;
     seat_channel_ = (uint8_t)c;
-    const uint16_t mhz = kBandFreq[b][c];
+    const uint16_t mhz = kBandTable[b][c];
     _seatApplyCallback(seat_selected_, mhz);
     updateBandChannel(seat_band_, seat_channel_);
     updateFrequency(mhz);
     log_fmt("LCD: P%u -> %u MHz\n", seat_selected_ + 1, mhz);
     return true;
 }
+#endif  // SF_MULTIPILOT
 
 // Settings button event handlers
 void LcdUI::band_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    #if SF_MULTIPILOT
     if (ui && ui->applySeatBandDelta(-1, 0)) return;
+    #endif
+
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -850,7 +850,10 @@ void LcdUI::band_prev_event(lv_event_t* e) {
 
 void LcdUI::band_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    #if SF_MULTIPILOT
     if (ui && ui->applySeatBandDelta(1, 0)) return;
+    #endif
+
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -872,7 +875,10 @@ void LcdUI::band_next_event(lv_event_t* e) {
 
 void LcdUI::channel_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    #if SF_MULTIPILOT
     if (ui && ui->applySeatBandDelta(0, -1)) return;
+    #endif
+
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -894,7 +900,10 @@ void LcdUI::channel_prev_event(lv_event_t* e) {
 
 void LcdUI::channel_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    #if SF_MULTIPILOT
     if (ui && ui->applySeatBandDelta(0, 1)) return;
+    #endif
+
     if (ui && ui->_timingCore) {
         uint8_t band, channel;
         ui->_timingCore->getRX5808Settings(band, channel);
@@ -1643,7 +1652,7 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         const uint16_t f = mhz[seat_selected_];
         for (uint8_t b = 0; b < 6; ++b) {
             for (uint8_t ch = 0; ch < 8; ++ch) {
-                if (kBandFreq[b][ch] == f && (b != seat_band_ || ch != seat_channel_)) {
+                if (kBandTable[b][ch] == f && (b != seat_band_ || ch != seat_channel_)) {
                     seat_band_ = b;
                     seat_channel_ = ch;
                     updateBandChannel(b, ch);
@@ -1661,24 +1670,36 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         const uint8_t level = (rssi && i < count) ? rssi[i] : 0;
         const uint16_t l = (laps && i < count) ? laps[i] : 0;
 
-        lv_label_set_text_fmt(seat_rssi_[i], "%u", level);
-        if (seat_bar_[i]) lv_bar_set_value(seat_bar_[i], level, LV_ANIM_OFF);
+        if (!seat_paint_valid_[i] || seat_paint_level_[i] != level) {
+            seat_paint_level_[i] = level;
+            lv_label_set_text_fmt(seat_rssi_[i], "%u", level);
+            if (seat_bar_[i]) lv_bar_set_value(seat_bar_[i], level, LV_ANIM_OFF);
+        }
         if (seat_laps_[i]) {
             const uint16_t f = (mhz && i < count) ? mhz[i] : 0;
             const uint16_t lap_ms = (lap_times && i < count) ? lap_times[i] : 0;
             const uint16_t best_ms = (best_times && i < count) ? best_times[i] : 0;
+            // Format first, then compare: ASCII only, because the Montserrat
+            // builds here carry no separator glyphs (a U+00B7 once showed up as
+            // a missing-character box on the panel).
+            char text[24];
             if (lap_ms && best_ms) {
                 // best/last in seconds to 2 dp: "P3 6.09/6.48".
-                lv_label_set_text_fmt(seat_laps_[i], "P%u %u.%02u/%u.%02u", i + 1,
-                                      best_ms / 1000, (best_ms % 1000) / 10,
-                                      lap_ms / 1000, (lap_ms % 1000) / 10);
+                snprintf(text, sizeof(text), "P%u %u.%02u/%u.%02u", i + 1,
+                         best_ms / 1000, (best_ms % 1000) / 10,
+                         lap_ms / 1000, (lap_ms % 1000) / 10);
             } else if (lap_ms) {
-                lv_label_set_text_fmt(seat_laps_[i], "P%u %u.%02u/%u", i + 1,
-                                      lap_ms / 1000, (lap_ms % 1000) / 10, l);
+                snprintf(text, sizeof(text), "P%u %u.%02u/%u", i + 1,
+                         lap_ms / 1000, (lap_ms % 1000) / 10, l);
             } else if (f) {
-                lv_label_set_text_fmt(seat_laps_[i], "P%u %u/%u", i + 1, f, l);
+                snprintf(text, sizeof(text), "P%u %u/%u", i + 1, f, l);
             } else {
-                lv_label_set_text_fmt(seat_laps_[i], "P%u/%u", i + 1, l);
+                snprintf(text, sizeof(text), "P%u/%u", i + 1, l);
+            }
+            if (!seat_paint_valid_[i] || strcmp(text, seat_paint_text_[i]) != 0) {
+                strncpy(seat_paint_text_[i], text, sizeof(seat_paint_text_[i]) - 1);
+                seat_paint_text_[i][sizeof(seat_paint_text_[i]) - 1] = 0;
+                lv_label_set_text(seat_laps_[i], text);
             }
         }
 
@@ -1688,14 +1709,17 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         }
 
         const bool flashing = seat_flash_until_[i] && now < seat_flash_until_[i];
-        if (tiles_[i]) {
+        const uint8_t border = flashing ? 2 : (i == seat_selected_ ? 1 : 0);
+        if (tiles_[i] && (!seat_paint_valid_[i] || seat_paint_border_[i] != border)) {
+            seat_paint_border_[i] = border;
             lv_obj_set_style_border_color(
                 tiles_[i],
-                lv_color_hex(flashing ? 0x35d07f : (i == seat_selected_ ? 0x3fa9f5 : 0x2c2c36)), 0);
-            lv_obj_set_style_border_width(tiles_[i], (flashing || i == seat_selected_) ? 2 : 1, 0);
+                lv_color_hex(border == 2 ? 0x35d07f : (border == 1 ? 0x3fa9f5 : 0x2c2c36)), 0);
+            lv_obj_set_style_border_width(tiles_[i], border ? 2 : 1, 0);
+            lv_obj_set_style_text_color(seat_rssi_[i],
+                                        i < count ? lv_color_hex(0xffffff) : lv_color_hex(0x3a3a44), 0);
         }
-        lv_obj_set_style_text_color(seat_rssi_[i],
-                                    i < count ? lv_color_hex(0xffffff) : lv_color_hex(0x3a3a44), 0);
+        seat_paint_valid_[i] = true;
     }
 }
 

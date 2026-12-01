@@ -1,0 +1,93 @@
+// Band and channel tables, in one place.
+//
+// The Raceband row used to be copied into five source files plus a hand-written
+// JSON blob; a typo in any one copy silently mis-tunes a seat. Everything now
+// comes from here. This header depends on nothing but <stdint.h>, so it can be
+// unit-tested on the host (see test/test_native).
+#pragma once
+
+#include <stdint.h>
+
+namespace sf {
+
+inline constexpr uint8_t kBandCount = 6;
+inline constexpr uint8_t kChannelsPerBand = 8;
+
+// Index order matches the OEM settings UI: A, B, E, F, R, L.
+enum Band : uint8_t { kBandA = 0, kBandB, kBandE, kBandF, kBandR, kBandL };
+
+inline constexpr uint16_t kBandTable[kBandCount][kChannelsPerBand] = {
+    {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},  // A
+    {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},  // B
+    {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945},  // E
+    {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},  // F
+    {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},  // R (Raceband)
+    {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621},  // L
+};
+
+// "A", "B", "E", "F", "R", "L"; "?" for anything out of range.
+inline const char* bandName(uint8_t band) {
+    static const char kNames[] = "ABEFRL";
+    return band < kBandCount ? &kNames[band] : "?";
+}
+
+// Out-of-range input returns the legacy fallback (A1).
+inline uint16_t bandChannelToMhz(uint8_t band, uint8_t channel, uint16_t fallback = 5865) {
+    if (band >= kBandCount || channel >= kChannelsPerBand) return fallback;
+    return kBandTable[band][channel];
+}
+
+// Nearest match across every band, as the OEM firmware does: an arbitrary
+// frequency still lands on a sensible channel.
+inline void mhzToBandChannel(uint16_t mhz, uint8_t& band, uint8_t& channel) {
+    uint16_t best = 0xFFFF;
+    band = 0;
+    channel = 0;
+    for (uint8_t b = 0; b < kBandCount; ++b) {
+        for (uint8_t c = 0; c < kChannelsPerBand; ++c) {
+            const uint16_t f = kBandTable[b][c];
+            const uint16_t diff = static_cast<uint16_t>(f > mhz ? f - mhz : mhz - f);
+            if (diff < best) {
+                best = diff;
+                band = b;
+                channel = c;
+            }
+        }
+    }
+}
+
+inline int racebandIndex(uint16_t mhz) {
+    for (uint8_t i = 0; i < kChannelsPerBand; ++i) {
+        if (kBandTable[kBandR][i] == mhz) return i;
+    }
+    return -1;
+}
+
+inline bool isRaceband(uint16_t mhz) { return racebandIndex(mhz) >= 0; }
+
+// Index of the closest Raceband channel, for a frequency that is not on it.
+inline uint8_t nearestRacebandIndex(uint16_t mhz) {
+    uint8_t best = 0;
+    uint16_t bestDiff = 0xFFFF;
+    for (uint8_t i = 0; i < kChannelsPerBand; ++i) {
+        const uint16_t f = kBandTable[kBandR][i];
+        const uint16_t diff = static_cast<uint16_t>(f > mhz ? f - mhz : mhz - f);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// Step within the Raceband, wrapping at either end. A frequency that is not on
+// the Raceband steps from its nearest channel instead of jumping to R1.
+inline uint16_t stepRaceband(uint16_t mhz, int dir) {
+    if (dir == 0) dir = 1;
+    int idx = racebandIndex(mhz);
+    if (idx < 0) idx = static_cast<int>(nearestRacebandIndex(mhz));
+    const int n = static_cast<int>(kChannelsPerBand);
+    return kBandTable[kBandR][((idx + dir) % n + n) % n];
+}
+
+}  // namespace sf

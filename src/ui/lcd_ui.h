@@ -83,6 +83,13 @@ private:
     unsigned long _lastSeatsUpdate = 0;
     uint16_t seat_last_laps_[8] = {};
     uint32_t seat_flash_until_[8] = {};
+    // What is currently painted on each tile. The refresh runs at 4 Hz and
+    // every lv_label_set_text_fmt allocates a string and dirties the tile, so
+    // an idle grid was spending the UI budget redrawing identical pixels.
+    bool seat_paint_valid_[8] = {};
+    uint8_t seat_paint_level_[8] = {};
+    uint8_t seat_paint_border_[8] = {};   // 0 idle, 1 selected, 2 flashing
+    char seat_paint_text_[8][24] = {};
     uint8_t seat_selected_ = 0;
     void (*_seatSelectCallback)(uint8_t) = nullptr;
     void (*_seatBumpCallback)(uint8_t, int) = nullptr;

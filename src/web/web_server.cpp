@@ -1,4 +1,6 @@
 #include "web_server.h"
+
+#include "config/bands.h"
 #include "platform/spiffs_vfs.h"
 #include "mdns.h"
 #include <dirent.h>
@@ -67,40 +69,10 @@ static void scheduleTimingResume(TimingCore* timingCore, bool wasActive, uint32_
     );
 }
 
-// Helper function to find band/channel from frequency (same lookup as timing_core)
-// This ensures band/channel are updated when frequency is set, so they persist correctly
+// Band/channel for a frequency. The table lives in config/bands.h; this used to
+// be a private copy, one of six.
 static void findBandChannelFromFrequency(uint16_t freq, uint8_t& band, uint8_t& channel) {
-    // Frequency table matching timing_core.cpp
-    static const uint16_t freqTable[6][8] = {
-        // Band A (Boscam A)
-        {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},
-        // Band B (Boscam B)
-        {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},
-        // Band E (Boscam E / DJI)
-        {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945},
-        // Band F (Fatshark / NexWave)
-        {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},
-        // Band R (Raceband)
-        {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},
-        // Band L (Low Race)
-        {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621}
-    };
-
-    uint16_t min_diff = 65535;
-    band = 0;
-    channel = 0;
-
-    // Find closest match in frequency table
-    for (uint8_t b = 0; b < 6; b++) {
-        for (uint8_t c = 0; c < 8; c++) {
-            uint16_t diff = abs((int)freqTable[b][c] - (int)freq);
-            if (diff < min_diff) {
-                min_diff = diff;
-                band = b;
-                channel = c;
-            }
-        }
-    }
+    sf::mhzToBandChannel(freq, band, channel);
 }
 
 WebServerManager::WebServerManager() : _server(nullptr), _timingCore(nullptr),

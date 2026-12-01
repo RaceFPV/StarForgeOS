@@ -9,10 +9,12 @@
 #include <cstdint>
 
 #include "config/config.h"
+#include "session/lap_timer.h"
 
 #if SF_MULTIPILOT
 
 class TimingCore;
+class SfLink;
 
 struct SeatSnapshot {
   uint8_t index = 0;
@@ -76,22 +78,17 @@ class Session {
   uint8_t seat_count_ = 1;
   uint32_t last_ms_ = 0;
   uint8_t selected_ = 0;
-  uint32_t last_enter_us_[8] = {};
-  uint16_t last_lap_ms_[8] = {};
-  uint16_t best_lap_ms_[8] = {};
   uint16_t node_laps_[8] = {};      // last count the node reported
-  uint16_t laps_[8] = {};           // laps counted while armed
-  static constexpr uint8_t HIST_MAX = 64;
-  uint16_t hist_[8][HIST_MAX] = {};
-  uint8_t hist_head_[8] = {};       // next write slot
-  uint8_t hist_len_[8] = {};        // filled entries, saturating
+  sf::LapTimer lap_[8];             // per-seat timing, best/last and history
   bool armed_ = false;
   bool link_was_connected_ = false;   // to push thresholds once per connection
   // +1 arm / -1 disarm, applied from update() on the main task.
   // Sending on the link from the HTTP task reboots the board.
   int8_t pending_arm_ = 0;
   void resetSeatTiming(uint8_t seat);
-  void recordLap(uint8_t seat, uint16_t ms);
+  void publishSeat(uint8_t seat);
+  // The one place that decides whether the daughterboard is usable right now.
+  SfLink* activeLink() const;
   bool primed_ = false;
   SeatSnapshot seats_[8];
 };

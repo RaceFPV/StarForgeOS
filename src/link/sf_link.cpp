@@ -1,5 +1,7 @@
 #include "link/sf_link.h"
 
+#include "config/bands.h"
+
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -19,7 +21,8 @@ constexpr uint32_t HELLO_INTERVAL_MS = 500;
 constexpr uint32_t LOSS_TIMEOUT_MS = 3000;
 
 // Raceband R1-R8, used only to exercise SET_SEATS during bring-up.
-const uint16_t kDefaultFreqs[8] = {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917};
+// Raceband R1..R8, from config/bands.h.
+const uint16_t* const kDefaultFreqs = sf::kBandTable[sf::kBandR];
 
 SfLink* g_link = nullptr;
 

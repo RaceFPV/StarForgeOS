@@ -203,12 +203,12 @@ public:
   uint8_t getNadirRSSI() const;
   uint8_t getPassNadirRSSI() const;
 
-  // RSSI history access (for race data export)
-#if RSSI_HISTORY_ENABLED
+  // RSSI history access (for race data export). Always declared: the web API
+  // calls these on every board, and a build with the buffer compiled out
+  // answers "nothing recorded" rather than failing to link.
   uint32_t getRSSIHistoryCount() const;
   bool getRSSIHistorySample(uint32_t index, RSSISample& sample) const;
   void clearRSSIHistory();
-#endif
 
   // Callbacks for mode-specific handling
   typedef void (*LapCallback)(const LapData& lap);

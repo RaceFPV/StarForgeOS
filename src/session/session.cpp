@@ -1,5 +1,12 @@
 #include "session/session.h"
 
+#include "freertos/FreeRTOS.h"  // portMUX for the cross-task seat view
+#include "config/bands.h"      // stepRaceband
+
+// Guards seats_ between the timing task and the HTTP task.
+static portMUX_TYPE seat_mux_ = portMUX_INITIALIZER_UNLOCKED;
+
+
 #include "config/config.h"
 
 #if SF_MULTIPILOT
@@ -76,27 +83,19 @@ void Session::updateFromCore() {
 }
 
 void Session::resetSeatTiming(uint8_t seat) {
-  laps_[seat] = 0;
-  hist_head_[seat] = 0;
-  hist_len_[seat] = 0;
-  last_lap_ms_[seat] = 0;
-  best_lap_ms_[seat] = 0;
-  last_enter_us_[seat] = 0;
+  lap_[seat].reset();
   seats_[seat].laps = 0;
   seats_[seat].last_lap_ms = 0;
   seats_[seat].best_lap_ms = 0;
 }
 
-void Session::recordLap(uint8_t seat, uint16_t ms) {
-  last_lap_ms_[seat] = ms;
-  if (best_lap_ms_[seat] == 0 || ms < best_lap_ms_[seat]) best_lap_ms_[seat] = ms;
-  laps_[seat]++;
-  hist_[seat][hist_head_[seat]] = ms;
-  hist_head_[seat] = (uint8_t)((hist_head_[seat] + 1) % HIST_MAX);
-  if (hist_len_[seat] < HIST_MAX) hist_len_[seat]++;
-  seats_[seat].laps = laps_[seat];
-  seats_[seat].last_lap_ms = ms;
-  seats_[seat].best_lap_ms = best_lap_ms_[seat];
+// Push a seat's timing into the snapshot the web task and the UI read.
+void Session::publishSeat(uint8_t seat) {
+  portENTER_CRITICAL(&seat_mux_);
+  seats_[seat].laps = lap_[seat].laps();
+  seats_[seat].last_lap_ms = lap_[seat].lastMs();
+  seats_[seat].best_lap_ms = lap_[seat].bestMs();
+  portEXIT_CRITICAL(&seat_mux_);
 }
 
 void Session::startRace() {
@@ -123,15 +122,8 @@ void Session::clearLaps() {
 }
 
 uint8_t Session::lapHistory(uint8_t seat, uint16_t* out, uint8_t max) const {
-  if (seat >= 8 || !out) return 0;
-  const uint8_t len = hist_len_[seat];
-  const uint8_t n = len < max ? len : max;
-  // Oldest first: the ring's write head is one past the newest entry.
-  const uint8_t start = (uint8_t)((hist_head_[seat] + HIST_MAX - len) % HIST_MAX);
-  for (uint8_t i = 0; i < n; ++i) {
-    out[i] = hist_[seat][(start + i) % HIST_MAX];
-  }
-  return n;
+  if (seat >= 8) return 0;
+  return lap_[seat].history(out, max);   // oldest first; see lap_timer.h
 }
 
 void Session::updateFromLink(uint8_t seats) {
@@ -176,31 +168,29 @@ void Session::updateFromLink(uint8_t seats) {
     // Lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
     // laps[] only ever counts up; a change means a pass we have not seen.
     if (snap.laps[i] != node_laps_[i]) {
-      const uint32_t enter = snap.pass_us[i];
-      if (armed_ && last_enter_us_[i] && enter > last_enter_us_[i]) {
-        const uint32_t delta_ms = (enter - last_enter_us_[i]) / 1000;
-        if (delta_ms >= MIN_LAP_TIME_MS) {
-          recordLap(i, (uint16_t)(delta_ms > 65535 ? 65535 : delta_ms));
-        }
-      }
-      // Always move the reference, armed or not: the first lap of a race must
-      // not be measured from a crossing that happened before the start.
-      if (enter) last_enter_us_[i] = enter;
+      if (lap_[i].onCrossing(snap.pass_us[i], armed_, MIN_LAP_TIME_MS)) publishSeat(i);
       node_laps_[i] = snap.laps[i];
     }
-    s.laps = laps_[i];
-    s.last_lap_ms = last_lap_ms_[i];
-    s.best_lap_ms = best_lap_ms_[i];
+    s.laps = lap_[i].laps();
+    s.last_lap_ms = lap_[i].lastMs();
+    s.best_lap_ms = lap_[i].bestMs();
     s.enter = snap.enter;
     s.exit = snap.exit;
   }
 }
 
-bool Session::setThresholds(uint8_t enter, uint8_t exit) {
+// The link is usable only when the router chose it AND the daughterboard is
+// answering. Three methods used to spell this out separately.
+SfLink* Session::activeLink() const {
   ReceiverRouter* router = receiver_global::instance();
-  if (!router || router->active() != ReceiverSource::C5Link) return false;
+  if (!router || router->active() != ReceiverSource::C5Link) return nullptr;
   SfLink* link = router->link();
-  if (!link || !link->status().connected) return false;
+  return (link && link->status().connected) ? link : nullptr;
+}
+
+bool Session::setThresholds(uint8_t enter, uint8_t exit) {
+  SfLink* link = activeLink();
+  if (!link) return false;
   bool ok = false;
   for (uint8_t i = 0; i < 8; ++i) ok = link->setThresholds(i, enter, exit) || ok;
   log_fmt("node thresholds: enter=%u exit=%u (%s)\n", enter, exit, ok ? "sent" : "busy");
@@ -208,40 +198,34 @@ bool Session::setThresholds(uint8_t enter, uint8_t exit) {
 }
 
 bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {
-  ReceiverRouter* router = receiver_global::instance();
-  if (!router || router->active() != ReceiverSource::C5Link) return false;
-  SfLink* link = router->link();
-  if (!link || !link->status().connected || seat >= 8) return false;
+  SfLink* link = activeLink();
+  if (!link || seat >= 8) return false;
   const bool ok = link->setFrequency(seat, mhz);
   if (ok) seats_[seat].mhz = mhz;
   return ok;
 }
 
 bool Session::bumpSeatFrequency(uint8_t seat, int dir) {
-  ReceiverRouter* router = receiver_global::instance();
-  if (!router || router->active() != ReceiverSource::C5Link) return false;
-  SfLink* link = router->link();
-  if (!link || !link->status().connected || seat >= 8) return false;
+  SfLink* link = activeLink();
+  if (!link || seat >= 8) return false;
 
-  // Raceband R1..R8. The node holds these per seat; stepping here keeps the
-  // touchscreen to one gesture and no extra screen.
-  static const uint16_t kRaceband[8] = {5658, 5695, 5732, 5769,
-                                        5806, 5843, 5880, 5917};
-  const uint16_t current = link->seatMHz(seat);
-  int idx = -1;
-  for (int i = 0; i < 8; ++i) {
-    if (kRaceband[i] == current) { idx = i; break; }
-  }
-  if (dir == 0) dir = 1;
-  const uint16_t next = kRaceband[((idx + dir) % 8 + 8) % 8];
+  // Step within the Raceband. An off-band frequency steps from its nearest
+  // channel instead of jumping to R1 (see config/bands.h).
+  const uint16_t next = sf::stepRaceband(link->seatMHz(seat), dir);
   const bool ok = link->setFrequency(seat, next);
   if (ok) seats_[seat].mhz = next;
   return ok;
 }
 
+// The HTTP task reads seats_ while the timing task writes it, so a snapshot is
+// copied under a spinlock: a torn read could pair a lap count with another
+// pilot's times.
 SeatSnapshot Session::seat(uint8_t i) const {
   if (i >= 8) return SeatSnapshot{};
-  return seats_[i];
+  portENTER_CRITICAL(&seat_mux_);
+  const SeatSnapshot copy = seats_[i];
+  portEXIT_CRITICAL(&seat_mux_);
+  return copy;
 }
 
 const char* Session::source() const {

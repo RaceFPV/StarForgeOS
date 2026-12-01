@@ -1,0 +1,123 @@
+#include <unity.h>
+
+#include "session/lap_timer.h"
+
+// Crossings are microseconds on the node's clock.
+static constexpr uint32_t kMs = 1000;
+static constexpr uint32_t kMinLap = 3000;
+
+void test_lap_first_crossing_is_not_a_lap(void) {
+    sf::LapTimer t;
+    uint16_t ms = 0;
+    TEST_ASSERT_FALSE(t.onCrossing(5000 * kMs, true, kMinLap, &ms));
+    TEST_ASSERT_EQUAL_UINT16(0, t.laps());
+    TEST_ASSERT_EQUAL_UINT32(5000 * kMs, t.lastEnterUs());
+}
+
+void test_lap_second_crossing_records_delta(void) {
+    sf::LapTimer t;
+    uint16_t ms = 0;
+    t.onCrossing(1000 * kMs, true, kMinLap);
+    TEST_ASSERT_TRUE(t.onCrossing(7000 * kMs, true, kMinLap, &ms));
+    TEST_ASSERT_EQUAL_UINT16(6000, ms);
+    TEST_ASSERT_EQUAL_UINT16(1, t.laps());
+    TEST_ASSERT_EQUAL_UINT16(6000, t.lastMs());
+    TEST_ASSERT_EQUAL_UINT16(6000, t.bestMs());
+}
+
+void test_lap_bounce_below_minimum_is_ignored(void) {
+    sf::LapTimer t;
+    t.onCrossing(1000 * kMs, true, kMinLap);
+    // 1 s later: a bounce, not a lap.
+    TEST_ASSERT_FALSE(t.onCrossing(2000 * kMs, true, kMinLap));
+    TEST_ASSERT_EQUAL_UINT16(0, t.laps());
+    // ...but the reference moved, so the next real lap is measured from it.
+    uint16_t ms = 0;
+    TEST_ASSERT_TRUE(t.onCrossing(6000 * kMs, true, kMinLap, &ms));
+    TEST_ASSERT_EQUAL_UINT16(5000, ms);
+}
+
+void test_lap_best_tracks_minimum(void) {
+    sf::LapTimer t;
+    t.onCrossing(1000 * kMs, true, kMinLap);
+    t.onCrossing(9000 * kMs, true, kMinLap);    // 8 s
+    TEST_ASSERT_EQUAL_UINT16(8000, t.bestMs());
+    t.onCrossing(15000 * kMs, true, kMinLap);   // 6 s, faster
+    TEST_ASSERT_EQUAL_UINT16(6000, t.lastMs());
+    TEST_ASSERT_EQUAL_UINT16(6000, t.bestMs());
+    t.onCrossing(26000 * kMs, true, kMinLap);   // 11 s, slower: best unchanged
+    TEST_ASSERT_EQUAL_UINT16(11000, t.lastMs());
+    TEST_ASSERT_EQUAL_UINT16(6000, t.bestMs());
+    TEST_ASSERT_EQUAL_UINT16(3, t.laps());
+}
+
+void test_lap_not_armed_ignores_crossings(void) {
+    sf::LapTimer t;
+    // A pass before the start belongs to no lap and must not seed the baseline.
+    TEST_ASSERT_FALSE(t.onCrossing(1000 * kMs, false, kMinLap));
+    TEST_ASSERT_EQUAL_UINT16(0, t.laps());
+    TEST_ASSERT_EQUAL_UINT32(0, t.lastEnterUs());
+    // First armed crossing starts the clock, as Session does on arm.
+    TEST_ASSERT_FALSE(t.onCrossing(9000 * kMs, true, kMinLap));
+    uint16_t ms = 0;
+    TEST_ASSERT_TRUE(t.onCrossing(16000 * kMs, true, kMinLap, &ms));
+    TEST_ASSERT_EQUAL_UINT16(7000, ms);
+}
+
+void test_lap_out_of_order_crossing_is_ignored(void) {
+    sf::LapTimer t;
+    t.onCrossing(10000 * kMs, true, kMinLap);
+    TEST_ASSERT_FALSE(t.onCrossing(5000 * kMs, true, kMinLap));   // older
+    TEST_ASSERT_EQUAL_UINT32(10000 * kMs, t.lastEnterUs());       // never rewinds
+    TEST_ASSERT_EQUAL_UINT16(0, t.laps());
+}
+
+void test_lap_history_is_oldest_first(void) {
+    sf::LapTimer t;
+    t.record(1000);
+    t.record(2000);
+    t.record(3000);
+    uint16_t out[4] = {};
+    TEST_ASSERT_EQUAL_UINT8(3, t.history(out, 4));
+    TEST_ASSERT_EQUAL_UINT16(1000, out[0]);
+    TEST_ASSERT_EQUAL_UINT16(2000, out[1]);
+    TEST_ASSERT_EQUAL_UINT16(3000, out[2]);
+    // A smaller request returns the oldest entries, not the newest.
+    TEST_ASSERT_EQUAL_UINT8(2, t.history(out, 2));
+    TEST_ASSERT_EQUAL_UINT16(1000, out[0]);
+    TEST_ASSERT_EQUAL_UINT16(2000, out[1]);
+}
+
+void test_lap_history_wraps(void) {
+    sf::LapTimer t;
+    const uint16_t n = sf::LapTimer::kHistory + 5;
+    for (uint16_t i = 0; i < n; ++i) t.record(static_cast<uint16_t>(100 + i));
+    uint16_t out[sf::LapTimer::kHistory] = {};
+    const uint8_t got = t.history(out, sf::LapTimer::kHistory);
+    TEST_ASSERT_EQUAL_UINT8(sf::LapTimer::kHistory, got);
+    // Oldest surviving entry is n - kHistory; newest is n - 1.
+    TEST_ASSERT_EQUAL_UINT16(static_cast<uint16_t>(100 + (n - sf::LapTimer::kHistory)), out[0]);
+    TEST_ASSERT_EQUAL_UINT16(static_cast<uint16_t>(100 + n - 1), out[got - 1]);
+}
+
+void test_lap_reset_clears_everything(void) {
+    sf::LapTimer t;
+    t.onCrossing(0, true, kMinLap);
+    t.onCrossing(9000 * kMs, true, kMinLap);
+    t.reset();
+    TEST_ASSERT_EQUAL_UINT16(0, t.laps());
+    TEST_ASSERT_EQUAL_UINT16(0, t.bestMs());
+    TEST_ASSERT_EQUAL_UINT16(0, t.lastMs());
+    TEST_ASSERT_EQUAL_UINT32(0, t.lastEnterUs());
+    uint16_t out[4];
+    TEST_ASSERT_EQUAL_UINT8(0, t.history(out, 4));
+}
+
+void test_lap_clamps_long_gap(void) {
+    sf::LapTimer t;
+    t.onCrossing(1000 * kMs, true, kMinLap);
+    uint16_t ms = 0;
+    // 120 s gap exceeds uint16 milliseconds: clamped, not wrapped.
+    TEST_ASSERT_TRUE(t.onCrossing(121000 * kMs, true, kMinLap, &ms));
+    TEST_ASSERT_EQUAL_UINT16(65535, ms);
+}
