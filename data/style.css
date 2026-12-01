@@ -1005,6 +1005,11 @@ body.view-pilots .seat-laps { font-size: 0.95em; }
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+    /* A fixed height, not a cap: with max-height the panel still grew once as
+       the first laps arrived and shoved the configuration panel down. Rows
+       beyond the third scroll in place instead. */
+    height: 198px;
+    overflow-y: auto;
 }
 .seat-lap-row {
     background: rgba(0, 0, 0, 0.25);
@@ -1033,8 +1038,10 @@ body.view-pilots .seat-laps { font-size: 0.95em; }
 }
 body.view-pilots .laps-section { display: none; }
 
-/* The laps card sits directly on top of the configuration panel; give it air so
-   the two do not read as one block. */
+/* The laps card sits directly on top of the configuration panel and, unlike
+   every other section, has no padding of its own - the text ended up flush
+   against its bottom edge. Pad it, and keep it off the config panel. */
 #seatLapsPanel {
-    margin-bottom: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
 }
