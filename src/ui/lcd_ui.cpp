@@ -1619,8 +1619,12 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
 
     // The grid is the default view when more than one pilot is present; tapping
     // a tile returns to the timer and selects that pilot.
-    if (!seats_forced_main_ && lv_scr_act() != seats_screen_) {
+    if (!seats_forced_main_ && main_screen_ && lv_scr_act() == main_screen_) {
         showSeatsScreen();
+    }
+    if (pilot_screen_ && lv_scr_act() == pilot_screen_) {
+        refreshPilotScreen();
+        return;
     }
     if (!seats_screen_ || lv_scr_act() != seats_screen_) {
         // Still track laps while the user is on another screen, so the flash is
