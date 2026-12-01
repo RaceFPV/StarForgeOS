@@ -24,6 +24,8 @@ struct SeatSnapshot {
   uint16_t laps = 0;
   uint16_t mhz = 0;          // 0 when the source does not report it
   uint32_t last_pass_ms = 0;
+  uint16_t last_lap_ms = 0;   // 0 until a second pass arrives
+  uint16_t best_lap_ms = 0;
 };
 
 class Session {
@@ -60,6 +62,9 @@ class Session {
   uint8_t seat_count_ = 1;
   uint32_t last_ms_ = 0;
   uint8_t selected_ = 0;
+  uint32_t last_enter_us_[8] = {};
+  uint16_t last_lap_ms_[8] = {};
+  uint16_t best_lap_ms_[8] = {};
   bool primed_ = false;
   SeatSnapshot seats_[8];
 };

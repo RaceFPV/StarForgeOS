@@ -992,3 +992,10 @@ body.view-pilots .seat-laps { font-size: 0.95em; }
 @media (min-width: 720px) {
     body.view-pilots .seats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.seat-times {
+    font-size: 0.8em;
+    color: var(--text-muted, #8a8f98);
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+}

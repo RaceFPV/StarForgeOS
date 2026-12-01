@@ -85,10 +85,29 @@ void Session::updateFromLink(uint8_t seats) {
     }
     s.present = true;
     s.rssi = snap.level[i];
+    const uint16_t prev_laps = s.laps;   // capture before the assignment
     s.laps = snap.laps[i];
     s.peak = snap.peak[i];
     s.mhz = snap.mhz[i];
     s.last_pass_ms = snap.pass_ms[i];
+
+    // Lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
+    // laps[] only ever counts up; a change means a pass we have not seen.
+    if (snap.laps[i] != prev_laps) {
+      const uint32_t enter = snap.pass_us[i];
+      if (last_enter_us_[i] && enter > last_enter_us_[i]) {
+        const uint32_t delta_ms = (enter - last_enter_us_[i]) / 1000;
+        if (delta_ms >= MIN_LAP_TIME_MS) {
+          last_lap_ms_[i] = (uint16_t)(delta_ms > 65535 ? 65535 : delta_ms);
+          if (best_lap_ms_[i] == 0 || last_lap_ms_[i] < best_lap_ms_[i]) {
+            best_lap_ms_[i] = last_lap_ms_[i];
+          }
+        }
+      }
+      if (enter) last_enter_us_[i] = enter;
+    }
+    s.last_lap_ms = last_lap_ms_[i];
+    s.best_lap_ms = best_lap_ms_[i];
     s.enter = snap.enter;
     s.exit = snap.exit;
   }

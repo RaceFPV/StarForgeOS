@@ -289,12 +289,18 @@ renderSeats(data) {
             lapNum.id = 'seat-laps-' + idx;
             lapNum.textContent = String(s.laps | 0);
             laps.appendChild(lapNum);
+
+            const times = document.createElement('div');
+            times.className = 'seat-times';
+            times.id = 'seat-times-' + idx;
+            times.textContent = '--';
             laps.appendChild(document.createTextNode(' laps'));
 
             tile.appendChild(head);
             tile.appendChild(rssi);
             tile.appendChild(bar);
             tile.appendChild(laps);
+            tile.appendChild(times);
             grid.appendChild(tile);
         });
     }
@@ -304,6 +310,7 @@ renderSeats(data) {
         const fill = document.getElementById('seat-fill-' + idx);
         const rssi = document.getElementById('seat-rssi-' + idx);
         const laps = document.getElementById('seat-laps-' + idx);
+        const times = document.getElementById('seat-times-' + idx);
         const tile = document.getElementById('seat-' + idx);
         if (fill) fill.style.width = Math.max(0, Math.min(100, ((Number(s.rssi) || 0) / 255) * 100)) + '%';
         if (rssi) rssi.textContent = String(Number(s.rssi) || 0);
@@ -1336,4 +1343,11 @@ document.addEventListener('visibilitychange', () => {
 // Inline onclick handlers in index.html resolve against window, not the class.
 function setView(name) {
     if (window.raceTimer) window.raceTimer.setView(name);
+}
+
+// Lap times come from the firmware in milliseconds.
+function fmtLap(ms) {
+    const m = Math.floor(ms / 60000);
+    const sec = ((ms % 60000) / 1000).toFixed(3);
+    return m ? m + ':' + sec.padStart(6, '0') : sec;
 }

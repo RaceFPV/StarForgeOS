@@ -213,13 +213,15 @@ void StandaloneMode::process() {
                 uint8_t rssi[8] = {0};
                 uint16_t laps[8] = {0};
                 uint16_t mhz[8] = {0};
+                uint16_t lap_times[8] = {0};
                 for (uint8_t i = 0; i < n && i < 8; ++i) {
                     const SeatSnapshot seat = sess->seat(i);
                     rssi[i] = seat.rssi;
                     laps[i] = seat.laps;
                     mhz[i] = seat.mhz;
+                    lap_times[i] = seat.last_lap_ms;
                 }
-                _lcdUI->updateSeats(rssi, laps, mhz, n);
+                _lcdUI->updateSeats(rssi, laps, mhz, lap_times, n);
             }
         }
     }

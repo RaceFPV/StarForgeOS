@@ -35,6 +35,9 @@ struct SfLinkSnapshot {
   uint16_t laps[8] = {};
   uint8_t peak[8] = {};
   uint32_t pass_ms[8] = {};
+  // Node-clock microseconds of the last PASS enter for each seat.
+  // Lap durations come from these deltas: UART jitter cannot reach them.
+  uint32_t pass_us[8] = {};
   uint16_t mhz[8] = {};
 };
 
@@ -84,6 +87,7 @@ class SfLink {
   uint16_t laps_[8] = {};
   uint8_t peak_[8] = {};
   uint32_t pass_ms_[8] = {};
+  uint32_t pass_us_[8] = {};
   uint16_t mhz_[8] = {};
   uint8_t enter_ = 0;
   uint8_t exit_ = 0;

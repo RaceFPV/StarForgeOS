@@ -243,6 +243,10 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
         laps_[p[0]]++;
         peak_[p[0]] = p[10];
         pass_ms_[p[0]] = now_ms();
+        // enter_us is little-endian at p[2..5]; the node's own clock, which is
+        // what lap timing must use.
+        pass_us_[p[0]] = (uint32_t)p[2] | ((uint32_t)p[3] << 8) |
+                         ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 24);
         st_.frames_ok++;
         break;
       }
@@ -324,6 +328,7 @@ void SfLink::snapshot(SfLinkSnapshot& out) const {
     out.laps[i] = laps_[i];
     out.peak[i] = peak_[i];
     out.pass_ms[i] = pass_ms_[i];
+    out.pass_us[i] = pass_us_[i];
     out.mhz[i] = mhz_[i];
   }
 }

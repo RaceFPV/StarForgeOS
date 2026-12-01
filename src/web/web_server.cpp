@@ -279,8 +279,10 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
             for (uint8_t i = 0; i < n && i < 8 && len < (int)(JSON_STATUS_BUFFER_SIZE - 80); ++i) {
                 const SeatSnapshot s = sess->seat(i);
                 len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-                    "%s{\"s\":%u,\"rssi\":%u,\"laps\":%u,\"peak\":%u,\"mhz\":%u}",
-                    i ? "," : "", s.index, s.rssi, s.laps, s.peak, s.mhz);
+                    "%s{\"s\":%u,\"rssi\":%u,\"laps\":%u,\"peak\":%u,\"mhz\":%u,"
+                    "\"last_lap_ms\":%u,\"best_lap_ms\":%u}",
+                    i ? "," : "", s.index, s.rssi, s.laps, s.peak, s.mhz,
+                    s.last_lap_ms, s.best_lap_ms);
             }
             len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len, "]");
         }
