@@ -16,6 +16,10 @@ on:
       - 'dependencies.lock'
       - '.github/workflows/build-validation.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-validation:
     runs-on: ubuntu-latest

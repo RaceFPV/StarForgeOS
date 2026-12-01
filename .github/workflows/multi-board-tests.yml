@@ -7,6 +7,12 @@ on:
     branches: [ main, develop ]
   workflow_dispatch:
 
+# The runners are one 16-core mini PC. A superseded run only competes with
+# the one that replaced it, so cancel rather than queue it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Build and test for ESP32-C3
   test-esp32-c3:
@@ -66,9 +72,9 @@ jobs:
         # esp32-c3 and esp32-c3-zero have no dedicated job; build them here
         # so every environment in platformio.ini is covered by the push gate.
         run: |
-          pio run -e esp32-c3-supermini
-          pio run -e esp32-c3
-          pio run -e esp32-c3-zero
+          pio run -j 2 -e esp32-c3-supermini
+          pio run -j 2 -e esp32-c3
+          pio run -j 2 -e esp32-c3-zero
       
       - name: Run Tests for ESP32-C3
         working-directory: ./test
@@ -141,7 +147,7 @@ jobs:
           pio --version
       
       - name: Build for NuclearCounter
-        run: pio run -e nuclearcounter
+        run: pio run -j 2 -e nuclearcounter
       
       # Reuse the generic C3 unit tests for now (logic is the same), or just ensure build succeeds
       - name: Run Tests for NuclearCounter (reusing ESP32-C3 tests)
@@ -212,7 +218,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32-C6
-        run: pio run -e esp32-c6
+        run: pio run -j 2 -e esp32-c6
       
       - name: Run Tests for ESP32-C6
         working-directory: ./test
@@ -282,7 +288,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32
-        run: pio run -e esp32dev
+        run: pio run -j 2 -e esp32dev
       
       - name: Run Tests for ESP32
         working-directory: ./test
@@ -352,7 +358,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32 (2MB)
-        run: pio run -e esp32dev-2mb
+        run: pio run -j 2 -e esp32dev-2mb
       
       - name: Run Tests for ESP32 (2MB)
         working-directory: ./test
@@ -422,7 +428,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32-S2
-        run: pio run -e esp32-s2
+        run: pio run -j 2 -e esp32-s2
       
       - name: Run Tests for ESP32-S2
         working-directory: ./test
@@ -492,7 +498,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32-S3
-        run: pio run -e esp32-s3
+        run: pio run -j 2 -e esp32-s3
       
       - name: Run Tests for ESP32-S3
         working-directory: ./test
@@ -562,7 +568,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32-S3-T-Energy
-        run: pio run -e esp32-s3-t-energy
+        run: pio run -j 2 -e esp32-s3-t-energy
       
       - name: Run Tests for ESP32-S3-T-Energy
         working-directory: ./test
@@ -632,7 +638,7 @@ jobs:
           pio --version
       
       - name: Build for ESP32-S3-Touch
-        run: pio run -e esp32-s3-touch
+        run: pio run -j 2 -e esp32-s3-touch
       
       - name: Run Tests for ESP32-S3-Touch
         working-directory: ./test
@@ -702,7 +708,7 @@ jobs:
           pio --version
       
       - name: Build for JC2432W328C
-        run: pio run -e jc2432w328c
+        run: pio run -j 2 -e jc2432w328c
       
       - name: Run Tests for JC2432W328C
         working-directory: ./test
