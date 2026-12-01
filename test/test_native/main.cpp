@@ -21,6 +21,12 @@ void test_lap_history_wraps(void);
 void test_lap_reset_clears_everything(void);
 void test_lap_clamps_long_gap(void);
 
+void test_calibration_typical_floor(void);
+void test_calibration_quiet_floor(void);
+void test_calibration_high_floor_warns(void);
+void test_calibration_saturates_without_overflow(void);
+void test_calibration_always_has_hysteresis(void);
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -43,5 +49,10 @@ int main(int, char**) {
     RUN_TEST(test_lap_history_wraps);
     RUN_TEST(test_lap_reset_clears_everything);
     RUN_TEST(test_lap_clamps_long_gap);
+    RUN_TEST(test_calibration_typical_floor);
+    RUN_TEST(test_calibration_quiet_floor);
+    RUN_TEST(test_calibration_high_floor_warns);
+    RUN_TEST(test_calibration_saturates_without_overflow);
+    RUN_TEST(test_calibration_always_has_hysteresis);
     return UNITY_END();
 }

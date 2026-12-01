@@ -1,6 +1,7 @@
 #include "web_server.h"
 
 #include "config/bands.h"
+#include "web/calibration.h"
 #include "platform/spiffs_vfs.h"
 #include "mdns.h"
 #include <dirent.h>
@@ -671,12 +672,11 @@ void WebServerManager::handleCalibrate(HttpRequest* request) {
     for (uint8_t i = 0; i < n; ++i) {
         if (floor_rssi[i] > worst) worst = floor_rssi[i];
     }
-    // Ten counts of headroom above the loudest idle seat, four for the release.
-    int enter_rssi = worst + 10;
-    if (enter_rssi > 255) enter_rssi = 255;
-    int exit_rssi = worst + 4;
-    if (exit_rssi > enter_rssi - 2) exit_rssi = enter_rssi - 2;
-    if (exit_rssi < 0) exit_rssi = 0;
+    // Ten counts of headroom above the loudest idle seat, four for the release;
+    // see src/web/calibration.h for the rules and the tests behind them.
+    const sf::ThresholdPair pair = sf::deriveThresholds(worst);
+    const int enter_rssi = pair.enter;
+    const int exit_rssi = pair.exit;
 
     if (_timingCore) {
         _timingCore->setEnterRssi(enter_rssi);
@@ -689,7 +689,7 @@ void WebServerManager::handleCalibrate(HttpRequest* request) {
     // A floor this loud usually means something was transmitting during the
     // measurement; the derived pair then sits above real passes and the timer
     // looks deaf. Advisory only - the value is still applied.
-    if (worst >= 128) {
+    if (pair.floor_high) {
         snprintf(response, sizeof(response),
                  "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,"
                  "\"exit_rssi\":%d,\"warning\":\"floor_high\"}",
