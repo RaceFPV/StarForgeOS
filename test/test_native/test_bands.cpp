@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include <unity.h>
 
 #include "config/bands.h"
@@ -63,8 +65,12 @@ void test_bands_step_from_off_raceband(void) {
 }
 
 void test_bands_names(void) {
-    TEST_ASSERT_EQUAL_CHAR('A', sf::bandName(sf::kBandA)[0]);
-    TEST_ASSERT_EQUAL_CHAR('R', sf::bandName(sf::kBandR)[0]);
-    TEST_ASSERT_EQUAL_CHAR('L', sf::bandName(sf::kBandL)[0]);
-    TEST_ASSERT_EQUAL_CHAR('?', sf::bandName(6)[0]);
+    // The whole string, not just [0]: indexing into a packed "ABEFRL"
+    // returns "EFRL" for band E, and name[0] cannot tell the difference.
+    const char* kExpected = "ABEFRL";
+    for (uint8_t b = 0; b < sf::kBandCount; ++b) {
+        TEST_ASSERT_EQUAL_size_t(1, strlen(sf::bandName(b)));
+        TEST_ASSERT_EQUAL_CHAR(kExpected[b], sf::bandName(b)[0]);
+    }
+    TEST_ASSERT_EQUAL_STRING("?", sf::bandName(sf::kBandCount));
 }

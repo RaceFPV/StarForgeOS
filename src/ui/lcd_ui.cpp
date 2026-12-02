@@ -1489,9 +1489,23 @@ void LcdUI::showPilotScreen(uint8_t seat) {
         lv_obj_set_pos(pilot_stats_, 12, 48);
         lv_label_set_text(pilot_stats_, "laps   0\nbest   --\nlast   --");
 
-        // Two big channel buttons: the retune used to be a hidden hold.
-        pilotButton(pilot_screen_, "-  CH", 12, 168, 100, 62, pilotChDownCb, this);
-        pilotButton(pilot_screen_, "+  CH", 128, 168, 100, 62, pilotChUpCb, this);
+        // Band row (A B E F R L) and channel row (1-8). Tap the band you
+        // want and the channel number is kept, or tap a channel and keep the
+        // band - the same two choices the timer panel offers.
+        for (uint8_t b = 0; b < sf::kBandCount; ++b) {
+            lv_obj_t* btn = pilotButton(pilot_screen_, sf::bandName(b),
+                                        4 + b * 39, 112, 36, 34, pilotBandCb, this);
+            lv_obj_set_user_data(btn, (void*)(uintptr_t)b);
+            pilot_band_btn_[b] = btn;
+        }
+        for (uint8_t ch = 0; ch < sf::kChannelsPerBand; ++ch) {
+            char lbl[4];
+            snprintf(lbl, sizeof lbl, "%u", (unsigned)(ch + 1));
+            lv_obj_t* btn = pilotButton(pilot_screen_, lbl,
+                                        5 + ch * 29, 152, 27, 34, pilotChannelCb, this);
+            lv_obj_set_user_data(btn, (void*)(uintptr_t)ch);
+            pilot_ch_btn_[ch] = btn;
+        }
         pilotButton(pilot_screen_, "GRID", 12, 246, 100, 50, pilotGridCb, this);
         pilotButton(pilot_screen_, "TIMER", 128, 246, 100, 50, pilotTimerCb, this);
     }
@@ -1506,9 +1520,29 @@ void LcdUI::refreshPilotScreen() {
     const uint8_t s = pilot_seat_;
     char t[64];
 
-    if (seat_mhz_val_[s]) snprintf(t, sizeof t, "P%u   %u MHz", s + 1, seat_mhz_val_[s]);
-    else snprintf(t, sizeof t, "P%u   -- MHz", s + 1);
+    // Which band/channel this pilot is actually on: the picker highlights
+    // it, and the title names it so the grid letter has context.
+    uint8_t band = 0, ch = 0;
+    const bool tuned = seat_mhz_val_[s] != 0;
+    if (tuned) sf::mhzToBandChannel(seat_mhz_val_[s], band, ch);
+    if (tuned) {
+        snprintf(t, sizeof t, "P%u   %s%u   %u MHz", s + 1,
+                 sf::bandName(band), (unsigned)(ch + 1), seat_mhz_val_[s]);
+    } else {
+        snprintf(t, sizeof t, "P%u   -- MHz", s + 1);
+    }
     lv_label_set_text(pilot_title_, t);
+
+    for (uint8_t b = 0; b < sf::kBandCount; ++b) {
+        if (!pilot_band_btn_[b]) continue;
+        lv_obj_set_style_bg_color(pilot_band_btn_[b],
+            lv_color_hex(tuned && b == band ? 0x3fa9f5 : 0x23232c), 0);
+    }
+    for (uint8_t i = 0; i < sf::kChannelsPerBand; ++i) {
+        if (!pilot_ch_btn_[i]) continue;
+        lv_obj_set_style_bg_color(pilot_ch_btn_[i],
+            lv_color_hex(tuned && i == ch ? 0x3fa9f5 : 0x23232c), 0);
+    }
 
     char best[16], last[16];
     fmtLapMs(best, sizeof best, seat_best_val_[s]);
@@ -1518,20 +1552,41 @@ void LcdUI::refreshPilotScreen() {
     lv_label_set_text(pilot_stats_, t);
 }
 
-void LcdUI::pilotChDownCb(lv_event_t* e) {
+void LcdUI::pilotBandCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
-    if (!ui || ui->pilot_seat_ >= 8) return;
-    if (ui->_seatBumpCallback) ui->_seatBumpCallback(ui->pilot_seat_, -1);
-    ui->_lastSeatsUpdate = 0;
-    ui->refreshPilotScreen();
+    if (!ui) return;
+    ui->applyPilotBand((uint8_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_target(e)));
 }
 
-void LcdUI::pilotChUpCb(lv_event_t* e) {
+void LcdUI::pilotChannelCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
-    if (!ui || ui->pilot_seat_ >= 8) return;
-    if (ui->_seatBumpCallback) ui->_seatBumpCallback(ui->pilot_seat_, +1);
-    ui->_lastSeatsUpdate = 0;
-    ui->refreshPilotScreen();
+    if (!ui) return;
+    ui->applyPilotChannel((uint8_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_target(e)));
+}
+
+// Keep the channel number when the band changes, so R8 -> F8 with one tap.
+void LcdUI::applyPilotBand(uint8_t band) {
+    if (pilot_seat_ >= 8 || band >= sf::kBandCount) return;
+    uint8_t b = 0, ch = 0;
+    if (seat_mhz_val_[pilot_seat_]) sf::mhzToBandChannel(seat_mhz_val_[pilot_seat_], b, ch);
+    const uint16_t mhz = sf::kBandTable[band][ch];
+    if (_seatApplyCallback) _seatApplyCallback(pilot_seat_, mhz);
+    seat_mhz_val_[pilot_seat_] = mhz;
+    log_fmt("LCD: P%u -> %s%u %u MHz\n", pilot_seat_ + 1, sf::bandName(band),
+            (unsigned)(ch + 1), mhz);
+    refreshPilotScreen();
+}
+
+void LcdUI::applyPilotChannel(uint8_t channel) {
+    if (pilot_seat_ >= 8 || channel >= sf::kChannelsPerBand) return;
+    uint8_t b = 0, ch = 0;
+    if (seat_mhz_val_[pilot_seat_]) sf::mhzToBandChannel(seat_mhz_val_[pilot_seat_], b, ch);
+    const uint16_t mhz = sf::kBandTable[b][channel];
+    if (_seatApplyCallback) _seatApplyCallback(pilot_seat_, mhz);
+    seat_mhz_val_[pilot_seat_] = mhz;
+    log_fmt("LCD: P%u -> %s%u %u MHz\n", pilot_seat_ + 1, sf::bandName(b),
+            (unsigned)(channel + 1), mhz);
+    refreshPilotScreen();
 }
 
 void LcdUI::pilotGridCb(lv_event_t* e) {
@@ -1632,6 +1687,16 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         showSeatsScreen();
     }
     if (pilot_screen_ && lv_scr_act() == pilot_screen_) {
+        // The pilot screen paints from these caches, and the loop further
+        // down only fills them while the grid is on screen - so a band or
+        // channel change reached the node and the panel kept showing the
+        // old frequency, which read as "the buttons do nothing".
+        for (uint8_t i = 0; i < count && i < 8; ++i) {
+            if (mhz) seat_mhz_val_[i] = mhz[i];
+            if (laps) seat_laps_val_[i] = laps[i];
+            if (lap_times) seat_last_val_[i] = lap_times[i];
+            if (best_times) seat_best_val_[i] = best_times[i];
+        }
         refreshPilotScreen();
         return;
     }
@@ -1668,7 +1733,7 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         seat_best_val_[i] = (best_times && i < count) ? best_times[i] : 0;
         seat_mhz_val_[i] = (mhz && i < count) ? mhz[i] : 0;
         const uint8_t level = (rssi && i < count) ? rssi[i] : 0;
-        const uint16_t l = (laps && i < count) ? laps[i] : 0;
+        const uint16_t l = (laps && i < count) ? laps[i] : 0;  // lap flash
 
         if (!seat_paint_valid_[i] || seat_paint_level_[i] != level) {
             seat_paint_level_[i] = level;
@@ -1677,24 +1742,17 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         }
         if (seat_laps_[i]) {
             const uint16_t f = (mhz && i < count) ? mhz[i] : 0;
-            const uint16_t lap_ms = (lap_times && i < count) ? lap_times[i] : 0;
-            const uint16_t best_ms = (best_times && i < count) ? best_times[i] : 0;
-            // Format first, then compare: ASCII only, because the Montserrat
-            // builds here carry no separator glyphs (a U+00B7 once showed up as
-            // a missing-character box on the panel).
-            char text[24];
-            if (lap_ms && best_ms) {
-                // best/last in seconds to 2 dp: "P3 6.09/6.48".
-                snprintf(text, sizeof(text), "P%u %u.%02u/%u.%02u", i + 1,
-                         best_ms / 1000, (best_ms % 1000) / 10,
-                         lap_ms / 1000, (lap_ms % 1000) / 10);
-            } else if (lap_ms) {
-                snprintf(text, sizeof(text), "P%u %u.%02u/%u", i + 1,
-                         lap_ms / 1000, (lap_ms % 1000) / 10, l);
-            } else if (f) {
-                snprintf(text, sizeof(text), "P%u %u/%u", i + 1, f, l);
+            // The channel, not the lap time: on a 112x72 tile the best/last
+            // pair ("6.09/6.48") was unreadable and changed every lap, while
+            // the channel is the one thing a pilot needs at a glance.
+            char text[16];
+            if (f) {
+                uint8_t b = 0, ch = 0;
+                sf::mhzToBandChannel(f, b, ch);
+                snprintf(text, sizeof(text), "%s%u", sf::bandName(b),
+                         (unsigned)(ch + 1));
             } else {
-                snprintf(text, sizeof(text), "P%u/%u", i + 1, l);
+                snprintf(text, sizeof(text), "P%u", i + 1);
             }
             if (!seat_paint_valid_[i] || strcmp(text, seat_paint_text_[i]) != 0) {
                 strncpy(seat_paint_text_[i], text, sizeof(seat_paint_text_[i]) - 1);

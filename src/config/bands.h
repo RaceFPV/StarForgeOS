@@ -26,9 +26,11 @@ inline constexpr uint16_t kBandTable[kBandCount][kChannelsPerBand] = {
 };
 
 // "A", "B", "E", "F", "R", "L"; "?" for anything out of range.
+// One-character strings, not pointers into a packed "ABEFRL": &kNames[2]
+// yields "EFRL", which overflowed every button that drew it.
 inline const char* bandName(uint8_t band) {
-    static const char kNames[] = "ABEFRL";
-    return band < kBandCount ? &kNames[band] : "?";
+    static const char* const kNames[] = {"A", "B", "E", "F", "R", "L"};
+    return band < kBandCount ? kNames[band] : "?";
 }
 
 // Out-of-range input returns the legacy fallback (A1).

@@ -111,8 +111,15 @@ private:
     uint16_t seat_best_val_[8] = {};
     uint16_t seat_last_val_[8] = {};
     uint16_t seat_mhz_val_[8] = {};
-    static void pilotChDownCb(lv_event_t* e);
-    static void pilotChUpCb(lv_event_t* e);
+    // Band/channel picker on the pilot screen: six band buttons and eight
+    // channel buttons, the same shape as the timer panel's selects. The old
+    // -CH/+CH pair walked 48 frequencies one tap at a time.
+    lv_obj_t* pilot_band_btn_[6] = {};
+    lv_obj_t* pilot_ch_btn_[8] = {};
+    void applyPilotBand(uint8_t band);
+    void applyPilotChannel(uint8_t channel);
+    static void pilotBandCb(lv_event_t* e);
+    static void pilotChannelCb(lv_event_t* e);
     static void pilotGridCb(lv_event_t* e);
     static void pilotTimerCb(lv_event_t* e);
 #endif

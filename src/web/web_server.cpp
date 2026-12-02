@@ -547,7 +547,10 @@ void WebServerManager::handleSetSeatFrequency(HttpRequest* request) {
         request->send(400, "application/json", "{\"error\":\"invalid_seat\"}");
         return;
     }
-    if (freq < 5645 || freq > 5945) {
+    // 5000-6000 is what the node accepts (T_SET_FREQ). The old 5645-5945
+    // window silently excluded the whole LowRace band, so a seat tuned to
+    // L1 on the touchscreen could not be set back from the web page.
+    if (freq < 5000 || freq > 6000) {
         request->send(400, "application/json", "{\"error\":\"invalid_frequency\"}");
         return;
     }
