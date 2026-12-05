@@ -284,12 +284,15 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
     // Daughterboard identity, when one has answered.
     if (SfLink* link = sflink_global::instance()) {
         const SfLinkStatus s = link->status();
-        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 120)) {
+        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 150)) {
+            const char* proto = (s.transport == SfLinkStatus::TRANSPORT_C5MK) ? "c5mk"
+                              : (s.transport == SfLinkStatus::TRANSPORT_SFLINK) ? "sflink"
+                                                                                : "none";
             len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
                 ",\"c5\":{\"connected\":%s,\"fw\":\"%u.%u.%u\",\"seats_max\":%u,"
-                "\"seats_active\":%u,\"link_pair\":%u,\"frames_ok\":%lu}",
+                "\"seats_active\":%u,\"link_pair\":%u,\"frames_ok\":%lu,\"proto\":\"%s\"}",
                 s.connected ? "true" : "false", s.fw_major, s.fw_minor, s.fw_patch,
-                s.seats_max, s.seats_active, s.link_pair, (unsigned long)s.frames_ok);
+                s.seats_max, s.seats_active, s.link_pair, (unsigned long)s.frames_ok, proto);
         }
     }
 #endif

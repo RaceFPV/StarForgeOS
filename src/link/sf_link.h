@@ -1,18 +1,27 @@
 #pragma once
 // StarForge C5 daughterboard link - UART driver and discovery.
 //
-// Owns the wire only: framing, discovery, status. It does not touch timing,
-// thresholds or laps - that is P1/P2. See docs/DAUGHTERBOARD_PROTOCOL.md.
+// Auto-detects and speaks either:
+//   - StarForge binary link (sflink, 0xA5 0x5A + CRC-16) for starforge-legacy
+//   - FPVGate C5MK wire protocol (Q/P/G + 0xA5 'M' scan records) for C5MK nodes
+//
+// See docs/DAUGHTERBOARD_PROTOCOL.md.
 
 #include <cstdint>
 #include <mutex>
 
+#include "link/c5mk_proto.h"
 #include "link/frame.h"
 
 struct SfLinkStatus {
-  bool connected = false;      // a board has answered HELLO
-  bool version_ok = false;     // its protocol version matches ours
-  uint8_t proto = 0;
+  static constexpr uint8_t TRANSPORT_NONE = 0;
+  static constexpr uint8_t TRANSPORT_SFLINK = 1;
+  static constexpr uint8_t TRANSPORT_C5MK = 2;
+
+  bool connected = false;      // a board has answered HELLO or Q
+  bool version_ok = false;     // its protocol version is supported
+  uint8_t proto = 0;           // wire protocol version (1=sflink, 2/3=c5mk)
+  uint8_t transport = TRANSPORT_NONE;
   uint8_t fw_major = 0, fw_minor = 0, fw_patch = 0;
   uint8_t seats_max = 0, seats_active = 0;
   uint8_t link_pair = sflink::LINK_PAIR_OTHER;
@@ -27,6 +36,7 @@ struct SfLinkStatus {
 struct SfLinkSnapshot {
   bool connected = false;
   bool version_ok = false;
+  uint8_t transport = SfLinkStatus::TRANSPORT_NONE;
   uint8_t fw_major = 0, fw_minor = 0, fw_patch = 0;
   uint8_t seats_active = 0, seats_max = 0;
   uint8_t link_pair = 0;
@@ -35,7 +45,7 @@ struct SfLinkSnapshot {
   uint16_t laps[8] = {};
   uint8_t peak[8] = {};
   uint32_t pass_ms[8] = {};
-  // Node-clock microseconds of the last PASS enter for each seat.
+  // Node-clock microseconds of the last PASS enter/peak for each seat.
   // Lap durations come from these deltas: UART jitter cannot reach them.
   uint32_t pass_us[8] = {};
   uint16_t mhz[8] = {};
@@ -57,7 +67,7 @@ class SfLink {
   bool disarm();
   bool timeSync(uint32_t host_us);
 
-  // Per-seat telemetry from LEVELS/PASS. Safe to call from any task.
+  // Per-seat telemetry from LEVELS/PASS (sflink) or 'M' scan records (c5mk).
   uint8_t level(uint8_t seat) const;
   uint16_t laps(uint8_t seat) const;
   uint8_t peak(uint8_t seat) const;
@@ -66,19 +76,30 @@ class SfLink {
   uint8_t enterThreshold() const;
   uint8_t exitThreshold() const;
 
-  // Text for a status line, e.g. "C5 2.1.3 / 8 seats / GPIO43-44".
+  // Text for a status line, e.g. "RF board: C5 1.3.0 (c5mk) / 8 seats / GPIO23-24".
   void describe(char* out, unsigned cap) const;
 
  private:
   static void rxTask(void* arg);
   void handleFrame(const sflink::Decoder& d);
+  void handleC5mkStatus(const c5mk::StatusMsg& msg);
+  void handleC5mkScan(const c5mk::ScanRecord& rec);
+  void handleC5mkSingle(const c5mk::SingleSample& sample);
   bool send(uint8_t type, const uint8_t* payload, uint8_t len);
+  bool sendRaw(const uint8_t* data, size_t len);
+  bool sendC5mkQuery(bool leadingNewline);
+  bool sendC5mkScanList(const uint16_t* mhz, uint8_t count);
+  bool sendC5mkGain(uint8_t gain);
 
   // recursive: handleFrame holds it while replying through send()
   mutable std::recursive_mutex mu_;
   SfLinkStatus st_;
   uint8_t seq_ = 0;
   uint32_t last_hello_ms_ = 0;
+  uint32_t last_c5mk_q_ms_ = 0;
+  uint32_t c5mk_defer_until_ms_ = 0;
+  bool c5mk_have_deferred_ = false;
+  c5mk::StatusMsg c5mk_deferred_status_;
   bool started_ = false;
 
   // Latest per-seat telemetry. Written from the RX task, read from anywhere,
@@ -91,6 +112,18 @@ class SfLink {
   uint16_t mhz_[8] = {};
   uint8_t enter_ = 0;
   uint8_t exit_ = 0;
+
+  // C5MK protocol state (members, not rxTask stack, so task stack stays small).
+  sflink::Decoder sf_decoder_;
+  c5mk::Decoder c5mk_decoder_;
+  c5mk::SeatSmoother c5mk_smoothers_[8];
+  c5mk::SeatPassDetector c5mk_detectors_[8];
+  uint8_t c5mk_want_mask_ = 0;
+  bool c5mk_awaiting_scan_ack_ = false;
+  bool c5mk_scan_dirty_ = false;
+  bool c5mk_gain_dirty_ = false;
+  uint32_t c5mk_last_p_ms_ = 0;
+  uint8_t c5mk_target_gain_ = c5mk::kDefaultGain;
 };
 
 namespace sflink_global {

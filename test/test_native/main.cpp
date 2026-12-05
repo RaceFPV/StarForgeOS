@@ -31,6 +31,12 @@ void test_seat_level_one_means_untuned(void);
 void test_seat_all_untuned(void);
 void test_seat_all_untuned_edge_cases(void);
 
+void test_c5mk_encode_commands(void);
+void test_c5mk_decode_status_and_helpers(void);
+void test_c5mk_decode_scan_and_ignore_sflink(void);
+void test_c5mk_smoother_rejects_spike_and_tracks_step(void);
+void test_c5mk_pass_detector_hysteresis_and_peak(void);
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -61,5 +67,10 @@ int main(int, char**) {
     RUN_TEST(test_seat_level_one_means_untuned);
     RUN_TEST(test_seat_all_untuned);
     RUN_TEST(test_seat_all_untuned_edge_cases);
+    RUN_TEST(test_c5mk_encode_commands);
+    RUN_TEST(test_c5mk_decode_status_and_helpers);
+    RUN_TEST(test_c5mk_decode_scan_and_ignore_sflink);
+    RUN_TEST(test_c5mk_smoother_rejects_spike_and_tracks_step);
+    RUN_TEST(test_c5mk_pass_detector_hysteresis_and_peak);
     return UNITY_END();
 }
