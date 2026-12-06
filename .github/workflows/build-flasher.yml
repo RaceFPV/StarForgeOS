@@ -17,7 +17,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (matrix.os == 'macos-latest' && fromJSON(vars.MAC_RUNNER || '"macos-latest"')) || (matrix.os == 'windows-latest' && fromJSON(vars.WIN_RUNNER || '"windows-latest"')) || matrix.os }}
     
     steps:
     - name: Clean up any stale repository state
@@ -57,6 +57,12 @@ jobs:
       run: npm install -g npm@12.2.2
     
     - name: Set up Python
+      # The self-hosted macOS runner has CLT python3 (3.9.6) on PATH, which node-gyp
+      # accepts. actions/setup-python shells out to `sudo installer` to place the
+      # framework system-wide, which a non-admin runner user cannot do -- and granting
+      # that account passwordless sudo on a machine bound to a personal Apple ID is not
+      # a trade worth making for a build dependency.
+      if: ${{ !(runner.environment == 'self-hosted' && runner.os == 'macOS') }}
       uses: actions/setup-python@v5
       with:
         python-version: '3.11'
