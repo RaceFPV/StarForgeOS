@@ -5,8 +5,11 @@ on:
     types: [ published ]  # Trigger only when release is published (runs once)
   workflow_dispatch:  # Allows manual triggering
 
+# Least privilege by default: every build step (npm ci, electron-builder,
+# esptool downloads) runs with read-only repo access. Only the `publish` job
+# is granted contents: write, and it runs no build tooling.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-flasher:
@@ -219,23 +222,28 @@ jobs:
           flash_tool/dist/*.exe
           flash_tool/dist/*.msi
     
-    - name: Upload to GitHub Release (macOS)
-      if: github.event_name == 'release' && matrix.os == 'macos-latest'
+  publish:
+    name: Attach artifacts to release
+    needs: build-flasher
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: dist
+        merge-multiple: true
+
+    - name: List files
+      shell: bash
+      run: ls -lh dist
+
+    - name: Upload to GitHub Release
       uses: softprops/action-gh-release@v1
       with:
-        files: |
-          flash_tool/dist/*.dmg
-          flash_tool/dist/*.zip
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    
-    - name: Upload to GitHub Release (Windows)
-      if: github.event_name == 'release' && matrix.os == 'windows-latest'
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          flash_tool/dist/*.exe
-          flash_tool/dist/*.msi
+        files: dist/*
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
