@@ -12,7 +12,7 @@ permissions:
 jobs:
   # Build firmware only on releases (created or published) or manual dispatch
   build:
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     strategy:
       # Run up to 8 jobs in parallel (one per board type)
       # Adjust this based on your runner's CPU cores and available resources
@@ -177,7 +177,7 @@ jobs:
     needs: build
     if: github.event_name == 'release'
     # Use self-hosted runner for releases (trusted event)
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     
     steps:
     - name: Install zip utility
