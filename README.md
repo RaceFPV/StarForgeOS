@@ -1,33 +1,17 @@
-# StarForge - ESP32 Drone Race Timing System
+# StarForgeOS — FPV race timing, straight from the board
 
-**A Wi-Fi FPV race timer**, version 4.0.0-alpha.1. The firmware is native ESP-IDF. Power it on, join the access point, and time laps from a phone or laptop.
+**No server. No app. No account.** Power it on, join `SFOS-XXXX`, open [http://sfos.local](http://sfos.local) — up to **8 pilots** with live RSSI and lap times on your phone, tablet or the board's touchscreen.
 
-**4.x is the C5 daughterboard line.** StarForgeOS now runs on one host board — the Waveshare ESP32-S3-Touch-LCD-2 — with an ESP32-C5 daughterboard running
-[starforge-legacy](https://github.com/RaceFPV/starforge-legacy) as the receiver: up to eight pilots, per-seat RSSI, per-seat lap timing.
+| | |
+|---|---|
+| **Pilots** | 1–8 · per-seat RSSI · per-seat lap timing |
+| **Bands** | A · B · E · F · Raceband · LowRace |
+| **Screens** | touchscreen on S3 Touch and CYD · every board has the web UI |
+| **Lap calls** | browser speech — no app, no speaker wiring |
+| **Receiver** | ESP32-C5 daughterboard running [starforge-legacy](https://github.com/RaceFPV/starforge-legacy) |
+| **Firmware** | native ESP-IDF · v4.0.0-alpha.1 |
 
-> **RX5808 / NovaCore:** v3.2.0 is the last release that supports an RX5808 module. That line is frozen on the `release/3.2` branch (`git checkout v3.2.0`).
-
-## 🏁 Wi-Fi Racing
-- **Instant setup** - Just power on and connect to WiFi
-- **Beautiful web interface** - Works on any device (phone, tablet, laptop)
-- **Up to 8 pilots** - pilot grid, per-seat RSSI and lap times, on the page and on the touchscreen
-- **Audio announcements** - Lap times announced via browser speech synthesis
-- **Six bands** - A, B, E, F, Raceband and LowRace, straight from the firmware band table
-- **No server required** - Everything runs on the ESP32
-
-## 🛠️ Quick Start
-
-**Want a fully assembled version?** Pre-built boards are available at [racefpv.io](https://racefpv.io)
-
-1. Flash the host for your board (see [Supported boards](#-supported-boards-4x)): the browser flasher for the S3 Touch, or `pio run -e <env> -t upload`
-2. Flash the daughterboard with starforge-legacy — [four wires and two flashes](docs/C5_DAUGHTERBOARD.md)
-3. Power on, connect to WiFi network "SFOS-XXXX", open http://sfos.local
-4. Tap a pilot tile (or use the page), pick frequencies, start racing
-
-## 📋 Supported boards (4.x)
-
-StarForgeOS 4.x drives an **ESP32-C5 daughterboard** (starforge-legacy) from these ESP32 host boards.
-Click a board for its wiring diagram, pin table and build steps.
+## 📋 Supported boards
 
 | Board | Screen |
 |---|---|
@@ -39,42 +23,43 @@ Click a board for its wiring diagram, pin table and build steps.
 | [ESP32-C6](docs/boards/esp32-c6.md) | — |
 | [ESP32-C3 (SuperMini / DevKit)](docs/boards/esp32-c3.md) | — |
 
-No screen? Every board still has the full web UI at `http://sfos.local`.
+Each board page has its wiring diagram, pin table and build steps.
 
-**Dropped at 4.0:** RX5808 / NovaCore support, `esp32-s2`, `esp32dev-2mb`, `nuclearcounter`,
-`esp32-c3-zero`, `esp32-c3-supermini`. RX5808 owners: use
-[v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2.0) (`release/3.2`).
+**Dropped at 4.0:** RX5808 / NovaCore · `esp32-s2` · `esp32dev-2mb` · `nuclearcounter` · `esp32-c3-zero` · `esp32-c3-supermini`.
+RX5808 owners: [v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2.0) (`release/3.2`) is the last release for you.
 
-## 🔧 Technical Details
+## 🛠️ Quick Start
 
-- **[Quick Start Guide](docs/QUICKSTART.md)** - step-by-step first boot
-- **[C5 daughterboard](docs/C5_DAUGHTERBOARD.md)** - wiring and flashing the receiver side
-- **[Web Control API](docs/WEB_API.md)** - one endpoint per web control, and how the page and the API are tested against each other
-- **[Testing](docs/TESTING.md)** - host suite (`pio test -e native`), build gate; coverage and findings in [docs/TEST_AUDIT.md](docs/TEST_AUDIT.md)
-- **[Agent guide](AGENTS.md)** - repo map, hard rules, how to add a control or a test
+1. **Flash the host** — browser flasher for the S3 Touch (below), or `pio run -e <env> -t upload`.
+2. **Wire the C5 daughterboard** — [four wires](docs/C5_DAUGHTERBOARD.md), then flash starforge-legacy.
+3. **Power on** → join `SFOS-XXXX` → open [http://sfos.local](http://sfos.local) → pick a pilot and frequencies → race.
 
-## 💾 Flashing Firmware
+Pre-built boards: [racefpv.io](https://racefpv.io)
 
-### 🌐 Browser flasher (recommended)
+## 💾 Flashing
 
-Open **https://racefpv.github.io/StarForgeOS/**, click *Connect & flash* and pick the board's serial port.
-Desktop Chrome or Edge only (WebSerial) — nothing to install. The site is built from `flash_web/` and
-published on every release by `.github/workflows/flash-site.yml`.
+**Browser flasher (S3 Touch):** <https://racefpv.github.io/StarForgeOS/> — *Connect & flash*, pick the port, done. Desktop Chrome or Edge only (WebSerial).
 
-### ⚙️ PlatformIO
+**PlatformIO (any board):**
 
 ```bash
-pio run -e esp32-s3-touch --target upload      # firmware
-pio run -e esp32-s3-touch --target uploadfs    # web interface (SPIFFS)
+pio run -e <env> -t upload      # firmware
+pio run -e <env> -t uploadfs    # web interface (SPIFFS) — needed too
 ```
 
-**Note**: Both commands are required - one uploads the firmware, the other uploads the web interface files.
-
-## 🧪 Testing (For Developers)
+## 🧪 Testing (for developers)
 
 ```bash
-pio test -e native        # the host suite: pure logic, under a second, no hardware
-pio run -e esp32-s3-touch # the one firmware target
+pio test -e native     # host suite: pure logic, under a second, no hardware
+pio run -e <env>       # any board env from the table
 ```
 
-**[docs/TESTING.md](docs/TESTING.md)** has the rules the suite pins and the build gate.
+Rules the suite pins: [docs/TESTING.md](docs/TESTING.md) · coverage audit: [docs/TEST_AUDIT.md](docs/TEST_AUDIT.md).
+
+## 🔧 Documentation
+
+- [Quick Start Guide](docs/QUICKSTART.md) — first boot, step by step
+- [Board pages](docs/boards/README.md) — wiring diagram and pins, per board
+- [C5 daughterboard](docs/C5_DAUGHTERBOARD.md) — wiring and flashing the receiver
+- [Web Control API](docs/WEB_API.md) — one endpoint per web control, tested against the page
+- [Agent guide](AGENTS.md) — repo map, hard rules, how to add a control or a test
