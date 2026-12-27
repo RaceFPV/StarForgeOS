@@ -23,6 +23,7 @@ void test_lap_history_is_oldest_first(void);
 void test_lap_history_wraps(void);
 void test_lap_reset_clears_everything(void);
 void test_lap_clamps_long_gap(void);
+void test_lap_peak_is_recorded_with_the_lap(void);
 
 // calibration
 void test_calibration_typical_floor(void);
@@ -112,22 +113,6 @@ void test_sflink_pass_decode_uses_node_clock(void);
 void test_sflink_levels_decode(void);
 void test_sflink_messages_round_trip_through_the_framing(void);
 
-// recever routing policy
-void test_receiver_boot_preferences_win(void);
-void test_receiver_boot_auto_probes_only_when_it_can(void);
-void test_receiver_poll_waits_out_the_window(void);
-void test_receiver_poll_falls_back_to_spi_not_to_nothing(void);
-void test_receiver_poll_promotes_late_answer_only_when_allowed(void);
-void test_receiver_poll_never_leaves_a_settled_link(void);
-
-// kalman filter
-void test_kalman_first_sample_passes_through(void);
-void test_kalman_defaults_smooth_a_step(void);
-void test_kalman_firmware_gains_half_step_then_settle(void);
-void test_kalman_single_spike_is_damped_then_recovers(void);
-void test_kalman_noise_settings_control_the_gain(void);
-void test_kalman_zero_input_is_a_valid_measurement(void);
-
 // stored settings rules
 void test_settings_stored_pair_passes_through(void);
 void test_settings_legacy_threshold_migrates(void);
@@ -161,6 +146,7 @@ int main(int, char**) {
     RUN_TEST(test_lap_history_wraps);
     RUN_TEST(test_lap_reset_clears_everything);
     RUN_TEST(test_lap_clamps_long_gap);
+    RUN_TEST(test_lap_peak_is_recorded_with_the_lap);
     RUN_TEST(test_calibration_typical_floor);
     RUN_TEST(test_calibration_quiet_floor);
     RUN_TEST(test_calibration_high_floor_warns);
@@ -229,18 +215,6 @@ int main(int, char**) {
     RUN_TEST(test_sflink_pass_decode_uses_node_clock);
     RUN_TEST(test_sflink_levels_decode);
     RUN_TEST(test_sflink_messages_round_trip_through_the_framing);
-    RUN_TEST(test_receiver_boot_preferences_win);
-    RUN_TEST(test_receiver_boot_auto_probes_only_when_it_can);
-    RUN_TEST(test_receiver_poll_waits_out_the_window);
-    RUN_TEST(test_receiver_poll_falls_back_to_spi_not_to_nothing);
-    RUN_TEST(test_receiver_poll_promotes_late_answer_only_when_allowed);
-    RUN_TEST(test_receiver_poll_never_leaves_a_settled_link);
-    RUN_TEST(test_kalman_first_sample_passes_through);
-    RUN_TEST(test_kalman_defaults_smooth_a_step);
-    RUN_TEST(test_kalman_firmware_gains_half_step_then_settle);
-    RUN_TEST(test_kalman_single_spike_is_damped_then_recovers);
-    RUN_TEST(test_kalman_noise_settings_control_the_gain);
-    RUN_TEST(test_kalman_zero_input_is_a_valid_measurement);
     RUN_TEST(test_settings_stored_pair_passes_through);
     RUN_TEST(test_settings_legacy_threshold_migrates);
     RUN_TEST(test_settings_missing_halves_fall_back_to_defaults);

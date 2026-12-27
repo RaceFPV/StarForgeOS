@@ -8,7 +8,6 @@
 namespace {
 
 struct FakeBackend : api::Backend {
-  bool seats_supported = true;
   uint8_t seat_count = 8;
   int starts = 0;
   int stops = 0;
@@ -28,7 +27,6 @@ struct FakeBackend : api::Backend {
   bool calibrate_ok = true;
   std::string view_ = "pilots";
 
-  bool seatsSupported() const override { return seats_supported; }
   uint8_t seatCount() const override { return seat_count; }
   void startRace() override { ++starts; }
   void stopRace() override { ++stops; }
@@ -205,9 +203,9 @@ void test_web_api_set_frequency(void) {
   TEST_ASSERT_EQUAL_INT(400, r.status);
   TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_frequency\"}", r.body.c_str());
 
-  r = post("/api/set_frequency", "frequency=5644", b);
+  r = post("/api/set_frequency", "frequency=4999", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);
-  r = post("/api/set_frequency", "frequency=5946", b);
+  r = post("/api/set_frequency", "frequency=6001", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);
   r = post("/api/set_frequency", "frequency=58oo", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);
@@ -218,20 +216,14 @@ void test_web_api_set_frequency(void) {
   TEST_ASSERT_EQUAL_STRING("{\"status\":\"frequency_set\",\"frequency\":5800}", r.body.c_str());
   TEST_ASSERT_EQUAL_UINT16(5800, b.last_freq);
 
-  // Both ends of the RX5808 window are accepted.
-  TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=5645", b).status);
-  TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=5945", b).status);
+  // The node's window (5000..6000, LowRace included) is what the control takes.
+  TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=5362", b).status);
+  TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=6000", b).status);
 }
 
 void test_web_api_set_seat_frequency(void) {
   FakeBackend b;
-  b.seats_supported = false;
-  api::Response r = post("/api/set_seat_frequency", "seat=0&frequency=5800", b);
-  TEST_ASSERT_EQUAL_INT(501, r.status);
-  TEST_ASSERT_EQUAL_STRING("{\"error\":\"requires_c5\"}", r.body.c_str());
-
-  b.seats_supported = true;
-  r = post("/api/set_seat_frequency", "seat=0", b);
+  api::Response r = post("/api/set_seat_frequency", "seat=0", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);
   TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_seat_or_frequency\"}", r.body.c_str());
 
@@ -245,7 +237,7 @@ void test_web_api_set_seat_frequency(void) {
   r = post("/api/set_seat_frequency", "seat=2&frequency=6001", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);
 
-  // LowRace L1 = 5362 is outside the RX5808 window but the node tunes it.
+  // LowRace L1 = 5362 is well below Raceband and the node tunes it.
   r = post("/api/set_seat_frequency", "seat=1&frequency=5362", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
   TEST_ASSERT_EQUAL_STRING(
@@ -315,13 +307,8 @@ void test_web_api_set_threshold(void) {
 
 void test_web_api_calibrate(void) {
   FakeBackend b;
-  b.seats_supported = false;
-  api::Response r = post("/api/calibrate", "", b);
-  TEST_ASSERT_EQUAL_INT(501, r.status);
-  TEST_ASSERT_EQUAL_STRING("{\"error\":\"calibration_requires_c5\"}", r.body.c_str());
-
-  b.seats_supported = true;
   b.seat_count = 0;
+  api::Response r = post("/api/calibrate", "", b);
   r = post("/api/calibrate", "", b);
   TEST_ASSERT_EQUAL_INT(409, r.status);
   TEST_ASSERT_EQUAL_STRING("{\"error\":\"no_seats\"}", r.body.c_str());
@@ -350,10 +337,6 @@ void test_web_api_calibrate(void) {
 
 void test_web_api_select_seat(void) {
   FakeBackend b;
-  b.seats_supported = false;
-  TEST_ASSERT_EQUAL_INT(501, post("/api/select_seat", "seat=0", b).status);
-
-  b.seats_supported = true;
   b.seat_count = 4;
   api::Response r = post("/api/select_seat", "", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);

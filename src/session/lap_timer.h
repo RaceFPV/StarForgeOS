@@ -11,6 +11,9 @@
 //     shorten the lap in progress, and never moves backwards;
 //   - crossings before the start belong to no lap;
 //   - lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
+//
+// Each recorded lap also keeps the peak level the seat reported at that
+// crossing, so /api/laps and the export can show a peak per lap.
 #pragma once
 
 #include <stdint.h>
@@ -26,17 +29,18 @@ class LapTimer {
   // A crossing arrived at node time `enter_us`. Returns true when a lap was
   // recorded, with its duration in *lap_ms.
   bool onCrossing(uint32_t enter_us, bool armed, uint32_t min_lap_ms,
-                  uint16_t* lap_ms = nullptr) {
-    const bool recorded = step(enter_us, armed, min_lap_ms, lap_ms);
+                  uint16_t* lap_ms = nullptr, uint8_t peak = 0) {
+    const bool recorded = step(enter_us, armed, min_lap_ms, lap_ms, peak);
     return recorded;
   }
 
-  // Record a lap directly (the SPI path hands TimingCore's result over this way).
-  void record(uint16_t ms) {
+  // Record a lap directly.
+  void record(uint16_t ms, uint8_t peak = 0) {
     last_ms_ = ms;
     if (best_ms_ == 0 || ms < best_ms_) best_ms_ = ms;
     ++laps_;
     hist_[hist_head_] = ms;
+    hist_peak_[hist_head_] = peak;
     hist_head_ = static_cast<uint8_t>((hist_head_ + 1) % kHistory);
     if (hist_len_ < kHistory) ++hist_len_;
   }
@@ -56,8 +60,19 @@ class LapTimer {
     return n;
   }
 
+  // The peak level recorded with each lap, same order/count as history().
+  uint8_t historyPeaks(uint8_t* out, uint8_t max) const {
+    if (!out) return 0;
+    const uint8_t len = hist_len_;
+    const uint8_t n = len < max ? len : max;
+    const uint8_t start = static_cast<uint8_t>((hist_head_ + kHistory - len) % kHistory);
+    for (uint8_t i = 0; i < n; ++i) out[i] = hist_peak_[(start + i) % kHistory];
+    return n;
+  }
+
  private:
-  bool step(uint32_t enter_us, bool armed, uint32_t min_lap_ms, uint16_t* lap_ms) {
+  bool step(uint32_t enter_us, bool armed, uint32_t min_lap_ms, uint16_t* lap_ms,
+            uint8_t peak) {
     // 0 means "the node reported no pass", not "a pass at boot".
     if (enter_us == 0 || !armed) return false;
 
@@ -78,7 +93,7 @@ class LapTimer {
     }
 
     const uint16_t ms = static_cast<uint16_t>(delta_ms > 65535 ? 65535 : delta_ms);
-    record(ms);
+    record(ms, peak);
     last_enter_us_ = enter_us;
     if (lap_ms) *lap_ms = ms;
     return true;
@@ -89,6 +104,7 @@ class LapTimer {
   uint16_t last_ms_ = 0;
   uint16_t best_ms_ = 0;
   uint16_t hist_[kHistory] = {};
+  uint8_t hist_peak_[kHistory] = {};
   uint8_t hist_head_ = 0;
   uint8_t hist_len_ = 0;
 };

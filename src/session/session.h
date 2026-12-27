@@ -1,19 +1,16 @@
-#pragma once
-// A view over whichever receiver is active.
+// The seat layer — in 4.x the only source of timing state.
 //
-// TimingCore stays the single-seat SPI engine. This layer presents one seat in
-// that mode and up to eight in C5 mode, so the UI and the web page stop caring
-// which is running. See docs/decisions/0001-session-layer.md - the rule is that
-// TimingCore is never refactored to serve this.
+// v3.x had two: TimingCore (the single-seat RX5808 engine) and this Session
+// over the C5 link. The RX5808 path is gone, so Session now owns everything
+// the web, the LCD and the export read: per-seat levels and laps, the race
+// arm state, the pass thresholds, the selected pilot and the RSSI trace.
+#pragma once
 
 #include <cstdint>
 
 #include "config/config.h"
 #include "session/lap_timer.h"
 
-#if SF_MULTIPILOT
-
-class TimingCore;
 class SfLink;
 
 struct SeatSnapshot {
@@ -24,59 +21,85 @@ struct SeatSnapshot {
   uint8_t exit = 0;
   uint8_t peak = 0;
   uint16_t laps = 0;
-  uint16_t mhz = 0;          // 0 when the source does not report it
+  uint16_t mhz = 0;          // 0 when the node has not reported one
   uint32_t last_pass_ms = 0;
   uint16_t last_lap_ms = 0;   // 0 until a second pass arrives
   uint16_t best_lap_ms = 0;
 };
 
+// One point of the RSSI trace (the selected seat).
+struct RssiSample {
+  uint32_t timestamp_ms = 0;
+  uint8_t rssi = 0;
+};
+
 class Session {
  public:
-  void begin(TimingCore* core);
+  void begin();
+  // Heap-allocates the RSSI trace. Call after Wi-Fi is up (before the web
+  // server), so the block comes from an unfragmented heap.
+  bool beginHistory();
 
-  // Call from the main loop. Throttled internally: the link is a 10 Hz source,
+  // Call from the main loop. Throttled to 20 Hz: the link is a ~10 Hz source,
   // and polling it every loop starved the RX task and tripped the watchdog.
   void update();
 
   uint8_t seatCount() const { return seat_count_; }
-  // Step a seat up one Raceband channel (wraps at R8) and tell the node.
-  // Returns false when the active receiver is not the link.
-  bool bumpSeatFrequency(uint8_t seat, int dir = 1);
+  SeatSnapshot seat(uint8_t i) const;
 
-  // Set one seat to an explicit frequency (band/channel edits).
+  // Step a seat up one Raceband channel (wraps at R8) and tell the node.
+  bool bumpSeatFrequency(uint8_t seat, int dir = 1);
+  // Set one seat to an explicit frequency.
   bool setSeatFrequency(uint8_t seat, uint16_t mhz);
 
-  // Push ENTER/EXIT to every seat on the node.
+  // Store ENTER/EXIT and push them to every seat. Pushed again on every
+  // reconnect, so a node reboot does not silently revert to its own defaults.
   bool setThresholds(uint8_t enter, uint8_t exit);
+  uint8_t enterRssi() const { return enter_; }
+  uint8_t exitRssi() const { return exit_; }
 
   // Race state. Arming is per-race, not per-seat: the node arms every seat at
   // once, and laps only count while armed.
   void startRace();
   void stopRace();
-  bool raceActive() const { return armed_; }
   void clearLaps();
+  bool raceActive() const { return armed_; }
+  uint32_t raceStartMs() const { return race_start_ms_; }
 
   // Chronological lap times for a seat, oldest first. Returns how many were
-  // written (up to max).
+  // written (up to max). lapPeaks() gives the peak recorded with each lap.
   uint8_t lapHistory(uint8_t seat, uint16_t* out, uint8_t max) const;
+  uint8_t lapPeaks(uint8_t seat, uint8_t* out, uint8_t max) const;
+  // Laps on every seat, for /api/status's lap_count.
+  uint16_t totalLaps() const;
 
-  // Which pilot the touchscreen settings act on (0-based).
-  void selectSeat(uint8_t seat) { selected_ = seat < 8 ? seat : 0; }
+  // Which pilot the touchscreen and the web's single-seat fields act on.
+  void selectSeat(uint8_t seat);
   uint8_t selectedSeat() const { return selected_; }
-  SeatSnapshot seat(uint8_t i) const;
 
-  // "spi", "c5", or "none" - mirrors the active receiver.
+  // True while the daughterboard is answering.
+  bool linkConnected() const;
+  // "c5" while the link is up, "none" otherwise.
   const char* source() const;
+
+  // RSSI trace of the selected seat, oldest first. Clearing on a seat change
+  // keeps one trace to one pilot.
+  uint32_t rssiHistoryCount() const { return hist_len_; }
+  bool rssiHistorySample(uint32_t i, RssiSample& out) const;
+  void clearHistory();
 
  private:
   static constexpr uint32_t UPDATE_MS = 50;
 
-  void updateFromCore();
-  void updateFromLink(uint8_t seats);
+  void updateFromLink(SfLink* link);
+  void resetSeatTiming(uint8_t seat);
+  void publishSeat(uint8_t seat);
+  void recordHistory(uint32_t now);
+  SfLink* activeLink() const;
 
-  TimingCore* core_ = nullptr;
-  uint8_t seat_count_ = 1;
+  uint8_t seat_count_ = 8;
   uint32_t last_ms_ = 0;
+  bool primed_ = false;
   uint8_t selected_ = 0;
   uint16_t node_laps_[8] = {};      // last count the node reported
   sf::LapTimer lap_[8];             // per-seat timing, best/last and history
@@ -91,11 +114,14 @@ class Session {
   // +1 arm / -1 disarm, applied from update() on the main task.
   // Sending on the link from the HTTP task reboots the board.
   int8_t pending_arm_ = 0;
-  void resetSeatTiming(uint8_t seat);
-  void publishSeat(uint8_t seat);
-  // The one place that decides whether the daughterboard is usable right now.
-  SfLink* activeLink() const;
-  bool primed_ = false;
+  uint32_t race_start_ms_ = 0;
+  uint8_t enter_ = ENTER_RSSI;
+  uint8_t exit_ = EXIT_RSSI;
+
+  RssiSample* hist_ = nullptr;        // RSSI_HISTORY_SIZE entries, heap
+  uint32_t hist_head_ = 0;
+  uint32_t hist_len_ = 0;
+
   SeatSnapshot seats_[8];
 };
 
@@ -103,5 +129,3 @@ namespace session_global {
 Session* instance();
 void setInstance(Session* s);
 }  // namespace session_global
-
-#endif  // SF_MULTIPILOT

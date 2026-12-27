@@ -21,7 +21,6 @@
 #include <cstring>
 #include <string>
 
-#include "config/config.h"      // MIN_FREQ / MAX_FREQ
 #include "config/bands.h"
 #include "web/calibration.h"
 #include "web/json_writer.h"
@@ -31,7 +30,7 @@ namespace api {
 enum class Method : uint8_t { Get = 0, Post = 1 };
 
 // The range the C5 node accepts for one seat (T_SET_FREQ). Wider than the
-// RX5808 window because LowRace starts at 5362 and the node tunes it.
+// RX5808-era 5645..5945 window because LowRace starts at 5362.
 inline constexpr int kSeatFreqMin = 5000;
 inline constexpr int kSeatFreqMax = 6000;
 
@@ -166,49 +165,50 @@ struct ActionDef {
   const char* action;     // stable id, "client_only" when there is no endpoint
   Method method;
   const char* path;       // "" for client_only
-  bool seats_only;        // needs SF_MULTIPILOT (the C5 link)
   const char* summary;
 };
 
 inline constexpr ActionDef kActions[] = {
     // Controls that change device or race state.
-    {"startRace", "Start Race", "start_race", Method::Post, "/api/start_race", false,
+    {"startRace", "Start Race", "start_race", Method::Post, "/api/start_race",
      "arm the race and clear lap data"},
-    {"stopRace", "Stop Race", "stop_race", Method::Post, "/api/stop_race", false,
+    {"stopRace", "Stop Race", "stop_race", Method::Post, "/api/stop_race",
      "disarm the race"},
-    {"clearLaps", "Clear Laps", "clear_laps", Method::Post, "/api/clear_laps", false,
-     "drop lap data on every source"},
-    {"toggleAudio", "Audio On/Off", "audio_set", Method::Post, "/api/audio", false,
+    {"clearLaps", "Clear Laps", "clear_laps", Method::Post, "/api/clear_laps",
+     "drop lap data on every seat"},
+    {"toggleAudio", "Audio On/Off", "audio_set", Method::Post, "/api/audio",
      "remember the audio setting and apply it"},
-    {"testAudio", "Test Audio", "audio_test", Method::Post, "/api/audio/test", false,
+    {"testAudio", "Test Audio", "audio_test", Method::Post, "/api/audio/test",
      "play a test tone on the device"},
     {"downloadRaceData", "Download Race Data", "race_export", Method::Get, "/api/race_export",
-     false, "laps + RSSI history as JSON or CSV"},
-    {"updateChannels", "FPV Band select", "channels", Method::Get, "/api/get_channels", false,
+     "laps + RSSI history as JSON or CSV"},
+    {"updateChannels", "FPV Band select", "channels", Method::Get, "/api/get_channels",
      "band/channel table, optionally one band"},
-    {"setFrequency", "Channel select", "set_frequency", Method::Post, "/api/set_frequency", false,
-     "tune the single-seat RX5808"},
-    {"setFrequency", "Channel select (pilot selected)", "set_seat_frequency", Method::Post,
-     "/api/set_seat_frequency", true, "tune one C5 seat"},
-    {"updateThresholdsServer", "Enter/Exit RSSI sliders", "set_threshold", Method::Post,
-     "/api/set_threshold", false, "apply ENTER/EXIT to the timer and the node"},
-    {"calibrateNow", "Measure noise floor", "calibrate", Method::Post, "/api/calibrate", true,
+    {"setFrequency", "Channel select", "set_frequency", Method::Post, "/api/set_frequency",
+     "tune the selected pilot's frequency"},
+    {"setFrequency", "Channel select (pilot selected)", "set_seat_frequency", Method::Post, "/api/set_seat_frequency",
+     "tune one C5 seat"},
+    {"updateThresholdsServer", "Enter/Exit RSSI sliders", "set_threshold", Method::Post, "/api/set_threshold",
+     "apply ENTER/EXIT to the timer and the node"},
+    {"calibrateNow", "Measure noise floor", "calibrate", Method::Post, "/api/calibrate",
      "sample the idle floor and derive thresholds"},
-    {"selectSeat", "Pilot tile", "select_seat", Method::Post, "/api/select_seat", true,
+    {"selectSeat", "Pilot tile", "select_seat", Method::Post, "/api/select_seat",
      "choose the pilot the settings act on"},
-    {"setView", "Pilots/Timer toggle", "view_set", Method::Post, "/api/view", false,
+    {"setView", "Pilots/Timer toggle", "view_set", Method::Post, "/api/view",
      "remember the page view"},
     // Reads the page polls as part of its normal refresh.
-    {"updateData", "status poll", "status", Method::Get, "/api/status", false, "device state"},
-    {"updateData", "laps poll", "laps", Method::Get, "/api/laps", false, "lap list"},
-    {"renderSeatLaps", "Laps by pilot", "seat_laps", Method::Get, "/api/seat_laps", true,
+    {"updateData", "status poll", "status", Method::Get, "/api/status",
+     "device state"},
+    {"updateData", "laps poll", "laps", Method::Get, "/api/laps",
+     "lap list"},
+    {"renderSeatLaps", "Laps by pilot", "seat_laps", Method::Get, "/api/seat_laps",
      "last laps per seat"},
     // Handlers that only touch the page.
-    {"toggleConfig", "Configuration header", "client_only", Method::Get, "", false,
+    {"toggleConfig", "Configuration header", "client_only", Method::Get, "",
      "accordion: presentation state, no device state"},
-    {"updateEnterRssiVisual", "Enter RSSI slider (label)", "client_only", Method::Get, "", false,
+    {"updateEnterRssiVisual", "Enter RSSI slider (label)", "client_only", Method::Get, "",
      "label and clamp redraw; the change event posts set_threshold"},
-    {"updateExitRssiVisual", "Exit RSSI slider (label)", "client_only", Method::Get, "", false,
+    {"updateExitRssiVisual", "Exit RSSI slider (label)", "client_only", Method::Get, "",
      "label and clamp redraw; the change event posts set_threshold"},
 };
 
@@ -255,27 +255,26 @@ struct Response {
 };
 
 // What the API needs from the firmware. WebServerManager implements it over
-// TimingCore / Session / SfLink; the host tests implement it over a recording
-// fake. Every method is plain C++ so the interface compiles on both sides.
+// Session / SfLink; the host tests implement it over a recording fake. Every
+// method is plain C++ so the interface compiles on both sides.
 class Backend {
  public:
   virtual ~Backend() {}
 
-  // True when this firmware has the C5 seat layer compiled in.
-  virtual bool seatsSupported() const = 0;
+  // Seats the node is running (2..8). 0 when there is no session yet.
   virtual uint8_t seatCount() const = 0;
 
   virtual void startRace() = 0;
   virtual void stopRace() = 0;
   virtual void clearLaps() = 0;
 
-  // Single-seat RX5808 path. False when the tuner cannot reach the frequency.
+  // The page's channel select, without a seat parameter: the selected pilot.
   virtual bool setFrequency(uint16_t mhz) = 0;
-  // One C5 seat. False when no seat link is up right now (-> 409 link_not_c5).
+  // One seat. False when no link is up right now (-> 409 link_not_c5).
   virtual bool setSeatFrequency(uint8_t seat, uint16_t mhz) = 0;
 
-  // Applies to TimingCore, and to the node when a seat link is up. *pushed
-  // reports whether a daughterboard actually received the pair.
+  // Stores the pair and pushes it to every seat. *pushed reports whether a
+  // daughterboard actually received it.
   virtual void setThresholds(uint8_t enter, uint8_t exit, bool* pushed) = 0;
 
   // Samples the idle floor for ~2 s (blocking) and applies the derived pair.
@@ -364,7 +363,7 @@ inline Response dispatch(const Request& req, Backend& backend) {
   if (!std::strcmp(path, "/api/set_frequency")) {
     if (!p.has("frequency")) return detail::errorResponse(400, "missing_frequency");
     long mhz = 0;
-    if (!p.getInt("frequency", MIN_FREQ, MAX_FREQ, &mhz) ||
+    if (!p.getInt("frequency", kSeatFreqMin, kSeatFreqMax, &mhz) ||
         !backend.setFrequency(static_cast<uint16_t>(mhz))) {
       return detail::errorResponse(400, "invalid_frequency");
     }
@@ -377,7 +376,6 @@ inline Response dispatch(const Request& req, Backend& backend) {
   }
 
   if (!std::strcmp(path, "/api/set_seat_frequency")) {
-    if (!backend.seatsSupported()) return detail::errorResponse(501, "requires_c5");
     if (!p.has("seat") || !p.has("frequency")) {
       return detail::errorResponse(400, "missing_seat_or_frequency");
     }
@@ -439,7 +437,6 @@ inline Response dispatch(const Request& req, Backend& backend) {
   }
 
   if (!std::strcmp(path, "/api/calibrate")) {
-    if (!backend.seatsSupported()) return detail::errorResponse(501, "calibration_requires_c5");
     if (backend.seatCount() == 0) return detail::errorResponse(409, "no_seats");
     uint8_t floor_rssi = 0;
     sf::ThresholdPair pair;
@@ -463,7 +460,6 @@ inline Response dispatch(const Request& req, Backend& backend) {
   }
 
   if (!std::strcmp(path, "/api/select_seat")) {
-    if (!backend.seatsSupported()) return detail::errorResponse(501, "requires_c5");
     long seat = -1;
     if (!p.has("seat") || !p.getInt("seat", 0, 7, &seat) || seat >= backend.seatCount()) {
       return detail::errorResponse(400, "invalid_seat");

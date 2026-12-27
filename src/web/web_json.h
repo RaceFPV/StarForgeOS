@@ -45,7 +45,7 @@ struct BatteryStatus {
 };
 
 struct StatusView {
-  // Every pre-existing scalar still reports seat 0, so older JS keeps working.
+  // Scalars report the selected pilot (4.x has no single-seat source any more).
   bool racing = false;
   uint32_t lap_count = 0;
   uint32_t uptime_ms = 0;
@@ -53,14 +53,14 @@ struct StatusView {
   uint16_t frequency = 0;
   uint8_t enter_rssi = 0;
   uint8_t exit_rssi = 0;
+  // There is no local crossing detector any more; per-seat PASS events drive
+  // the tiles. Kept in the shape so an older page does not read undefined.
   bool crossing = false;
 
-  bool has_receiver = false;
   const char* receiver = "none";
   uint8_t seats = 0;
   bool receiver_lost = false;
 
-  bool has_session = false;
   uint8_t seat_count = 0;
   bool race_active = false;
   uint8_t selected_seat = 0;
@@ -92,33 +92,29 @@ inline bool formatStatus(const StatusView& v, Writer& w) {
   if (!w.ch(',') || !w.kvUInt("threshold", v.enter_rssi)) return false;
   if (!w.ch(',') || !w.kvBool("crossing", v.crossing)) return false;
 
-  if (v.has_receiver) {
-    if (!w.ch(',') || !w.kv("receiver", v.receiver ? v.receiver : "none")) return false;
-    if (!w.ch(',') || !w.kvUInt("seats", v.seats)) return false;
-    if (!w.ch(',') || !w.kvBool("receiver_lost", v.receiver_lost)) return false;
-  }
+  if (!w.ch(',') || !w.kv("receiver", v.receiver ? v.receiver : "none")) return false;
+  if (!w.ch(',') || !w.kvUInt("seats", v.seats)) return false;
+  if (!w.ch(',') || !w.kvBool("receiver_lost", v.receiver_lost)) return false;
 
-  if (v.has_session) {
-    if (!w.ch(',') || !w.kvUInt("seat_count", v.seat_count)) return false;
-    if (!w.ch(',') || !w.kvBool("race_active", v.race_active)) return false;
-    if (!w.ch(',') || !w.kvUInt("selected_seat", v.selected_seat)) return false;
-    if (!w.ch(',') || !w.key("seats_detail") || !w.ch('[')) return false;
-    const uint8_t n = v.seat_detail_count > 8 ? 8 : v.seat_detail_count;
-    for (uint8_t i = 0; i < n; ++i) {
-      const SeatStatus& s = v.seat_detail[i];
-      if (i && !w.ch(',')) return false;
-      if (!w.ch('{')) return false;
-      if (!w.kvUInt("s", s.index)) return false;
-      if (!w.ch(',') || !w.kvUInt("rssi", s.rssi)) return false;
-      if (!w.ch(',') || !w.kvUInt("laps", s.laps)) return false;
-      if (!w.ch(',') || !w.kvUInt("peak", s.peak)) return false;
-      if (!w.ch(',') || !w.kvUInt("mhz", s.mhz)) return false;
-      if (!w.ch(',') || !w.kvUInt("last_lap_ms", s.last_lap_ms)) return false;
-      if (!w.ch(',') || !w.kvUInt("best_lap_ms", s.best_lap_ms)) return false;
-      if (!w.ch('}')) return false;
-    }
-    if (!w.ch(']')) return false;
+  if (!w.ch(',') || !w.kvUInt("seat_count", v.seat_count)) return false;
+  if (!w.ch(',') || !w.kvBool("race_active", v.race_active)) return false;
+  if (!w.ch(',') || !w.kvUInt("selected_seat", v.selected_seat)) return false;
+  if (!w.ch(',') || !w.key("seats_detail") || !w.ch('[')) return false;
+  const uint8_t n = v.seat_detail_count > 8 ? 8 : v.seat_detail_count;
+  for (uint8_t i = 0; i < n; ++i) {
+    const SeatStatus& s = v.seat_detail[i];
+    if (i && !w.ch(',')) return false;
+    if (!w.ch('{')) return false;
+    if (!w.kvUInt("s", s.index)) return false;
+    if (!w.ch(',') || !w.kvUInt("rssi", s.rssi)) return false;
+    if (!w.ch(',') || !w.kvUInt("laps", s.laps)) return false;
+    if (!w.ch(',') || !w.kvUInt("peak", s.peak)) return false;
+    if (!w.ch(',') || !w.kvUInt("mhz", s.mhz)) return false;
+    if (!w.ch(',') || !w.kvUInt("last_lap_ms", s.last_lap_ms)) return false;
+    if (!w.ch(',') || !w.kvUInt("best_lap_ms", s.best_lap_ms)) return false;
+    if (!w.ch('}')) return false;
   }
+  if (!w.ch(']')) return false;
 
   if (v.has_c5) {
     const char* proto = v.c5.transport == 1 ? "sflink" : (v.c5.transport == 2 ? "c5mk" : "none");

@@ -1,111 +1,59 @@
 # StarForge - ESP32 Drone Race Timing System
 
-**A Wi-Fi FPV race timer** for ESP32, version 3.2.0. The firmware is native ESP-IDF. Power it on, join the access point, and time laps from a phone or laptop.
+**A Wi-Fi FPV race timer**, version 4.0.0-alpha.1. The firmware is native ESP-IDF. Power it on, join the access point, and time laps from a phone or laptop.
 
-> **📚 [Quick Start Guide →](docs/QUICKSTART.md)** - New user? Start here for step-by-step setup instructions, pinouts, and troubleshooting!
+**4.x is the C5 daughterboard line.** StarForgeOS now runs on one host board — the Waveshare ESP32-S3-Touch-LCD-2 — with an ESP32-C5 daughterboard running
+[starforge-legacy](https://github.com/RaceFPV/starforge-legacy) as the receiver: up to eight pilots, per-seat RSSI, per-seat lap timing.
 
-Want to contribute, learn more, or need help, reach out to our Rotorhazard discord channel [here](https://discord.gg/Ep8sqJmh9d)
+> **RX5808 / NovaCore:** v3.2.0 is the last release that supports an RX5808 module. That line is frozen on the `release/3.2` branch (`git checkout v3.2.0`).
 
 ## 🏁 Wi-Fi Racing
 - **Instant setup** - Just power on and connect to WiFi
 - **Beautiful web interface** - Works on any device (phone, tablet, laptop)
-- **Real-time RSSI monitoring** - Visual feedback with live graphs
+- **Up to 8 pilots** - pilot grid, per-seat RSSI and lap times, on the page and on the touchscreen
 - **Audio announcements** - Lap times announced via browser speech synthesis
-- **Multi-band support** - Raceband, Fatshark, Boscam A/E frequencies
+- **Six bands** - A, B, E, F, Raceband and LowRace, straight from the firmware band table
 - **No server required** - Everything runs on the ESP32
-
-## 🎮 Perfect For
-
-- **FPV racing clubs** - Timing for practice sessions
-- **DIY enthusiasts** - Easy to build and customize
-- **Mobile racing** - Take timing anywhere
-- **Testing and development** - Debug FPV setups and frequencies
 
 ## 🛠️ Quick Start
 
 **Want a fully assembled version?** Pre-built boards are available at [racefpv.io](https://racefpv.io)
 
-> **Building your own?** Check out the [DIY Hardware Guide](docs/hardware.md) for the RX5808-based version with complete wiring diagrams and PCB design tips.
->
-
-1. Power on the device
-2. Connect to WiFi network "SFOS-XXXX"
-3. Open browser to http://sfos.local
-4. Start racing!
+1. Flash the host: `StarForge-esp32-s3-touch.zip` from the latest release (or `pio run -e esp32-s3-touch --target upload`)
+2. Flash the daughterboard with starforge-legacy — [four wires and two flashes](docs/C5_DAUGHTERBOARD.md)
+3. Power on, connect to WiFi network "SFOS-XXXX", open http://sfos.local
+4. Tap a pilot tile (or use the page), pick frequencies, start racing
 
 ## 📋 Hardware Requirements
 
-- ESP32-C3 SuperMini development board
-- RX5808 FPV receiver module
-- Basic wiring tools
+- Waveshare ESP32-S3-Touch-LCD-2 (ESP32-S3, 2" 240x320 touch LCD)
+- ESP32-C5 daughterboard running starforge-legacy (XIAO ESP32-C5 or equivalent), UART link on GPIO43/44
+- Optional: 1S LiPo on the host's battery connector
 
 ## 🔧 Technical Details
 
-For detailed technical information, pin configurations, and setup instructions, see the `docs/` folder:
-
-- **[Setup Guide](docs/setup.md)** - Complete installation and configuration
-- **[Hardware Guide](docs/hardware.md)** - PCB design and wiring diagrams
-- **[Display Customization](docs/display_customization.md)** - UI customization options
+- **[Quick Start Guide](docs/QUICKSTART.md)** - step-by-step first boot
+- **[C5 daughterboard](docs/C5_DAUGHTERBOARD.md)** - wiring and flashing the receiver side
 - **[Web Control API](docs/WEB_API.md)** - one endpoint per web control, and how the page and the API are tested against each other
-- **[Testing](docs/TESTING.md)** - host suite (`pio test -e native`), on-device suites, build gate; coverage and findings in [docs/TEST_AUDIT.md](docs/TEST_AUDIT.md)
+- **[Testing](docs/TESTING.md)** - host suite (`pio test -e native`), build gate; coverage and findings in [docs/TEST_AUDIT.md](docs/TEST_AUDIT.md)
+- **[Agent guide](AGENTS.md)** - repo map, hard rules, how to add a control or a test
 
 ## 💾 Flashing Firmware
 
-### 🚀 Easy Way - StarForge Flash Tool (Recommended)
-
-**No command line required!** Use our cross-platform desktop app:
-
-1. Download the latest release from [GitHub Releases](https://github.com/RaceFPV/StarForgeOS/releases/latest)
-   - **macOS**: `StarForge-Flash-Tool-X.X.X.dmg`
-   - **Windows**: `StarForge-Flash-Tool-Setup-X.X.X.exe`
-2. Connect your ESP32 board via USB
-3. Select your board type and click "Flash Firmware"
-4. Done! The tool automatically downloads and flashes the latest firmware
-
-**Features**: Auto-detection, one-click flashing, progress tracking, supports all board types.
-
-📖 Full documentation: [`flash_tool/README.md`](flash_tool/README.md)
-
-### ⚙️ Manual Way - PlatformIO (For Developers)
+### ⚙️ PlatformIO
 
 ```bash
-cd StarForgeOS/
-pio run -e esp32-c3-supermini --target upload
-pio run -e esp32-c3-supermini --target uploadfs
+pio run -e esp32-s3-touch --target upload      # firmware
+pio run -e esp32-s3-touch --target uploadfs    # web interface (SPIFFS)
 ```
 
 **Note**: Both commands are required - one uploads the firmware, the other uploads the web interface files.
 
-Or use the Makefile for easier commands:
-
-```bash
-make                                    # Show all available commands
-make build BOARD=esp32-c3-supermini    # Build firmware
-make upload BOARD=esp32-c3-supermini   # Build and upload
-make monitor BOARD=esp32-c3-supermini  # Open serial monitor
-```
-
 ## 🧪 Testing (For Developers)
 
-StarForgeOS includes comprehensive tests to ensure compatibility across all supported ESP32 board types.
-
-### Quick Validation (No Hardware Required)
 ```bash
-make test  # Validates all board configs compile correctly (~4-5 minutes)
+pio test -e native        # the host suite: pure logic, under a second, no hardware
+pio run -e esp32-s3-touch # the one firmware target
 ```
 
-This runs:
-- ✅ Hardware configuration tests (pin definitions, constants)
-- ✅ WiFi functionality tests
-
-### Hardware Specific Testing
-```bash
-# Test specific board with connected hardware
-make test-board BOARD=test-esp32-c3
-```
-
-### Continuous Integration
-Every pull request automatically runs build validation across all board types via GitHub Actions, ensuring no breaking changes.
-
-**📖 Full testing documentation**: See [`test/README.md`](test/README.md) for complete details on the test suite, CI/CD strategy, and contribution guidelines.
-
+**[docs/TESTING.md](docs/TESTING.md)** has the rules the suite pins and the build gate.

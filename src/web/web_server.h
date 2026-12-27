@@ -1,19 +1,16 @@
 #ifndef WEB_SERVER_H
 #define WEB_SERVER_H
 
+#include "config/config.h"
 #include "platform/hal.h"
 #include "platform/http_request.h"
 #include "esp_http_server.h"
-#include <vector>
-#include "timing_core.h"
 #include "web/web_api.h"
 
 // Forward declarations
 class SettingsManager;
-
-#if SF_MULTIPILOT
 class Session;
-#endif
+class SfLink;
 
 // What the web just did to the race. StandaloneMode owns the LCD, so it gets
 // told; without this the touchscreen kept its "ready" screen after a race was
@@ -27,14 +24,16 @@ enum class WebRaceEvent : uint8_t { Started, Stopped, Cleared };
 // to), and the read endpoints are built by the formatters in web_json.h. The
 // same dispatch and formatters run in `pio test -e native`, so what the host
 // tests pin is what the board serves.
+//
+// 4.x has one state model: Session (the C5 seat layer). Every read here is a
+// projection of it.
 class WebServerManager : private api::Backend {
 public:
     WebServerManager();
 
     // Initialize web server with routes and start listening.
     // Must be called after WiFi AP is up.
-    void begin(TimingCore* timingCore, SettingsManager* settingsManager,
-               bool* raceActive, uint32_t* raceStartTime, std::vector<LapData>* laps);
+    void begin(SettingsManager* settingsManager);
 
     // Called after a race control action so the LCD can follow the web.
     void setRaceStateCallback(void (*cb)(WebRaceEvent)) { _raceEventCb = cb; }
@@ -49,18 +48,9 @@ public:
     void handleRaceExport(HttpRequest* request);
     void handleApiAction(HttpRequest* request);  // every POST control path
     void handleGetSPIFFSInfo(HttpRequest* request);
-    void handleGetConfig(HttpRequest* request);
     void handleStyleCSS(HttpRequest* request);
     void handleAppJS(HttpRequest* request);
     void handleNotFound(HttpRequest* request);
-
-#if SF_MULTIPILOT
-    // Optional: without it the server behaves exactly as it did before
-    // multi-pilot, which is what RX5808 builds get.
-    void setSession(Session* session) { _session = session; }
-    // The session singleton is created after begin(), so resolve late.
-    Session* sessionOrGlobal();
-#endif
 
 #if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
     // Update battery status (called from StandaloneMode polling loop).
@@ -70,7 +60,6 @@ public:
 
 private:
     // --- api::Backend: the firmware side of the control API ----------------
-    bool seatsSupported() const override;
     uint8_t seatCount() const override;
     void startRace() override;
     void stopRace() override;
@@ -86,20 +75,15 @@ private:
     const char* view() const override;
     bool setView(const char* view) override;
 
+    // Resolved per call, never cached: the Session/SfLink singletons register
+    // themselves in begin() and a stale pointer misreports seat counts.
+    static Session* session();
+    static SfLink* link();
+
     httpd_handle_t _server;
-    TimingCore* _timingCore;
     SettingsManager* _settingsManager;
 
-    // Race state (shared with StandaloneMode)
-    bool* _raceActive;
-    uint32_t* _raceStartTime;
-    std::vector<LapData>* _laps;
-
     void (*_raceEventCb)(WebRaceEvent) = nullptr;
-
-#if SF_MULTIPILOT
-    Session* _session = nullptr;
-#endif
 
 #if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
     // Battery monitoring - cached values (updated via polling in StandaloneMode)
@@ -110,7 +94,7 @@ private:
 #endif
 
     void sendStoredFile(HttpRequest* request, const char* web_path, const char* content_type,
-                        const char* cache_control, uint32_t pause_ms);
+                        const char* cache_control);
 };
 
 #endif  // WEB_SERVER_H

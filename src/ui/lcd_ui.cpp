@@ -1,6 +1,9 @@
 #include "lcd_ui.h"
 #include "config/bands.h"
 #include <cstdio>
+#include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #if ENABLE_LCD_UI
 
@@ -26,7 +29,7 @@ lv_indev_drv_t LcdUI::indev_drv;
     lv_color_t LcdUI::buf[240 * 60];
 #endif
 
-LcdUI::LcdUI() : touch(nullptr), _timingCore(nullptr),
+LcdUI::LcdUI() : touch(nullptr),
                  rssi_label(nullptr), rssi_chart(nullptr), rssi_series(nullptr),
                  lap_count_label(nullptr), status_label(nullptr),
                  battery_label(nullptr), battery_icon(nullptr),
@@ -39,7 +42,7 @@ LcdUI::LcdUI() : touch(nullptr), _timingCore(nullptr),
                  finish_overlay(nullptr), finish_label(nullptr),
                  _finishActive(false), _finishStartTime(0),
                  _startCallback(nullptr), _stopCallback(nullptr), _clearCallback(nullptr),
-                 _settingsChangedCallback(nullptr),
+                 _thresholdCallback(nullptr), _threshold_value(ENTER_RSSI),
                  _lastGraphUpdate(0), _lastScrollTime(0), _lastTouchTime(0), _screenDimmed(false), _userBrightness(100) {
     _instance = this;
 }
@@ -168,9 +171,7 @@ void LcdUI::createUI() {
     // Create a scrollable screen with dark background
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_scr_load(scr);
-#if SF_MULTIPILOT
     main_screen_ = scr;
-#endif
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(scr, 0, 0);
     lv_obj_set_scroll_dir(scr, LV_DIR_VER);  // Enable vertical scrolling
@@ -548,7 +549,6 @@ void LcdUI::createUI() {
         lv_obj_set_pos(lap_times_labels[i], 5, 18 + (i * 14));  // Start at 18px, 14px spacing
     }
     
-#if SF_MULTIPILOT
     // "8P": reach the pilot grid from the single-pilot screen. Only meaningful
     // when a daughterboard reports more than one seat; tapping a tile there
     // comes back here, so the settings and start/stop stay reachable.
@@ -566,7 +566,6 @@ void LcdUI::createUI() {
         LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
         if (ui) ui->showSeatsScreen();
     }, LV_EVENT_CLICKED, this);
-#endif
 
     log_line("LCD: UI created successfully");
 }
@@ -615,38 +614,35 @@ void LcdUI::updateRaceStatus(bool racing) {
     }
 }
 
-void LcdUI::updateLapTimes(const std::vector<LapData>& laps) {
+void LcdUI::updateLapTimes(const uint16_t* times, uint8_t count) {
     if (!lap_times_box || !lap_times_labels[0]) return;
-    
+    if (!times) count = 0;
+
     // Show last 5 lap times (or fewer if less than 5 laps)
-    size_t numLapsToShow = laps.size() > 5 ? 5 : laps.size();
-    
+    const uint8_t numLapsToShow = count > 5 ? 5 : count;
+
     for (int i = 0; i < 5; i++) {
         if (lap_times_labels[i]) {
             if (i < numLapsToShow) {
-                // Calculate which lap to show (most recent first)
-                size_t lapIndex = laps.size() - numLapsToShow + i;
-                const LapData& lap = laps[lapIndex];
-                
-                // Format lap time: MM:SS.mmm or SS.mmm if < 1 minute
-                uint32_t lapTimeMs = lap.lap_time_ms;
-                uint32_t minutes = lapTimeMs / 60000;
-                uint32_t seconds = (lapTimeMs % 60000) / 1000;
-                uint32_t milliseconds = lapTimeMs % 1000;
-                
+                // Which lap to show (most recent last, the box reads top-down)
+                const uint8_t lapIndex = (uint8_t)(count - numLapsToShow + i);
+                const uint32_t lapTimeMs = times[lapIndex];
+                const uint32_t minutes = lapTimeMs / 60000;
+                const uint32_t seconds = (lapTimeMs % 60000) / 1000;
+                const uint32_t milliseconds = lapTimeMs % 1000;
+
                 char buf[24];
                 if (minutes > 0) {
-                    snprintf(buf, sizeof(buf), "Lap %zu: %lu:%02lu.%03lu", 
-                            lapIndex + 1, minutes, seconds, milliseconds);
+                    snprintf(buf, sizeof(buf), "Lap %u: %lu:%02lu.%03lu",
+                             (unsigned)(lapIndex + 1), minutes, seconds, milliseconds);
                 } else {
-                    snprintf(buf, sizeof(buf), "Lap %zu: %lu.%03lu s", 
-                            lapIndex + 1, seconds, milliseconds);
+                    snprintf(buf, sizeof(buf), "Lap %u: %lu.%03lu s",
+                             (unsigned)(lapIndex + 1), seconds, milliseconds);
                 }
-                
+
                 lv_label_set_text(lap_times_labels[i], buf);
                 lv_obj_set_style_text_color(lap_times_labels[i], lv_color_hex(0xcccccc), 0);
             } else {
-                // Clear unused labels
                 lv_label_set_text(lap_times_labels[i], "");
             }
         }
@@ -666,12 +662,8 @@ void LcdUI::setClearCallback(void (*callback)()) {
     _clearCallback = callback;
 }
 
-void LcdUI::setSettingsChangedCallback(void (*callback)()) {
-    _settingsChangedCallback = callback;
-}
-
-void LcdUI::setTimingCore(TimingCore* core) {
-    _timingCore = core;
+void LcdUI::setThresholdCallback(void (*callback)(uint8_t)) {
+    _thresholdCallback = callback;
 }
 
 // Settings update functions
@@ -698,6 +690,7 @@ void LcdUI::updateFrequency(uint16_t freq_mhz) {
 }
 
 void LcdUI::updateThreshold(uint8_t threshold) {
+    _threshold_value = threshold;
     if (threshold_label) {
         char buf[8];
         snprintf(buf, sizeof(buf), "%d", threshold);
@@ -800,11 +793,10 @@ void LcdUI::clear_btn_event(lv_event_t* e) {
 // Shared with the rest of the firmware; see config/bands.h.
 using sf::kBandTable;
 
-#if SF_MULTIPILOT  // band/channel edits act on the selected pilot
 void LcdUI::setSeatApplyCallback(void (*cb)(uint8_t, uint16_t)) { _seatApplyCallback = cb; }
 
 // On a C5 link the band/channel buttons edit the selected pilot, not the (idle)
-// local RX5808. Returns false when there is nothing multi-seat to edit.
+// seat link. Returns false when there is no apply callback or only one seat.
 bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
     if (!_seatApplyCallback || _seat_count <= 1) return false;
     int b = (int)seat_band_ + dband;
@@ -820,143 +812,47 @@ bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
     log_fmt("LCD: P%u -> %u MHz\n", seat_selected_ + 1, mhz);
     return true;
 }
-#endif  // SF_MULTIPILOT
 
-// Settings button event handlers
+// Settings button event handlers. Band/channel edits act on the selected
+// pilot: there is no local tuner any more, every change goes to its seat.
 void LcdUI::band_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    #if SF_MULTIPILOT
-    if (ui && ui->applySeatBandDelta(-1, 0)) return;
-    #endif
-
-    if (ui && ui->_timingCore) {
-        uint8_t band, channel;
-        ui->_timingCore->getRX5808Settings(band, channel);
-        if (band > 0) band--;
-        else band = 5;  // Wrap to L
-        ui->_timingCore->setRX5808Settings(band, channel);
-        log_fmt("LCD: Band changed to %d\n", band);
-        
-        // Update UI labels
-        ui->updateBandChannel(band, channel);
-        ui->updateFrequency(ui->_timingCore->getCurrentFrequency());
-        
-        // Notify standalone mode to save settings
-        if (ui->_settingsChangedCallback) {
-            ui->_settingsChangedCallback();
-        }
-    }
+    if (ui) ui->applySeatBandDelta(-1, 0);
 }
 
 void LcdUI::band_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    #if SF_MULTIPILOT
-    if (ui && ui->applySeatBandDelta(1, 0)) return;
-    #endif
-
-    if (ui && ui->_timingCore) {
-        uint8_t band, channel;
-        ui->_timingCore->getRX5808Settings(band, channel);
-        if (band < 5) band++;
-        else band = 0;  // Wrap to A
-        ui->_timingCore->setRX5808Settings(band, channel);
-        log_fmt("LCD: Band changed to %d\n", band);
-        
-        // Update UI labels
-        ui->updateBandChannel(band, channel);
-        ui->updateFrequency(ui->_timingCore->getCurrentFrequency());
-        
-        // Notify standalone mode to save settings
-        if (ui->_settingsChangedCallback) {
-            ui->_settingsChangedCallback();
-        }
-    }
+    if (ui) ui->applySeatBandDelta(1, 0);
 }
 
 void LcdUI::channel_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    #if SF_MULTIPILOT
-    if (ui && ui->applySeatBandDelta(0, -1)) return;
-    #endif
-
-    if (ui && ui->_timingCore) {
-        uint8_t band, channel;
-        ui->_timingCore->getRX5808Settings(band, channel);
-        if (channel > 0) channel--;
-        else channel = 7;  // Wrap to 8
-        ui->_timingCore->setRX5808Settings(band, channel);
-        log_fmt("LCD: Channel changed to %d\n", channel + 1);
-        
-        // Update UI labels
-        ui->updateBandChannel(band, channel);
-        ui->updateFrequency(ui->_timingCore->getCurrentFrequency());
-        
-        // Notify standalone mode to save settings
-        if (ui->_settingsChangedCallback) {
-            ui->_settingsChangedCallback();
-        }
-    }
+    if (ui) ui->applySeatBandDelta(0, -1);
 }
 
 void LcdUI::channel_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    #if SF_MULTIPILOT
-    if (ui && ui->applySeatBandDelta(0, 1)) return;
-    #endif
-
-    if (ui && ui->_timingCore) {
-        uint8_t band, channel;
-        ui->_timingCore->getRX5808Settings(band, channel);
-        if (channel < 7) channel++;
-        else channel = 0;  // Wrap to 1
-        ui->_timingCore->setRX5808Settings(band, channel);
-        log_fmt("LCD: Channel changed to %d\n", channel + 1);
-        
-        // Update UI labels
-        ui->updateBandChannel(band, channel);
-        ui->updateFrequency(ui->_timingCore->getCurrentFrequency());
-        
-        // Notify standalone mode to save settings
-        if (ui->_settingsChangedCallback) {
-            ui->_settingsChangedCallback();
-        }
-    }
+    if (ui) ui->applySeatBandDelta(0, 1);
 }
 
+// Threshold +/- moves the ENTER threshold in steps of 5; the host keeps the
+// ENTER-EXIT gap and persists the pair.
 void LcdUI::threshold_dec_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui && ui->_timingCore) {
-        uint8_t threshold = ui->_timingCore->getThreshold();
-        if (threshold > 10) threshold -= 5;  // Decrement by 5
-        ui->_timingCore->setThreshold(threshold);
-        log_fmt("LCD: Threshold decreased to %d\n", threshold);
-        
-        // Update UI label
-        ui->updateThreshold(threshold);
-        
-        // Notify standalone mode to save settings
-        if (ui->_settingsChangedCallback) {
-            ui->_settingsChangedCallback();
-        }
-    }
+    if (!ui) return;
+    uint8_t threshold = ui->_threshold_value;
+    if (threshold > 15) threshold -= 5;
+    ui->updateThreshold(threshold);
+    if (ui->_thresholdCallback) ui->_thresholdCallback(threshold);
 }
 
 void LcdUI::threshold_inc_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui && ui->_timingCore) {
-        uint8_t threshold = ui->_timingCore->getThreshold();
-        if (threshold < 245) threshold += 5;  // Increment by 5
-        ui->_timingCore->setThreshold(threshold);
-        log_fmt("LCD: Threshold increased to %d\n", threshold);
-        
-        // Update UI label
-        ui->updateThreshold(threshold);
-        
-        // Notify standalone mode to save settings
-        if (ui->_settingsChangedCallback) {
-            ui->_settingsChangedCallback();
-        }
-    }
+    if (!ui) return;
+    uint8_t threshold = ui->_threshold_value;
+    if (threshold < 245) threshold += 5;
+    ui->updateThreshold(threshold);
+    if (ui->_thresholdCallback) ui->_thresholdCallback(threshold);
 }
 
 
@@ -1371,7 +1267,6 @@ void LcdUI::brightness_slider_event(lv_event_t* e) {
 }
 
 
-#if SF_MULTIPILOT
 void LcdUI::showMainScreen() {
     seats_forced_main_ = true;
     if (main_screen_) lv_scr_load(main_screen_);
@@ -1781,6 +1676,5 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     }
 }
 
-#endif  // SF_MULTIPILOT
 
 #endif // ENABLE_LCD_UI

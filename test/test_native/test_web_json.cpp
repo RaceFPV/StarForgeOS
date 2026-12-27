@@ -19,11 +19,9 @@ api::StatusView fullStatus(void) {
   v.enter_rssi = 128;
   v.exit_rssi = 122;
   v.crossing = true;
-  v.has_receiver = true;
   v.receiver = "c5";
   v.seats = 8;
   v.receiver_lost = false;
-  v.has_session = true;
   v.seat_count = 8;
   v.race_active = true;
   v.selected_seat = 3;
@@ -67,10 +65,11 @@ void test_status_minimal_shape(void) {
   TEST_ASSERT_EQUAL_STRING(
       "{\"status\":\"ready\",\"lap_count\":0,\"uptime\":0,\"rssi\":0,\"frequency\":0,"
       "\"enter_rssi\":0,\"exit_rssi\":0,\"threshold\":0,\"crossing\":false,"
+      "\"receiver\":\"none\",\"seats\":0,\"receiver_lost\":false,"
+      "\"seat_count\":0,\"race_active\":false,\"selected_seat\":0,\"seats_detail\":[],"
       "\"audio_enabled\":true,\"view\":\"pilots\"}",
       buf);
-  // No receiver/session/c5/battery blocks unless there is something to say.
-  TEST_ASSERT_NULL(strstr(buf, "\"seats_detail\""));
+  // The seat model is always there; c5/battery/firmware only when known.
   TEST_ASSERT_NULL(strstr(buf, "\"c5\""));
   TEST_ASSERT_NULL(strstr(buf, "\"battery\""));
   TEST_ASSERT_NULL(strstr(buf, "\"firmware\""));
@@ -117,7 +116,6 @@ void test_status_refuses_rather_than_truncates(void) {
 
 void test_status_caps_seat_detail_at_eight(void) {
   api::StatusView v;
-  v.has_session = true;
   v.seat_count = 12;
   v.seat_detail_count = 12;  // a caller that counted wrong
   for (uint8_t i = 0; i < 8; ++i) v.seat_detail[i].index = i;

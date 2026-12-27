@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build every firmware environment. Ten boards; nuclearcounter is the canary
-# for the SF_MULTIPILOT flag, esp32-c6 for the memory-constrained paths.
+# Build every firmware environment (4.x: just esp32-s3-touch). The list is read
+# from platformio.ini, so it cannot drift from the envs that exist.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 mapfile -t ENVS < <(grep -oP '^\[env:\K[^\]]+' platformio.ini | grep -v '^native$')

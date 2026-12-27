@@ -7,8 +7,8 @@ SettingsManager::SettingsManager() {
     // Constructor - no initialization needed
 }
 
-bool SettingsManager::loadSettings(TimingCore* timingCore) {
-    if (!timingCore) return false;
+bool SettingsManager::loadThresholds(uint8_t* enter, uint8_t* exit) {
+    if (!enter || !exit) return false;
 
     NvsStore prefs;
 
@@ -28,37 +28,23 @@ bool SettingsManager::loadSettings(TimingCore* timingCore) {
         return false;
     }
 
-    // Load settings
-    uint8_t band = prefs.getUChar("band", 0);
-    uint8_t channel = prefs.getUChar("channel", 0);
-
     // v2 pair, v1 single threshold, or the compiled defaults. The rule lives
     // in config/settings_rules.h so the host suite can pin the migration.
     const sf::StoredThresholds stored = sf::resolveThresholds(
         prefs.getUChar("enter_rssi", 0), prefs.getUChar("exit_rssi", 0),
         prefs.getUChar("threshold", ENTER_RSSI), ENTER_RSSI, EXIT_RSSI);
-    const uint8_t enter_rssi = stored.enter;
-    const uint8_t exit_rssi = stored.exit;
-
     prefs.close();
 
-    // Apply loaded settings to timing core
-    timingCore->setRX5808Settings(band, channel);
-    timingCore->setEnterRssi(enter_rssi);
-    timingCore->setExitRssi(exit_rssi);
+    *enter = stored.enter;
+    *exit = stored.exit;
 
     log_line("\n=== Loaded Settings from Flash ===");
-    log_fmt("Band: %d, Channel: %d\n", band, channel + 1);
-    log_fmt("Frequency: %d MHz\n", timingCore->getCurrentFrequency());
-    log_fmt("Enter RSSI: %d, Exit RSSI: %d\n", enter_rssi, exit_rssi);
+    log_fmt("Enter RSSI: %d, Exit RSSI: %d\n", stored.enter, stored.exit);
     log_line("===================================\n");
-
     return true;
 }
 
-bool SettingsManager::saveSettings(TimingCore* timingCore) {
-    if (!timingCore) return false;
-
+bool SettingsManager::saveThresholds(uint8_t enter, uint8_t exit) {
     NvsStore prefs;
 
     // Try to open preferences in read-write mode with retry logic
@@ -79,12 +65,6 @@ bool SettingsManager::saveSettings(TimingCore* timingCore) {
         return false;
     }
 
-    // Get current settings from timing core
-    uint8_t band, channel;
-    timingCore->getRX5808Settings(band, channel);
-    uint8_t enter_rssi = timingCore->getEnterRssi();
-    uint8_t exit_rssi = timingCore->getExitRssi();
-
     // Save magic number to indicate settings are valid
     bool magicOk = prefs.putUInt("magic", MAGIC_NUMBER);
     if (!magicOk) {
@@ -93,18 +73,13 @@ bool SettingsManager::saveSettings(TimingCore* timingCore) {
         return false;
     }
 
-    // Save settings
-    prefs.putUChar("band", band);
-    prefs.putUChar("channel", channel);
-    prefs.putUChar("enter_rssi", enter_rssi);
-    prefs.putUChar("exit_rssi", exit_rssi);
+    prefs.putUChar("enter_rssi", enter);
+    prefs.putUChar("exit_rssi", exit);
     // Keep legacy threshold for backward compatibility
-    prefs.putUChar("threshold", sf::legacyThresholdByte(enter_rssi));
+    prefs.putUChar("threshold", sf::legacyThresholdByte(enter));
 
     prefs.close();
 
-    log_fmt("Settings saved to flash: Band=%d, Channel=%d, Enter RSSI=%d, Exit RSSI=%d\n",
-                  band, channel, enter_rssi, exit_rssi);
-
+    log_fmt("Settings saved to flash: Enter RSSI=%d, Exit RSSI=%d\n", enter, exit);
     return true;
 }

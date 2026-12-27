@@ -121,3 +121,30 @@ void test_lap_clamps_long_gap(void) {
     TEST_ASSERT_TRUE(t.onCrossing(121000 * kMs, true, kMinLap, &ms));
     TEST_ASSERT_EQUAL_UINT16(65535, ms);
 }
+
+// Each recorded lap keeps the peak the seat reported at that crossing, in the
+// same order as history() (the export and /api/laps show a peak per lap).
+void test_lap_peak_is_recorded_with_the_lap(void) {
+    sf::LapTimer t;
+    t.onCrossing(1000 * kMs, true, kMinLap, nullptr, 150);   // first pass: clock only
+    t.onCrossing(7000 * kMs, true, kMinLap, nullptr, 205);
+    t.onCrossing(13000 * kMs, true, kMinLap, nullptr, 190);
+    t.record(5500, 88);   // a directly recorded lap (no crossing) keeps its peak too
+
+    uint16_t ms[8] = {0};
+    uint8_t pk[8] = {0};
+    TEST_ASSERT_EQUAL_UINT8(3, t.history(ms, 8));
+    TEST_ASSERT_EQUAL_UINT8(3, t.historyPeaks(pk, 8));
+    TEST_ASSERT_EQUAL_UINT16(6000, ms[0]);
+    TEST_ASSERT_EQUAL_UINT8(205, pk[0]);
+    TEST_ASSERT_EQUAL_UINT8(190, pk[1]);
+    TEST_ASSERT_EQUAL_UINT8(88, pk[2]);
+
+    // A lap recorded without a peak reports 0, not a stale neighbour.
+    sf::LapTimer z;
+    z.onCrossing(1000 * kMs, true, kMinLap);
+    z.onCrossing(5000 * kMs, true, kMinLap);
+    uint8_t zp[4] = {9, 9, 9, 9};
+    TEST_ASSERT_EQUAL_UINT8(1, z.historyPeaks(zp, 4));
+    TEST_ASSERT_EQUAL_UINT8(0, zp[0]);
+}

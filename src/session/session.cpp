@@ -2,20 +2,12 @@
 
 #include "freertos/FreeRTOS.h"  // portMUX for the cross-task seat view
 #include "config/bands.h"
-#include "link/seat_health.h"      // stepRaceband
-
-// Guards seats_ between the timing task and the HTTP task.
-static portMUX_TYPE seat_mux_ = portMUX_INITIALIZER_UNLOCKED;
-
-
-#include "config/config.h"
-
-#if SF_MULTIPILOT
-
-#include "link/receiver_source.h"
+#include "link/seat_health.h"   // allSeatsUntuned
 #include "link/sf_link.h"
 #include "platform/hal.h"
-#include "timing_core.h"
+
+// Guards seats_ between the main loop and the HTTP task.
+static portMUX_TYPE seat_mux_ = portMUX_INITIALIZER_UNLOCKED;
 
 namespace {
 Session* g_session = nullptr;
@@ -26,9 +18,8 @@ Session* instance() { return g_session; }
 void setInstance(Session* s) { g_session = s; }
 }  // namespace session_global
 
-void Session::begin(TimingCore* core) {
-  core_ = core;
-  seat_count_ = 1;
+void Session::begin() {
+  seat_count_ = 8;
   for (uint8_t i = 0; i < 8; ++i) {
     seats_[i] = SeatSnapshot{};
     seats_[i].index = i;
@@ -36,51 +27,61 @@ void Session::begin(TimingCore* core) {
   session_global::setInstance(this);
 }
 
+bool Session::beginHistory() {
+  if (hist_) return true;
+  hist_ = new RssiSample[RSSI_HISTORY_SIZE];
+  if (!hist_) return false;
+  clearHistory();
+  log_fmt("RSSI history: %u samples (%u bytes)\n", (unsigned)RSSI_HISTORY_SIZE,
+          (unsigned)(RSSI_HISTORY_SIZE * sizeof(RssiSample)));
+  return true;
+}
+
+void Session::clearHistory() {
+  hist_head_ = 0;
+  hist_len_ = 0;
+}
+
+void Session::recordHistory(uint32_t now) {
+  if (!hist_) return;
+  hist_[hist_head_].timestamp_ms = now;
+  hist_[hist_head_].rssi = seats_[selected_].rssi;
+  hist_head_ = (hist_head_ + 1u) % RSSI_HISTORY_SIZE;
+  if (hist_len_ < RSSI_HISTORY_SIZE) ++hist_len_;
+}
+
+bool Session::rssiHistorySample(uint32_t i, RssiSample& out) const {
+  if (!hist_ || i >= hist_len_) return false;
+  const uint32_t oldest = (hist_head_ + RSSI_HISTORY_SIZE - hist_len_) % RSSI_HISTORY_SIZE;
+  out = hist_[(oldest + i) % RSSI_HISTORY_SIZE];
+  return true;
+}
+
+SfLink* Session::activeLink() const {
+  SfLink* link = sflink_global::instance();
+  return (link && link->status().connected) ? link : nullptr;
+}
+
+bool Session::linkConnected() const { return activeLink() != nullptr; }
+
+const char* Session::source() const { return linkConnected() ? "c5" : "none"; }
+
 void Session::update() {
-  // Tell the router whether a source change would be safe: nothing timed yet.
-  if (ReceiverRouter* r = receiver_global::instance()) {
-    uint32_t timed = 0;
-    for (uint8_t i = 0; i < 8; ++i) timed += seats_[i].laps;
-    r->setPromotionAllowed(!armed_ && timed == 0);
-  }
   const uint32_t now = hal_millis();
   if (primed_ && now - last_ms_ < UPDATE_MS) return;
   last_ms_ = now;
   primed_ = true;
 
-  ReceiverRouter* router = receiver_global::instance();
-  if (!router) return;
-
-  if (router->active() == ReceiverSource::C5Link) {
-    SfLink* link = router->link();
-
-    if (pending_arm_ != 0 && link) {
-      const bool arm = pending_arm_ > 0;
-      const bool ok = arm ? link->arm() : link->disarm();
-      log_fmt("race: %s (%s)\n", arm ? "armed" : "disarmed", ok ? "sent" : "link busy");
-      pending_arm_ = 0;
-    }
-
-    const uint8_t seats = router->seatCount() ? router->seatCount() : 1;
-    seat_count_ = seats;
-    if (link) updateFromLink(seats);
-    return;
+  SfLink* link = sflink_global::instance();
+  if (link && pending_arm_ != 0) {
+    const bool arm = pending_arm_ > 0;
+    const bool ok = arm ? link->arm() : link->disarm();
+    log_fmt("race: %s (%s)\n", arm ? "armed" : "disarmed", ok ? "sent" : "link busy");
+    pending_arm_ = 0;
   }
 
-  seat_count_ = 1;
-  updateFromCore();
-}
-
-void Session::updateFromCore() {
-  if (!core_) return;
-  SeatSnapshot& s = seats_[0];
-  s.present = true;
-  s.rssi = core_->getCurrentRSSI();
-  s.enter = core_->getEnterRssi();
-  s.exit = core_->getExitRssi();
-  s.peak = core_->getPeakRSSI();
-  s.laps = core_->getLapCount();
-  s.mhz = core_->getCurrentFrequency();
+  if (link) updateFromLink(link);
+  recordHistory(now);
 }
 
 void Session::resetSeatTiming(uint8_t seat) {
@@ -102,19 +103,15 @@ void Session::publishSeat(uint8_t seat) {
 void Session::startRace() {
   log_fmt("session: startRace, seats=%u\n", (unsigned)seat_count_);
   armed_ = true;
+  race_start_ms_ = hal_millis();
   for (uint8_t i = 0; i < 8; ++i) resetSeatTiming(i);
-  ReceiverRouter* router = receiver_global::instance();
-  if (router && router->active() == ReceiverSource::C5Link) {
-    pending_arm_ = 1;   // applied by update() on the main task
-  } else {
-    log_line("race: armed (single-seat source)\n");
-  }
+  clearHistory();
+  pending_arm_ = 1;   // applied by update() on the main task
 }
 
 void Session::stopRace() {
   armed_ = false;
-  ReceiverRouter* router = receiver_global::instance();
-  if (router && router->active() == ReceiverSource::C5Link) pending_arm_ = -1;
+  pending_arm_ = -1;
   log_line("race: disarmed\n");
 }
 
@@ -127,11 +124,27 @@ uint8_t Session::lapHistory(uint8_t seat, uint16_t* out, uint8_t max) const {
   return lap_[seat].history(out, max);   // oldest first; see lap_timer.h
 }
 
-void Session::updateFromLink(uint8_t seats) {
-  ReceiverRouter* router = receiver_global::instance();
-  SfLink* link = router ? router->link() : nullptr;
-  if (!link) return;
+uint8_t Session::lapPeaks(uint8_t seat, uint8_t* out, uint8_t max) const {
+  if (seat >= 8) return 0;
+  return lap_[seat].historyPeaks(out, max);
+}
 
+uint16_t Session::totalLaps() const {
+  uint16_t total = 0;
+  for (uint8_t i = 0; i < 8; ++i) total = static_cast<uint16_t>(total + lap_[i].laps());
+  return total;
+}
+
+void Session::selectSeat(uint8_t seat) {
+  if (seat >= 8) return;
+  if (seat != selected_) {
+    selected_ = seat;
+    // One trace, one pilot: a spliced history would read as two levels at once.
+    clearHistory();
+  }
+}
+
+void Session::updateFromLink(SfLink* link) {
   // One lock for the whole set, not seven per seat.
   SfLinkSnapshot snap;
   link->snapshot(snap);
@@ -139,20 +152,23 @@ void Session::updateFromLink(uint8_t seats) {
   // Thresholds live in NVS on the host, but the node keeps its own until told.
   // Push the saved pair once per connection, so a reboot does not silently fall
   // back to node defaults.
-  if (snap.connected && !link_was_connected_ && core_) {
-    const uint8_t en = core_->getEnterRssi();
-    const uint8_t ex = core_->getExitRssi();
-    for (uint8_t i = 0; i < 8; ++i) link->setThresholds(i, en, ex);
-    log_fmt("node thresholds pushed: enter=%u exit=%u\n", en, ex);
+  if (snap.connected && !link_was_connected_) {
+    for (uint8_t i = 0; i < 8; ++i) link->setThresholds(i, enter_, exit_);
+    log_fmt("node thresholds pushed: enter=%u exit=%u\n", enter_, exit_);
   }
   link_was_connected_ = snap.connected;
 
   if (!snap.connected) {
     // Keep the last levels on screen rather than blanking during a hiccup, but
     // stop claiming they are live.
-    for (uint8_t i = 0; i < 8; ++i) seats_[i].present = seats_[i].present && i < seats;
+    for (uint8_t i = 0; i < 8; ++i) seats_[i].present = seats_[i].present && i < seat_count_;
     return;
   }
+
+  if (snap.seats_max > 0) {
+    seat_count_ = snap.seats_max > 8 ? 8 : (snap.seats_max < 2 ? 2 : snap.seats_max);
+  }
+  const uint8_t seats = seat_count_;
 
   for (uint8_t i = 0; i < 8; ++i) {
     SeatSnapshot& s = seats_[i];
@@ -169,7 +185,9 @@ void Session::updateFromLink(uint8_t seats) {
     // Lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
     // laps[] only ever counts up; a change means a pass we have not seen.
     if (snap.laps[i] != node_laps_[i]) {
-      if (lap_[i].onCrossing(snap.pass_us[i], armed_, MIN_LAP_TIME_MS)) publishSeat(i);
+      if (lap_[i].onCrossing(snap.pass_us[i], armed_, MIN_LAP_TIME_MS, nullptr, snap.peak[i])) {
+        publishSeat(i);
+      }
       node_laps_[i] = snap.laps[i];
     }
     s.laps = lap_[i].laps();
@@ -207,16 +225,9 @@ void Session::updateFromLink(uint8_t seats) {
   }
 }
 
-// The link is usable only when the router chose it AND the daughterboard is
-// answering. Three methods used to spell this out separately.
-SfLink* Session::activeLink() const {
-  ReceiverRouter* router = receiver_global::instance();
-  if (!router || router->active() != ReceiverSource::C5Link) return nullptr;
-  SfLink* link = router->link();
-  return (link && link->status().connected) ? link : nullptr;
-}
-
 bool Session::setThresholds(uint8_t enter, uint8_t exit) {
+  enter_ = enter;
+  exit_ = exit;
   SfLink* link = activeLink();
   if (!link) return false;
   bool ok = false;
@@ -245,7 +256,7 @@ bool Session::bumpSeatFrequency(uint8_t seat, int dir) {
   return ok;
 }
 
-// The HTTP task reads seats_ while the timing task writes it, so a snapshot is
+// The HTTP task reads seats_ while the main loop writes it, so a snapshot is
 // copied under a spinlock: a torn read could pair a lap count with another
 // pilot's times.
 SeatSnapshot Session::seat(uint8_t i) const {
@@ -255,15 +266,3 @@ SeatSnapshot Session::seat(uint8_t i) const {
   portEXIT_CRITICAL(&seat_mux_);
   return copy;
 }
-
-const char* Session::source() const {
-  ReceiverRouter* router = receiver_global::instance();
-  if (!router) return "none";
-  switch (router->active()) {
-    case ReceiverSource::C5Link: return "c5";
-    case ReceiverSource::SpiRx5808: return "spi";
-    default: return "none";
-  }
-}
-
-#endif  // SF_MULTIPILOT

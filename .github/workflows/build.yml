@@ -14,22 +14,13 @@ jobs:
   build:
     runs-on: [self-hosted, Linux]
     strategy:
-      # Run up to 8 jobs in parallel (one per board type)
+      # 4.x: one board type (the C5 host)
       # Adjust this based on your runner's CPU cores and available resources
       max-parallel: 8
       matrix:
         environment:
-          - esp32-c3-supermini
-          - esp32-c3
-          - nuclearcounter
-          - esp32-c6
-          - esp32dev
-          - esp32dev-2mb
-          - esp32-s3
+          # 4.x builds one target: the ESP32-S3-Touch-LCD-2 host (C5 daughterboard).
           - esp32-s3-touch
-          - esp32-s3-t-energy
-          - esp32-s2
-          - jc2432w328c
     
     steps:
     - name: Clean up any stale repository state
@@ -196,7 +187,7 @@ jobs:
     - name: Create release package
       run: |
         cd all-firmware
-        for env in esp32-c3-supermini esp32-c3 nuclearcounter esp32-c6 esp32dev esp32dev-2mb esp32-s3 esp32-s3-touch esp32-s3-t-energy esp32-s2 jc2432w328c; do
+        for env in esp32-s3-touch; do
           if [ -d "firmware-$env" ]; then
             cd "firmware-$env"
             zip -r "../StarForge-${env}.zip" .

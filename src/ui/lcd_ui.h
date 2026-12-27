@@ -7,7 +7,6 @@
 
 #include "platform/hal.h"
 #include <lvgl.h>
-#include "../timing_core.h"
 #include <vector>
 
 // Forward declaration of CST820 class
@@ -29,11 +28,10 @@ public:
     void updateFrequency(uint16_t freq_mhz);
     void updateThreshold(uint8_t threshold);
     void updateBattery(float voltage, uint8_t percentage, bool isCharging = false);  // For custom PCB with voltage divider
-    void updateLapTimes(const std::vector<LapData>& laps);  // Update lap times display
+    // Per-lap durations of the selected pilot, oldest first (up to 5 shown).
+    void updateLapTimes(const uint16_t* times, uint8_t count);
 
-#if SF_MULTIPILOT
-    // Multi-pilot grid. count <= 1 switches back to the single-pilot screen,
-    // which is what every RX5808/NovaCore build shows.
+    // Pilot grid. count <= 1 hides the grid button (no seats from the node).
     void updateSeats(const uint8_t* rssi, const uint16_t* laps,
                      const uint16_t* mhz, const uint16_t* lap_times,
                      const uint16_t* best_times, uint8_t count);
@@ -52,25 +50,20 @@ public:
     void setSeatApplyCallback(void (*cb)(uint8_t, uint16_t));
     void setSelectedSeat(uint8_t seat);
     uint8_t selectedSeat() const { return seat_selected_; }
-#endif
-    
-    // Link timing core for settings access
-    void setTimingCore(TimingCore* core);
     
     // Set button callbacks (called by standalone mode when buttons pressed)
     void setStartCallback(void (*callback)());
     void setStopCallback(void (*callback)());
     void setClearCallback(void (*callback)());
-    void setSettingsChangedCallback(void (*callback)());  // Called when user changes settings
+    // Threshold +/- on the timer screen (ENTER only; the host keeps the gap).
+    void setThresholdCallback(void (*callback)(uint8_t enter));
     
     // Task handler (runs in separate FreeRTOS task)
     static void uiTask(void* parameter);
     
 private:
     CST820* touch;
-    TimingCore* _timingCore;  // For accessing RX5808 settings
 
-#if SF_MULTIPILOT
     void createSeatsScreen();
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;
@@ -122,7 +115,6 @@ private:
     static void pilotChannelCb(lv_event_t* e);
     static void pilotGridCb(lv_event_t* e);
     static void pilotTimerCb(lv_event_t* e);
-#endif
     
     // LVGL objects
     lv_obj_t* rssi_label;
@@ -179,7 +171,8 @@ private:
     void (*_startCallback)();
     void (*_stopCallback)();
     void (*_clearCallback)();
-    void (*_settingsChangedCallback)();  // Called when user changes settings
+    void (*_thresholdCallback)(uint8_t);  // ENTER threshold +/- from the timer screen
+    uint8_t _threshold_value;               // what the threshold label currently shows
     
     // RSSI graph rate limiting
     unsigned long _lastGraphUpdate;
