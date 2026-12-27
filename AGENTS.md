@@ -148,13 +148,19 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
 - Version lives in **two** places: `SF_FW_VERSION` in `src/config/config.h` and
   the "version x.y.z" line in `README.md`. Bump both in the same commit;
   `4.0.0-alpha.N` style pre-releases are tagged `v4.0.0-alpha.N`.
-- Publishing a GitHub release triggers `build.yml` (the esp32-s3-touch zip) and
-  `flash-site.yml` (rebuilds the browser flasher on GitHub Pages from that
-  release's zip). Check the asset list and `strings` a shipped `firmware.bin`
-  for the new version.
+- Publishing a GitHub release triggers `build.yml` (the esp32-s3-touch zip).
+  `promo-site.yml` publishes the static promo page in `promo/` to GitHub Pages.
+  The browser flasher itself is published to https://starforge.racefpv.io/
+  (CloudFront + S3) from a starforge-ota checkout with
+  `infra/scripts/deploy-flash-site.sh [tag ...]` - run it after a release.
+  Check the asset list and `strings` a shipped `firmware.bin` for the new
+  version.
 - The flasher is `flash_web/` (esp-web-tools over WebSerial, static, no
   Electron); `make_manifest.py` writes `manifests/<tag>.json` + `versions.json`
-  from `firmware/<tag>/`. Pages must be set to "GitHub Actions" as its source.
+  from `firmware/<tag>/`. It is served from S3 behind CloudFront by
+  starforge-ota's `infra/modules/flash-site`, which also runs the anonymous
+  flash-statistics collector (`POST /e`, `GET /stats`) with WAF rate limits in
+  front. Pages (promo page only) must be set to "GitHub Actions" as its source.
 - `main` → 4.x is the C5-only line. `release/3.2` is the frozen RX5808 line
   (cut at v3.2.0); RX5808 fixes go there, tags `v3.2.<n>`, never merged back.
   Full process: `docs/RELEASING.md`.

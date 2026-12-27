@@ -49,7 +49,7 @@ adopted pair is reported to the host and shown in the status.
 
 ## Flash both ends
 
-1. **Host**: the [browser flasher](https://racefpv.github.io/StarForgeOS/) or
+1. **Host**: the [browser flasher](https://starforge.racefpv.io/) or
    `pio run -e <env> -t upload`. On the touch board the console is on USB
    Serial/JTAG so the link can own GPIO43/44.
 2. **C5**: flash starforge-legacy — over the C5's own USB today, or from the

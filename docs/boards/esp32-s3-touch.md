@@ -32,11 +32,11 @@ pio run -e esp32-s3-touch -t upload            # firmware
 pio run -e esp32-s3-touch -t uploadfs          # web page (SPIFFS)
 ```
 
-Or, for the S3 Touch only, the browser flasher: <https://racefpv.github.io/StarForgeOS/>
+Or, for the S3 Touch only, the browser flasher: <https://starforge.racefpv.io/>
 
 ## Notes
 
 - GPIO43/44 are the host's UART0 pins; the console is on USB Serial/JTAG so the link can keep them.
-- The browser flasher (racefpv.github.io/StarForgeOS) ships this board's firmware.
+- The browser flasher (starforge.racefpv.io) ships this board's firmware.
 
 Back to the [board index](README.md).

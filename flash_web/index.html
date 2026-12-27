@@ -61,7 +61,7 @@
     </ul>
   </section>
 
-  <footer>StarForgeOS · <a href="https://github.com/RaceFPV/StarForgeOS">source</a> · <a href="https://github.com/RaceFPV/StarForgeOS/releases">releases</a></footer>
+  <footer>StarForgeOS · <a href="https://github.com/RaceFPV/StarForgeOS">source</a> · <a href="https://github.com/RaceFPV/StarForgeOS/releases">releases</a><span id="stats"></span><br>Flash counts are recorded anonymously — no personal data.</footer>
 </main>
 
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
@@ -70,7 +70,9 @@
   const installer = document.getElementById('installer');
   const tag = document.getElementById('tag');
 
+  let currentVersion = '';
   function pick(v) {
+    currentVersion = v;
     installer.setAttribute('manifest', 'manifests/' + v + '.json');
     tag.textContent = v;
   }
@@ -89,6 +91,48 @@
     versionSelect.disabled = false;
     pick(versions[0]);
     versionSelect.addEventListener('change', () => pick(versionSelect.value));
+  })();
+</script>
+<script>
+  // Anonymous flash statistics: the esp-web-tools dialog fires `state-changed`
+  // (bubbling) as it flashes. On finished/error one small beacon goes to the
+  // same-origin collector behind CloudFront (POST /e); the page also shows the
+  // running total from GET /stats. Version, chip and outcome only - nothing
+  // identifying the user or the board.
+  (function () {
+    const statsEl = document.getElementById('stats');
+    let flashStarted = 0;
+
+    function refreshStats() {
+      fetch('stats', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (s) {
+          if (s && typeof s.total === 'number' && statsEl) {
+            statsEl.textContent = ' · ' + s.total + ' flash' + (s.total === 1 ? '' : 'es') + ' so far';
+          }
+        })
+        .catch(function () {});
+    }
+
+    document.addEventListener('state-changed', function (ev) {
+      const d = ev.detail || {};
+      if (d.state === 'initializing') { flashStarted = Date.now(); return; }
+      if (d.state !== 'finished' && d.state !== 'error') return;
+      const body = {
+        version: (d.manifest && d.manifest.version) || currentVersion || '',
+        chip: d.chipFamily || 'ESP32-S3',
+        outcome: d.state === 'finished' ? 'finished' : 'error',
+        error: (d.state === 'error' && d.details && d.details.error) || '',
+        ms: flashStarted ? Date.now() - flashStarted : 0,
+      };
+      try {
+        navigator.sendBeacon('e', new Blob([JSON.stringify(body)], { type: 'text/plain' }));
+      } catch (e) {}
+      flashStarted = 0;
+      setTimeout(refreshStats, 1500);
+    });
+
+    refreshStats();
   })();
 </script>
 </body>

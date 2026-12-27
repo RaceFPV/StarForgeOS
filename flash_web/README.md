@@ -4,16 +4,19 @@ A static site that flashes the ESP32-S3-Touch-LCD-2 host from the browser over
 USB — [esp-web-tools](https://github.com/esphome/esp-web-tools) (WebSerial +
 esptool-js). No Electron, no installed app, no Python.
 
-Published to GitHub Pages by `.github/workflows/flash-site.yml` on every release:
-**https://racefpv.github.io/StarForgeOS/**
+Published at **https://starforge.racefpv.io/** — CloudFront + S3, provisioned by
+`starforge-ota`'s `infra/modules/flash-site`. GitHub Pages
+(<https://racefpv.github.io/StarForgeOS/>) is only a static promo page linking
+to the flasher.
 
 ## How it works
 
-- `index.html` — the page: version picker + the `<esp-web-install-button>`.
+- `index.html` — the page: version picker, the `<esp-web-install-button>`, and
+  the anonymous flash-statistics beacon (`state-changed` → `POST /e`, count from
+  `GET /stats`).
 - `make_manifest.py <site_dir> <tag> [...]` — writes `manifests/<tag>.json` (the
   esp-web-tools manifest: ESP32-S3, four parts) and `versions.json` (newest
-  first). The workflow calls it after unpacking that release's
-  `StarForge-esp32-s3-touch.zip` under `firmware/<tag>/`.
+  first).
 - Flash offsets (the S3 layout — the C5's bootloader is at 0x2000, not here):
 
   | file | offset |
@@ -22,6 +25,24 @@ Published to GitHub Pages by `.github/workflows/flash-site.yml` on every release
   | `partitions.bin` | `0x8000` |
   | `firmware.bin` | `0x10000` |
   | `spiffs.bin` | `0x290000` |
+
+## Deploying
+
+From a `starforge-ota` checkout (needs AWS credentials and `gh`):
+
+```bash
+./infra/scripts/deploy-flash-site.sh              # latest StarForgeOS release
+./infra/scripts/deploy-flash-site.sh v4.0.0-alpha.1 v4.0.0   # a specific set
+```
+
+It downloads the release zip(s), writes the manifests, syncs the site to the
+flash-site bucket (`--delete`) and invalidates CloudFront.
+
+The statistics collector is the same module's Lambda: `POST /e` (one flash
+event) and `GET /stats` (aggregates, cached a minute at the edge). Both sit
+behind CloudFront with AWS WAF rate limits, and the handler refuses anything
+without the origin-verify header CloudFront adds — so a direct call to the
+function URL does nothing.
 
 ## Local preview
 
@@ -33,7 +54,8 @@ python3 /tmp/sf-site/make_manifest.py /tmp/sf-site vX.Y.Z
 cd /tmp/sf-site && python3 -m http.server 8000   # http://localhost:8000
 ```
 
-`localhost` counts as a secure context, so WebSerial works there.
+`localhost` counts as a secure context, so WebSerial works there. The stats
+beacon and count quietly do nothing locally (`/e` and `/stats` 404 there).
 
 ## Browser support
 

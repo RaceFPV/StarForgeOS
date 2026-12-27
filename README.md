@@ -38,7 +38,7 @@ Pre-built boards: [racefpv.io](https://racefpv.io)
 
 ## 💾 Flashing
 
-**Browser flasher (S3 Touch):** <https://racefpv.github.io/StarForgeOS/> — *Connect & flash*, pick the port, done. Desktop Chrome or Edge only (WebSerial).
+**Browser flasher (S3 Touch):** <https://starforge.racefpv.io/> — *Connect & flash*, pick the port, done. Desktop Chrome or Edge only (WebSerial).
 
 **PlatformIO (any board):**
 
