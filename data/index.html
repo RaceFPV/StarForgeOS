@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=19">
+    <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body>
     <div class="container">
@@ -24,6 +24,7 @@
                     <div class="race-status-indicator" id="raceStatusIndicator"></div>
                     <span id="raceStatusText">Ready</span>
                 </div>
+                <span class="fw-version" id="fwVersion" title="Firmware version">&#8212;</span>
             </div>
         </header>
 
@@ -145,7 +146,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=19"></script>
+    <script src="/app.js?v=20"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

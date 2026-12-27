@@ -462,6 +462,7 @@ renderSeats(data) {
 
     updateStatus(data) {
         this.currentStatus = data;
+        updateFirmwareBadge(data.firmware);
         this.renderSeats(data);
 
         // Outside renderSeats on purpose: that method returns early in several
@@ -1272,4 +1273,65 @@ function fmtLap(ms) {
     const m = Math.floor(ms / 60000);
     const sec = ((ms % 60000) / 1000).toFixed(3);
     return m ? m + ':' + sec.padStart(6, '0') : sec;
+}
+
+// ---- Firmware version badge --------------------------------------------------
+// /api/status reports `firmware` (SF_FW_VERSION). It is shown in the header so
+// a user can see what the board runs; one public GitHub API lookup tells
+// whether a newer release with the S3-Touch bundle exists (the same rule the
+// web flasher publishes by). Nothing about the device is sent; if the lookup
+// fails (offline, rate-limited) the plain version stays.
+let fwShown = null;
+let fwChecked = false;
+
+function fwTuple(v) {
+    const m = String(v || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+))?$/);
+    if (!m) return null;
+    const pre = { alpha: 1, beta: 2, rc: 3 }[m[4]] || 4;
+    return [Number(m[1]), Number(m[2]), Number(m[3]), pre, Number(m[5] || 0)];
+}
+
+function fwCompare(a, b) {
+    const x = fwTuple(a), y = fwTuple(b);
+    if (!x || !y) return 0;
+    for (let i = 0; i < 5; i++) {
+        if (x[i] !== y[i]) return x[i] - y[i];
+    }
+    return 0;
+}
+
+function updateFirmwareBadge(version) {
+    const el = document.getElementById('fwVersion');
+    if (!el) return;
+    if (version && fwShown !== version) {
+        fwShown = version;
+        el.textContent = 'v' + String(version).replace(/^v/, '');
+        el.title = 'StarForgeOS ' + version;
+        el.className = 'fw-version';
+    }
+    if (!version || fwChecked) return;
+    fwChecked = true;
+    fetch('https://api.github.com/repos/RaceFPV/StarForgeOS/releases?per_page=30')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (list) {
+            if (!Array.isArray(list)) return;
+            const touch = list
+                .filter(function (rel) {
+                    return !rel.draft && Array.isArray(rel.assets) &&
+                        rel.assets.some(function (a) { return a.name === 'StarForge-esp32-s3-touch.zip'; });
+                })
+                .sort(function (a, b) { return String(b.published_at).localeCompare(String(a.published_at)); });
+            if (!touch.length) return;
+            const latest = touch[0].tag_name;
+            if (fwCompare(latest, version) > 0) {
+                el.textContent = 'v' + String(version).replace(/^v/, '') + ' \u2192 ' + latest + ' available';
+                el.title = 'Newer firmware ' + latest + ' - flash it at https://starforge.racefpv.io/';
+                el.className = 'fw-version update';
+            } else {
+                el.textContent = 'v' + String(version).replace(/^v/, '') + ' \u00b7 up to date';
+                el.title = 'StarForgeOS ' + version + ' is the newest release';
+                el.className = 'fw-version latest';
+            }
+        })
+        .catch(function () {});
 }
