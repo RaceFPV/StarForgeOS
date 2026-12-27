@@ -29,10 +29,16 @@
 </head>
 <body>
 <main>
-  <h1>StarForgeOS <span class="tag" id="tag">…</span></h1>
-  <p class="sub">Flash the <b>Waveshare ESP32-S3-Touch-LCD-2</b> host straight from your browser — nothing to install, no Electron.</p>
+  <h1>StarForge <span class="tag" id="tag">…</span></h1>
+  <p class="sub">Flash the <b>StarForgeOS host</b> or the <b>starforge-legacy C5 daughterboard</b> straight from your browser — nothing to install, no Electron.</p>
 
   <section class="card">
+    <label for="device">Device</label>
+    <select id="device">
+      <option value="host">StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2</option>
+      <option value="legacy">starforge-legacy — C5 daughterboard (Seeed XIAO ESP32-C5)</option>
+    </select>
+
     <label for="version">Firmware version</label>
     <select id="version" disabled><option>loading…</option></select>
 
@@ -46,17 +52,22 @@
 
   <section class="notes">
     <h2>What gets written</h2>
-    <ul>
+    <ul id="partsHost">
       <li><code>bootloader.bin</code> → <code>0x0</code></li>
       <li><code>partitions.bin</code> → <code>0x8000</code></li>
       <li><code>firmware.bin</code> → <code>0x10000</code></li>
       <li><code>spiffs.bin</code> (the web page) → <code>0x290000</code></li>
     </ul>
+    <ul id="partsLegacy" style="display:none">
+      <li><code>bootloader.bin</code> → <code>0x2000</code></li>
+      <li><code>partitions.bin</code> → <code>0x8000</code></li>
+      <li><code>firmware.bin</code> → <code>0x10000</code></li>
+    </ul>
     <h2>Before you start</h2>
     <ul>
       <li>Desktop <b>Chrome or Edge</b> only — WebSerial is not available in Firefox or Safari.</li>
       <li>The installer offers to <b>erase the device</b> first: accept it when moving between major versions (3.x → 4.x changes the partition use).</li>
-      <li>The <b>C5 daughterboard</b> is not flashed here — it runs <a href="https://github.com/RaceFPV/starforge-legacy">starforge-legacy</a>.</li>
+      <li id="deviceNote">Flashing the host leaves the <b>C5 daughterboard</b> alone — pick <b>starforge-legacy</b> above to flash the C5 over its own USB.</li>
       <li>Linux users may need to be in the <code>dialout</code> group (or add a udev rule) to see the port.</li>
     </ul>
   </section>
@@ -66,32 +77,75 @@
 
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
 <script>
+  // Two firmware families share this page: the StarForgeOS host (ESP32-S3,
+  // manifests/<tag>.json) and starforge-legacy for the C5 daughterboard
+  // (ESP32-C5, legacy/manifests/<tag>.json). Each has its own versions.json.
+  const FAMS = {
+    host: {
+      list: 'versions.json',
+      prefix: 'manifests/',
+      chip: 'ESP32-S3',
+      parts: 'partsHost',
+      note: "Flashing the host leaves the <b>C5 daughterboard</b> alone \u2014 pick <b>starforge-legacy</b> above to flash the C5 over its own USB.",
+    },
+    legacy: {
+      list: 'legacy/versions.json',
+      prefix: 'legacy/manifests/',
+      chip: 'ESP32-C5',
+      parts: 'partsLegacy',
+      note: "Flashing the <b>C5 daughterboard</b> (Seeed XIAO ESP32-C5) over the C5's own USB-C. Unplug it from the host first \u2014 the host drives it otherwise.",
+    },
+  };
+  const deviceSelect = document.getElementById('device');
   const versionSelect = document.getElementById('version');
   const installer = document.getElementById('installer');
   const tag = document.getElementById('tag');
 
+  let currentFamily = 'host';
   let currentVersion = '';
+  let currentChip = 'ESP32-S3';
+
   function pick(v) {
+    const f = FAMS[currentFamily];
     currentVersion = v;
-    installer.setAttribute('manifest', 'manifests/' + v + '.json');
+    currentChip = f.chip;
+    installer.setAttribute('manifest', f.prefix + v + '.json');
     tag.textContent = v;
   }
 
-  (async function () {
+  async function loadVersions() {
+    const f = FAMS[currentFamily];
+    versionSelect.disabled = true;
+    versionSelect.innerHTML = '<option>loading…</option>';
     let versions = [];
     try {
-      const r = await fetch('versions.json', { cache: 'no-store' });
+      const r = await fetch(f.list, { cache: 'no-store' });
       versions = (await r.json()).versions || [];
     } catch (e) { /* no builds yet */ }
     if (!versions.length) {
       versionSelect.innerHTML = '<option>no builds published yet</option>';
+      tag.textContent = '…';
+      installer.removeAttribute('manifest');
       return;
     }
     versionSelect.innerHTML = versions.map(v => '<option value="' + v + '">' + v + '</option>').join('');
     versionSelect.disabled = false;
     pick(versions[0]);
-    versionSelect.addEventListener('change', () => pick(versionSelect.value));
-  })();
+  }
+
+  function setFamily(fam) {
+    currentFamily = fam;
+    const f = FAMS[fam];
+    for (const key in FAMS) {
+      document.getElementById(FAMS[key].parts).style.display = key === fam ? '' : 'none';
+    }
+    document.getElementById('deviceNote').innerHTML = f.note;
+    loadVersions();
+  }
+
+  deviceSelect.addEventListener('change', () => setFamily(deviceSelect.value));
+  versionSelect.addEventListener('change', () => pick(versionSelect.value));
+  setFamily('host');
 </script>
 <script>
   // Anonymous flash statistics. esp-web-tools v10 does not emit a DOM
@@ -124,7 +178,7 @@
       sent = true;
       const body = {
         version: version || currentVersion || '',
-        chip: chip || 'ESP32-S3',
+        chip: chip || currentChip || 'ESP32-S3',
         outcome: outcome,
         error: error || '',
         ms: started ? Date.now() - started : 0,
@@ -148,7 +202,7 @@
       if (st.state === 'finished' || st.state === 'error') {
         const manifest = st.manifest || dlg._manifest || null;
         const version = (manifest && manifest.version) || currentVersion || '';
-        const chip = st.chipFamily || (st.build && st.build.chipFamily) || 'ESP32-S3';
+        const chip = st.chipFamily || (st.build && st.build.chipFamily) || currentChip || 'ESP32-S3';
         const err = st.state === 'error' && st.details && st.details.error ? st.details.error : '';
         sendEvent(version, chip, st.state === 'finished' ? 'finished' : 'error', err);
       }

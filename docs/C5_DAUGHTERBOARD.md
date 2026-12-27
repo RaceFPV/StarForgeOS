@@ -52,8 +52,11 @@ adopted pair is reported to the host and shown in the status.
 1. **Host**: the [browser flasher](https://starforge.racefpv.io/) or
    `pio run -e <env> -t upload`. On the touch board the console is on USB
    Serial/JTAG so the link can own GPIO43/44.
-2. **C5**: flash starforge-legacy — over the C5's own USB today, or from the
-   host over the link UART (the C5_RESET / C5_BOOT lines above). A board running
+2. **C5**: flash starforge-legacy — the [browser flasher](https://starforge.racefpv.io/)
+   with **Device → starforge-legacy — C5 daughterboard** (over the C5's own USB-C,
+   unplugged from the host), the desktop app in starforge-legacy's `flash_tool/`,
+   `pio run -e esp32-c5-xiao -t upload`, or (not implemented yet) from the host
+   over the link UART using the C5_RESET / C5_BOOT lines above. A board running
    RotorHazard-only firmware will not answer the link; that is not a wiring fault.
 
 ## What good looks like
