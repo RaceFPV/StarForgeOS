@@ -98,7 +98,7 @@
 
 // Wi-Fi / web
 #define WIFI_AP_SSID_PREFIX "SFOS"
-#define WIFI_AP_PASSWORD    ""
+#define WIFI_AP_PASSWORD    ""    // 8-63 chars = WPA2-PSK; empty = open AP
 #define WEB_SERVER_PORT     80
 #define MDNS_HOSTNAME       "sfos"
 
@@ -120,6 +120,15 @@
         #define LCD_TOUCH_RST       -1
         #define LCD_TOUCH_INT       -1
         #define LCD_BACKLIGHT       1
+        // Panel SPI pins (esp_lcd ST7789) - were hardcoded in lcd_ui.cpp.
+        #define LCD_PANEL_MOSI      38
+        #define LCD_PANEL_MISO      40
+        #define LCD_PANEL_SCLK      39
+        #define LCD_PANEL_CS        45
+        #define LCD_PANEL_DC        42
+        #define LCD_PANEL_RST       -1
+        #define LCD_PANEL_HZ        80000000
+        #define LCD_PANEL_INVERT    1
         #if !defined(ENABLE_BATTERY_MONITOR)
             #define ENABLE_BATTERY_MONITOR      1
         #endif
@@ -143,6 +152,14 @@
         #define LCD_TOUCH_RST       25
         #define LCD_TOUCH_INT       -1    // GPIO21 is the touch INT pad; it is C5_BOOT now
         #define LCD_BACKLIGHT       27
+        #define LCD_PANEL_MOSI      13
+        #define LCD_PANEL_MISO      12
+        #define LCD_PANEL_SCLK      14
+        #define LCD_PANEL_CS        15
+        #define LCD_PANEL_DC        2
+        #define LCD_PANEL_RST       -1
+        #define LCD_PANEL_HZ        40000000
+        #define LCD_PANEL_INVERT    0
         #if !defined(ENABLE_BATTERY_MONITOR)
             #define ENABLE_BATTERY_MONITOR      1
         #endif

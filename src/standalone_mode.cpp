@@ -48,11 +48,12 @@ void StandaloneMode::begin() {
     #endif
 #endif
 
-    // Initialize WiFi AP with stability improvements
-    _wifiManager->setupAP();
-
-    // Give WiFi time to stabilize
-    hal_delay_ms(600);
+    // Initialize the WiFi AP; setupAP() returns once WIFI_EVENT_AP_START has
+    // fired (no blind sleep here any more). If it failed, say so - the web UI,
+    // mDNS and the LCD's AP-free pages would otherwise look "just slow".
+    if (!_wifiManager->setupAP() || !_wifiManager->isUp()) {
+        log_line("ERROR: Wi-Fi AP did not come up - the web UI and mDNS will not answer");
+    }
 
     // The RSSI trace is a heap block; take it now, before the web server and
     // the LCD fragment the heap.

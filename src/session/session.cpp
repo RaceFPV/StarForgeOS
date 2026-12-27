@@ -153,6 +153,9 @@ void Session::updateFromLink(SfLink* link) {
   // Push the saved pair once per connection, so a reboot does not silently fall
   // back to node defaults.
   if (snap.connected && !link_was_connected_) {
+    // The node restarted its microsecond clock with the connection; without the
+    // rebase its first laps would look out-of-order and be dropped.
+    for (uint8_t i = 0; i < 8; ++i) lap_[i].rebase();
     for (uint8_t i = 0; i < 8; ++i) link->setThresholds(i, enter_, exit_);
     log_fmt("node thresholds pushed: enter=%u exit=%u\n", enter_, exit_);
   }

@@ -363,9 +363,13 @@ inline Response dispatch(const Request& req, Backend& backend) {
   if (!std::strcmp(path, "/api/set_frequency")) {
     if (!p.has("frequency")) return detail::errorResponse(400, "missing_frequency");
     long mhz = 0;
-    if (!p.getInt("frequency", kSeatFreqMin, kSeatFreqMax, &mhz) ||
-        !backend.setFrequency(static_cast<uint16_t>(mhz))) {
+    if (!p.getInt("frequency", kSeatFreqMin, kSeatFreqMax, &mhz)) {
       return detail::errorResponse(400, "invalid_frequency");
+    }
+    // A valid frequency the link could not deliver is a link problem, not a
+    // bad parameter: the same 409 the seat variant answers.
+    if (!backend.setFrequency(static_cast<uint16_t>(mhz))) {
+      return detail::errorResponse(409, "link_not_c5");
     }
     w.ch('{');
     w.kv("status", "frequency_set");

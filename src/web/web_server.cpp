@@ -84,12 +84,6 @@ void WebServerManager::begin(SettingsManager* settingsManager) {
                 (unsigned)spiffs_total_bytes(), (unsigned)spiffs_used_bytes());
     }
 
-    mdns_init();
-    mdns_hostname_set(MDNS_HOSTNAME);
-    mdns_instance_name_set("StarForge");
-    mdns_service_add(nullptr, "_http", "_tcp", WEB_SERVER_PORT, nullptr, 0);
-    log_fmt("mDNS responder started: %s.local\n", MDNS_HOSTNAME);
-
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_SERVER_PORT;
     // One handler per read endpoint plus one per POST action in the registry;
@@ -102,6 +96,16 @@ void WebServerManager::begin(SettingsManager* settingsManager) {
     if (httpd_start(&_server, &config) != ESP_OK) {
         log_line("ERROR: HTTP server failed to start");
         return;
+    }
+
+    // mDNS advertises port 80: start it only now that something is listening, and
+    // say so only if every call actually succeeded.
+    if (mdns_init() == ESP_OK && mdns_hostname_set(MDNS_HOSTNAME) == ESP_OK &&
+        mdns_instance_name_set("StarForge") == ESP_OK &&
+        mdns_service_add(nullptr, "_http", "_tcp", WEB_SERVER_PORT, nullptr, 0) == ESP_OK) {
+        log_fmt("mDNS responder started: %s.local\n", MDNS_HOSTNAME);
+    } else {
+        log_line("WARNING: mDNS failed to start (the web UI still works on the IP)");
     }
 
     // Files and reads.

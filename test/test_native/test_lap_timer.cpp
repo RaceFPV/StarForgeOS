@@ -148,3 +148,18 @@ void test_lap_peak_is_recorded_with_the_lap(void) {
     TEST_ASSERT_EQUAL_UINT8(1, z.historyPeaks(zp, 4));
     TEST_ASSERT_EQUAL_UINT8(0, zp[0]);
 }
+
+void test_lap_rebase_lets_a_rebooted_node_clock_count_again(void) {
+    sf::LapTimer t;
+    uint16_t ms = 0;
+    t.onCrossing(60000 * kMs, true, kMinLap);                          // baseline at 60 s
+    TEST_ASSERT_TRUE(t.onCrossing(66000 * kMs, true, kMinLap, &ms));   // 6.0 s lap
+    // The node rebooted; its next crossing is "earlier" than the baseline.
+    TEST_ASSERT_FALSE(t.onCrossing(1000 * kMs, true, kMinLap, &ms));
+    t.rebase();
+    TEST_ASSERT_FALSE(t.onCrossing(2000 * kMs, true, kMinLap, &ms));   // new baseline
+    TEST_ASSERT_TRUE(t.onCrossing(9000 * kMs, true, kMinLap, &ms));    // 7.0 s lap
+    TEST_ASSERT_EQUAL_UINT16(7000, ms);
+    TEST_ASSERT_EQUAL_UINT16(2, t.laps());                            // history survived
+    TEST_ASSERT_EQUAL_UINT16(6000, t.bestMs());
+}

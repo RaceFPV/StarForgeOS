@@ -13,6 +13,11 @@ void test_bands_step_from_off_raceband(void);
 void test_bands_names(void);
 void test_bands_hd_band(void);
 
+// wifi ap settings
+void test_wifi_ap_ssid_is_prefix_plus_mac(void);
+void test_wifi_ap_defaults_are_open(void);
+void test_wifi_ap_password_rules(void);
+
 // board pin maps (one TU per board)
 void test_board_pins_esp32_s3_touch(void);
 void test_board_pins_jc2432w328c(void);
@@ -108,6 +113,10 @@ void test_web_contract_global_wrappers_exist(void);
 void test_frame_crc16_check_value(void);
 void test_frame_encode_layout(void);
 void test_frame_encode_refuses_bad_input(void);
+void test_frame_decode_levels_rejects_impossible_count(void);
+void test_lap_rebase_lets_a_rebooted_node_clock_count_again(void);
+void test_c5mk_smoother_clock_reset_is_handled(void);
+void test_web_json_isbandname_accepts_hd(void);
 void test_frame_decoder_roundtrip_byte_at_a_time(void);
 void test_frame_decoder_resyncs_after_junk(void);
 void test_frame_decoder_rejects_bad_crc_then_finds_next(void);
@@ -214,6 +223,10 @@ int main(int, char**) {
     RUN_TEST(test_frame_crc16_check_value);
     RUN_TEST(test_frame_encode_layout);
     RUN_TEST(test_frame_encode_refuses_bad_input);
+    RUN_TEST(test_frame_decode_levels_rejects_impossible_count);
+    RUN_TEST(test_lap_rebase_lets_a_rebooted_node_clock_count_again);
+    RUN_TEST(test_c5mk_smoother_clock_reset_is_handled);
+    RUN_TEST(test_web_json_isbandname_accepts_hd);
     RUN_TEST(test_frame_decoder_roundtrip_byte_at_a_time);
     RUN_TEST(test_frame_decoder_resyncs_after_junk);
     RUN_TEST(test_frame_decoder_rejects_bad_crc_then_finds_next);
@@ -240,5 +253,8 @@ int main(int, char**) {
     RUN_TEST(test_board_pins_esp32dev);
     RUN_TEST(test_board_pins_esp32_c6);
     RUN_TEST(test_board_pins_esp32_c3);
+    RUN_TEST(test_wifi_ap_ssid_is_prefix_plus_mac);
+    RUN_TEST(test_wifi_ap_defaults_are_open);
+    RUN_TEST(test_wifi_ap_password_rules);
     return UNITY_END();
 }

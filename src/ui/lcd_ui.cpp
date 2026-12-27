@@ -65,14 +65,11 @@ bool LcdUI::begin() {
     // Initialize display (board-specific)
     log_line("LCD: Initializing display...");
     
-    LcdPanelPins pins = {};
-#if defined(BOARD_ESP32_S3_TOUCH)
-    pins = {38, 40, 39, 45, 42, -1, 80000000, true};
-    log_line("LCD: ST7789 on ESP32-S3");
-#else
-    pins = {13, 12, 14, 15, 2, -1, 40000000, false};
-    log_line("LCD: ST7789");
-#endif
+    // Panel pins come from the board's LCD block in config.h.
+    LcdPanelPins pins = {LCD_PANEL_MOSI, LCD_PANEL_MISO, LCD_PANEL_SCLK, LCD_PANEL_CS,
+                         LCD_PANEL_DC, LCD_PANEL_RST, LCD_PANEL_HZ, LCD_PANEL_INVERT != 0};
+    log_fmt("LCD: ST7789 SPI %u Hz%s\n", (unsigned)LCD_PANEL_HZ,
+            LCD_PANEL_INVERT ? " inverted" : "");
     if (!lcd_panel_begin(&pins)) {
         log_line("ERROR: display init failed");
         return false;
@@ -933,6 +930,9 @@ void LcdUI::startCountdown() {
     lv_obj_set_style_border_width(countdown_overlay, 0, 0);
     lv_obj_set_style_pad_all(countdown_overlay, 0, 0);
     lv_obj_clear_flag(countdown_overlay, LV_OBJ_FLAG_SCROLLABLE);
+    // Let taps through: a clickable full-screen overlay hid the STOP button, so
+    // the countdown could not be cancelled.
+    lv_obj_clear_flag(countdown_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_move_foreground(countdown_overlay);  // Bring to front
     
     // Create countdown label (large centered text)

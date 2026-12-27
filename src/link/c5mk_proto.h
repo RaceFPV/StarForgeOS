@@ -387,6 +387,12 @@ class SeatSmoother {
   // untuned sentinel 1).
   uint8_t push(uint16_t raw10, uint32_t sampleUs) {
     if (raw10 > 1023) raw10 = 1023;
+    // A daughterboard reboot restarts its microsecond clock. Without this the
+    // delta goes hugely negative and every sample is ignored, freezing the
+    // level for good - start a fresh window instead.
+    if (count_ != 0 && static_cast<int32_t>(sampleUs - last_push_us_) < -100000) {
+      reset();
+    }
     if (count_ == 0 ||
         static_cast<int32_t>(sampleUs - last_push_us_) >= static_cast<int32_t>(kStepUs)) {
       buf_[head_] = raw10;

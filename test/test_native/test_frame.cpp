@@ -53,6 +53,21 @@ void test_frame_encode_refuses_bad_input(void) {
   // Exactly the right size is accepted.
   uint8_t exact[sflink::HEADER_LEN + 2 + 2];
   TEST_ASSERT_EQUAL_UINT(sizeof(exact), sflink::encode(sflink::T_LEVELS, 0, payload, 2, exact, sizeof(exact)));
+  // Non-zero length with a null payload is refused, not CRC'd from stack garbage.
+  TEST_ASSERT_EQUAL_UINT(0, sflink::encode(sflink::T_LEVELS, 0, nullptr, 2, exact, sizeof(exact)));
+}
+
+void test_frame_decode_levels_rejects_impossible_count(void) {
+  uint8_t levels[8] = {0};
+  // count 128: 1 + 2*128 wraps a uint8_t to 1, so a 1-byte payload used to pass.
+  const uint8_t wrap[1] = {128};
+  TEST_ASSERT_EQUAL_INT(-1, sflink::decodeLevels(wrap, 1, levels));
+  // more entries than the 8 seats the buffer holds
+  uint8_t nine[1 + 9 * 2] = {9};
+  TEST_ASSERT_EQUAL_INT(-1, sflink::decodeLevels(nine, sizeof nine, levels));
+  // a payload shorter than its own count claims
+  const uint8_t short3[3] = {3, 0, 100};
+  TEST_ASSERT_EQUAL_INT(-1, sflink::decodeLevels(short3, sizeof short3, levels));
 }
 
 void test_frame_decoder_roundtrip_byte_at_a_time(void) {

@@ -56,6 +56,9 @@ inline uint16_t crc16(const uint8_t* data, size_t len) {
 inline size_t encode(uint8_t type, uint8_t seq, const uint8_t* payload, uint8_t len,
                      uint8_t* out, size_t cap) {
   if (len > MAX_PAYLOAD) return 0;
+  // A non-zero length with no payload used to be skipped by the memcpy below:
+  // the frame then carried uninitialised stack bytes with a valid-looking CRC.
+  if (len && !payload) return 0;
   const size_t total = HEADER_LEN + len + 2;
   if (cap < total) return 0;
 
@@ -250,7 +253,9 @@ inline bool decodePass(const uint8_t* p, uint8_t len, Pass* out) {
 inline int decodeLevels(const uint8_t* p, uint8_t len, uint8_t* levels) {
   if (!p || !levels || len < 1) return -1;
   const uint8_t count = p[0];
-  if (len < static_cast<uint8_t>(1 + count * 2)) return -1;
+  // Count explicitly: `1 + count * 2` truncated to uint8_t wrapped at count >= 128
+  // (128 -> 1), letting a one-byte payload pass and read stale bytes.
+  if (count > 8 || len < 1u + 2u * count) return -1;
   int valid = 0;
   for (uint8_t i = 0; i < count && i < 8; ++i) {
     const uint8_t seat = p[1 + i * 2];

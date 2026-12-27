@@ -33,7 +33,7 @@ struct FakeBackend : api::Backend {
   void clearLaps() override { ++clears; }
   bool setFrequency(uint16_t mhz) override {
     last_freq = mhz;
-    return true;
+    return link_up;
   }
   bool setSeatFrequency(uint8_t seat, uint16_t mhz) override {
     last_seat = seat;
@@ -219,6 +219,14 @@ void test_web_api_set_frequency(void) {
   // The node's window (5000..6000, LowRace included) is what the control takes.
   TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=5362", b).status);
   TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=6000", b).status);
+
+  // A valid frequency the link could not deliver is 409 link_not_c5, not 400
+  // invalid_frequency (the old code merged the two).
+  b.link_up = false;
+  r = post("/api/set_frequency", "frequency=5800", b);
+  TEST_ASSERT_EQUAL_INT(409, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"link_not_c5\"}", r.body.c_str());
+  b.link_up = true;
 }
 
 void test_web_api_set_seat_frequency(void) {

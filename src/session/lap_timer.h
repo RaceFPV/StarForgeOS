@@ -70,6 +70,10 @@ class LapTimer {
     return n;
   }
 
+  // A reconnected node restarts its clock, so its next crossing is "earlier"
+  // than the old baseline. Drop only the baseline: laps, best and history stay.
+  void rebase() { last_enter_us_ = 0; }
+
  private:
   bool step(uint32_t enter_us, bool armed, uint32_t min_lap_ms, uint16_t* lap_ms,
             uint8_t peak) {

@@ -289,3 +289,12 @@ void test_rssi_history_json(void) {
   api::Writer over(bigbuf, sizeof(bigbuf));
   TEST_ASSERT_FALSE(api::formatRssiHistory(big, 1500, over));
 }
+
+void test_web_json_isbandname_accepts_hd(void) {
+  TEST_ASSERT_TRUE(api::isBandName("HD"));
+  TEST_ASSERT_TRUE(api::isBandName("R"));
+  TEST_ASSERT_FALSE(api::isBandName("H"));
+  TEST_ASSERT_FALSE(api::isBandName("HD1"));
+  TEST_ASSERT_FALSE(api::isBandName(""));
+  TEST_ASSERT_FALSE(api::isBandName(nullptr));
+}

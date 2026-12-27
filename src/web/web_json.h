@@ -161,8 +161,7 @@ struct LapRow {
 // The first lap is measured from the race start, every later one from the lap
 // before it. A timestamp that predates the start (a lap that arrived before
 // the clock was set) clamps to 0 rather than wrapping to 4 294 967 295 ms.
-inline uint32_t lapTimeMs(uint32_t timestamp_ms, uint32_t previous_ms, bool first) {
-  if (first) return timestamp_ms >= previous_ms ? timestamp_ms - previous_ms : 0;
+inline uint32_t lapTimeMs(uint32_t timestamp_ms, uint32_t previous_ms) {
   return timestamp_ms >= previous_ms ? timestamp_ms - previous_ms : 0;
 }
 
@@ -176,9 +175,9 @@ inline size_t buildLapRows(const uint32_t* timestamps_ms, const uint8_t* peaks, 
     r.timestamp_ms = timestamps_ms[i];
     r.peak_rssi = peaks[i];
     if (i == 0) {
-      r.lap_time_ms = lapTimeMs(timestamps_ms[0], race_start_ms, true);
+      r.lap_time_ms = lapTimeMs(timestamps_ms[0], race_start_ms);
     } else {
-      r.lap_time_ms = lapTimeMs(timestamps_ms[i], timestamps_ms[i - 1], false);
+      r.lap_time_ms = lapTimeMs(timestamps_ms[i], timestamps_ms[i - 1]);
     }
   }
   return n;
@@ -229,9 +228,11 @@ inline bool formatSeatLaps(const SeatLapsView* seats, size_t count, Writer& w) {
 
 // "A".."L" and "HD", exactly as sf::bandName() spells them.
 inline bool isBandName(const char* name) {
-  if (!name || !name[0] || name[1]) return false;
+  if (!name || !name[0]) return false;
+  // Whole-string match: the first-character test this replaced rejected "HD"
+  // (two characters) even though the band table defines it.
   for (uint8_t b = 0; b < sf::kBandCount; ++b) {
-    if (name[0] == sf::bandName(b)[0]) return true;
+    if (std::strcmp(name, sf::bandName(b)) == 0) return true;
   }
   return false;
 }

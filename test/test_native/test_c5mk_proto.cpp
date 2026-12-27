@@ -199,3 +199,14 @@ void test_c5mk_pass_detector_hysteresis_and_peak(void) {
   TEST_ASSERT_EQUAL_UINT8(190, pass.peak);
   TEST_ASSERT_EQUAL_UINT32(470000u, pass.peak_us);    // midpoint of 450..490 ms
 }
+
+void test_c5mk_smoother_clock_reset_is_handled(void) {
+  c5mk::SeatSmoother sm;
+  // A live window: 1000 >> 2 = 250.
+  TEST_ASSERT_EQUAL_UINT8(250, sm.push(1000, 1000000));
+  // Inside the 3 ms step the level holds.
+  TEST_ASSERT_EQUAL_UINT8(250, sm.push(100, 1000400));
+  // The daughterboard reboots: its clock restarts near zero. That has to open a
+  // fresh window instead of freezing the smoother for good.
+  TEST_ASSERT_EQUAL_UINT8(25, sm.push(100, 50000));
+}
