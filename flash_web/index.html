@@ -94,44 +94,77 @@
   })();
 </script>
 <script>
-  // Anonymous flash statistics: the esp-web-tools dialog fires `state-changed`
-  // (bubbling) as it flashes. On finished/error one small beacon goes to the
-  // same-origin collector behind CloudFront (POST /e); the page also shows the
-  // running total from GET /stats. Version, chip and outcome only - nothing
-  // identifying the user or the board.
+  // Anonymous flash statistics. esp-web-tools v10 does not emit a DOM
+  // state-changed event: clicking the button appends an <ewt-install-dialog>
+  // element to <body>, and that element holds its progress in the
+  // _installState property (initializing / preparing / erasing / writing /
+  // finished / error, with manifest / chipFamily when known). Poll that
+  // element and send one beacon per flash, on finished or error, to the
+  // same-origin collector behind CloudFront (POST /e). The footer also shows
+  // the running total from GET /stats. Version, chip and outcome only -
+  // nothing identifying the user or the board.
   (function () {
     const statsEl = document.getElementById('stats');
-    let flashStarted = 0;
+    let started = 0;
+    let sent = false;
 
     function refreshStats() {
       fetch('stats', { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (s) {
           if (s && typeof s.total === 'number' && statsEl) {
-            statsEl.textContent = ' · ' + s.total + ' flash' + (s.total === 1 ? '' : 'es') + ' so far';
+            statsEl.textContent = ' \u00b7 ' + s.total + ' flash' + (s.total === 1 ? '' : 'es') + ' so far';
           }
         })
         .catch(function () {});
     }
 
-    document.addEventListener('state-changed', function (ev) {
-      const d = ev.detail || {};
-      if (d.state === 'initializing') { flashStarted = Date.now(); return; }
-      if (d.state !== 'finished' && d.state !== 'error') return;
+    function sendEvent(version, chip, outcome, error) {
+      if (sent) return;
+      sent = true;
       const body = {
-        version: (d.manifest && d.manifest.version) || currentVersion || '',
-        chip: d.chipFamily || 'ESP32-S3',
-        outcome: d.state === 'finished' ? 'finished' : 'error',
-        error: (d.state === 'error' && d.details && d.details.error) || '',
-        ms: flashStarted ? Date.now() - flashStarted : 0,
+        version: version || currentVersion || '',
+        chip: chip || 'ESP32-S3',
+        outcome: outcome,
+        error: error || '',
+        ms: started ? Date.now() - started : 0,
       };
       try {
         navigator.sendBeacon('e', new Blob([JSON.stringify(body)], { type: 'text/plain' }));
       } catch (e) {}
-      flashStarted = 0;
       setTimeout(refreshStats, 1500);
+    }
+
+    function pollDialog() {
+      const dlg = document.querySelector('ewt-install-dialog');
+      if (!dlg) { sent = false; started = 0; return; }
+      const st = dlg._installState;
+      if (!st || !st.state) return;
+      if (st.state === 'initializing' || st.state === 'preparing' || st.state === 'erasing') {
+        if (sent) { sent = false; started = 0; }   // a new flash started
+        if (!started) started = Date.now();
+        return;
+      }
+      if (st.state === 'finished' || st.state === 'error') {
+        const manifest = st.manifest || dlg._manifest || null;
+        const version = (manifest && manifest.version) || currentVersion || '';
+        const chip = st.chipFamily || (st.build && st.build.chipFamily) || 'ESP32-S3';
+        const err = st.state === 'error' && st.details && st.details.error ? st.details.error : '';
+        sendEvent(version, chip, st.state === 'finished' ? 'finished' : 'error', err);
+      }
+    }
+
+    // Forward compatibility: if a later esp-web-tools emits the DOM
+    // state-changed event, take it too (sendEvent dedupes).
+    document.addEventListener('state-changed', function (ev) {
+      const d = ev.detail || {};
+      if (d.state === 'initializing') { started = Date.now(); return; }
+      if (d.state !== 'finished' && d.state !== 'error') return;
+      sendEvent((d.manifest && d.manifest.version) || '', d.chipFamily, d.state,
+                (d.state === 'error' && d.details && d.details.error) || '');
     });
 
+    setInterval(pollDialog, 250);
     refreshStats();
   })();
 </script>
