@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Pilots** | 1–8 · per-seat RSSI · per-seat lap timing |
-| **Bands** | A · B · E · F · Raceband · LowRace |
+| **Bands** | any 5.8 GHz channel — analog presets included, HDZero · Walksnail · DJI are just frequencies |
 | **Screens** | touchscreen on S3 Touch and CYD · every board has the web UI |
 | **Lap calls** | browser speech — no app, no speaker wiring |
 | **Receiver** | ESP32-C5 daughterboard running [starforge-legacy](https://github.com/RaceFPV/starforge-legacy) |
