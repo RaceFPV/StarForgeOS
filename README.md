@@ -19,26 +19,31 @@
 
 **Want a fully assembled version?** Pre-built boards are available at [racefpv.io](https://racefpv.io)
 
-1. Flash the host: `StarForge-esp32-s3-touch.zip` from the latest release (or `pio run -e esp32-s3-touch --target upload`)
+1. Flash the host for your board (see [Supported boards](#-supported-boards-4x)): the browser flasher for the S3 Touch, or `pio run -e <env> -t upload`
 2. Flash the daughterboard with starforge-legacy — [four wires and two flashes](docs/C5_DAUGHTERBOARD.md)
 3. Power on, connect to WiFi network "SFOS-XXXX", open http://sfos.local
 4. Tap a pilot tile (or use the page), pick frequencies, start racing
 
 ## 📋 Supported boards (4.x)
-StarForgeOS 4.x drives an **ESP32-C5 daughterboard** (starforge-legacy) on these ESP32 host boards. Each board page has a wiring diagram and pin table: [docs/boards/](docs/boards/README.md).
 
-| Board | env | Screen | Battery | C5 link TX/RX | C5 EN/IO9 |
-|---|---|---|---|---|---|
-| [Waveshare ESP32-S3-Touch-LCD-2](docs/boards/esp32-s3-touch.md) | `esp32-s3-touch` | 2.0" ST7789 240x320 | yes | 43 / 44 | 17 / 18 |
-| [JC2432W328C (CYD)](docs/boards/jc2432w328c.md) | `jc2432w328c` | 2.8" ST7789 240x320 | yes | 16 / 17 | 4 / 21 |
-| [ESP32-S3-DevKitC-1](docs/boards/esp32-s3.md) | `esp32-s3` | - | - | 11 / 12 | 10 / 4 |
-| [LilyGo T-Energy (ESP32-S3)](docs/boards/esp32-s3-t-energy.md) | `esp32-s3-t-energy` | - | yes | 5 / 6 | 7 / 4 |
-| [Generic ESP32 DevKit (ESP32-WROOM-32)](docs/boards/esp32dev.md) | `esp32dev` | - | - | 23 / 18 | 5 / 4 |
-| [ESP32-C6 (any devkit)](docs/boards/esp32-c6.md) | `esp32-c6` | - | - | 6 / 7 | 4 / 5 |
-| [ESP32-C3 (SuperMini / DevKit)](docs/boards/esp32-c3.md) | `esp32-c3` | - | - | 6 / 7 | 4 / 3 |
+StarForgeOS 4.x drives an **ESP32-C5 daughterboard** (starforge-legacy) from these ESP32 host boards.
+Click a board for its wiring diagram, pin table and build steps.
 
-**Dropped at 4.0:** RX5808 / NovaCore support, `esp32-s2`, `esp32dev-2mb`, `nuclearcounter`, `esp32-c3-zero`, `esp32-c3-supermini`. RX5808 owners: use [v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2.0) (`release/3.2`).
+| Board | Screen |
+|---|---|
+| [Waveshare ESP32-S3-Touch-LCD-2](docs/boards/esp32-s3-touch.md) | ✅ |
+| [JC2432W328C (CYD)](docs/boards/jc2432w328c.md) | ✅ |
+| [ESP32-S3-DevKitC-1](docs/boards/esp32-s3.md) | — |
+| [LilyGo T-Energy (ESP32-S3)](docs/boards/esp32-s3-t-energy.md) | — |
+| [ESP32 DevKit (ESP32-WROOM-32)](docs/boards/esp32dev.md) | — |
+| [ESP32-C6](docs/boards/esp32-c6.md) | — |
+| [ESP32-C3 (SuperMini / DevKit)](docs/boards/esp32-c3.md) | — |
 
+No screen? Every board still has the full web UI at `http://sfos.local`.
+
+**Dropped at 4.0:** RX5808 / NovaCore support, `esp32-s2`, `esp32dev-2mb`, `nuclearcounter`,
+`esp32-c3-zero`, `esp32-c3-supermini`. RX5808 owners: use
+[v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2.0) (`release/3.2`).
 
 ## 🔧 Technical Details
 

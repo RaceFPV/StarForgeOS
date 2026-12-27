@@ -20,8 +20,8 @@ for e in envs:
     for rel in ("docs/boards/%s.md" % e, "docs/wiring/%s.svg" % e):
         if not os.path.exists(os.path.join(ROOT, rel)):
             errs.append("missing " + rel)
-    if ("`%s`" % e) not in readme:
-        errs.append("README matrix has no row for " + e)
+    if ("docs/boards/%s.md" % e) not in readme:
+        errs.append("README matrix has no link to docs/boards/%s.md" % e)
 
 boards = {f[:-3] for f in os.listdir(os.path.join(ROOT, "docs/boards")) if f.endswith(".md")} - {"README"}
 for extra in sorted(boards - set(envs)):
