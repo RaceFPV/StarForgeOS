@@ -40,6 +40,12 @@
 
 ## 💾 Flashing Firmware
 
+### 🌐 Browser flasher (recommended)
+
+Open **https://racefpv.github.io/StarForgeOS/**, click *Connect & flash* and pick the board's serial port.
+Desktop Chrome or Edge only (WebSerial) — nothing to install. The site is built from `flash_web/` and
+published on every release by `.github/workflows/flash-site.yml`.
+
 ### ⚙️ PlatformIO
 
 ```bash

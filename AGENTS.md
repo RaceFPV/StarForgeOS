@@ -135,14 +135,18 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
   the "version x.y.z" line in `README.md`. Bump both in the same commit;
   `4.0.0-alpha.N` style pre-releases are tagged `v4.0.0-alpha.N`.
 - Publishing a GitHub release triggers `build.yml` (the esp32-s3-touch zip) and
-  `build-flasher.yml` (desktop flash tool). Check the asset list and `strings` a
-  shipped `firmware.bin` for the new version.
+  `flash-site.yml` (rebuilds the browser flasher on GitHub Pages from that
+  release's zip). Check the asset list and `strings` a shipped `firmware.bin`
+  for the new version.
+- The flasher is `flash_web/` (esp-web-tools over WebSerial, static, no
+  Electron); `make_manifest.py` writes `manifests/<tag>.json` + `versions.json`
+  from `firmware/<tag>/`. Pages must be set to "GitHub Actions" as its source.
 - `main` → 4.x is the C5-only line. `release/3.2` is the frozen RX5808 line
   (cut at v3.2.0); RX5808 fixes go there, tags `v3.2.<n>`, never merged back.
   Full process: `docs/RELEASING.md`.
 - CI: `ci-build.yml` builds `esp32-s3-touch` on push to `main`, `develop` and
   `release/*`; `native-tests.yml` runs the host suite on the same events;
-  `build.yml` / `build-flasher.yml` run on `release: published`.
+  `build.yml` / `flash-site.yml` run on `release: published`.
 
 ## Don't
 
