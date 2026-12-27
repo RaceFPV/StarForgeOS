@@ -30,22 +30,22 @@ RX5808 owners: [v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2
 
 ## 🛠️ Quick Start
 
-1. **Flash the host** — browser flasher for the S3 Touch (below), or `pio run -e <env> -t upload`.
-2. **Wire the C5 daughterboard** — [four wires](docs/C5_DAUGHTERBOARD.md), then flash starforge-legacy.
+1. **Flash the host** — [browser flasher](https://starforge.racefpv.io/), Device → **StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2**.
+2. **Wire the C5 daughterboard** — [four wires](docs/C5_DAUGHTERBOARD.md), then flash it from the same flasher: Device → **starforge-legacy — C5 daughterboard** (the C5's own USB-C, unplugged from the host).
 3. **Power on** → join `SFOS-XXXX` → open [http://sfos.local](http://sfos.local) → pick a pilot and frequencies → race.
 
 Pre-built boards: [racefpv.io](https://racefpv.io)
 
 ## 💾 Flashing
 
-**Browser flasher (S3 Touch):** <https://starforge.racefpv.io/> — *Connect & flash*, pick the port, done. Desktop Chrome or Edge only (WebSerial).
+Everything is flashed from the browser at **<https://starforge.racefpv.io/>** — nothing to install, no Electron. Desktop **Chrome or Edge** only (WebSerial):
 
-**PlatformIO (any board):**
+| Device | In the flasher | USB |
+|---|---|---|
+| StarForgeOS host | Device → *StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2* | the host's USB-C |
+| C5 daughterboard (starforge-legacy) | Device → *starforge-legacy — C5 daughterboard* (Seeed XIAO ESP32-C5) | the C5's own USB-C, unplugged from the host |
 
-```bash
-pio run -e <env> -t upload      # firmware
-pio run -e <env> -t uploadfs    # web interface (SPIFFS) — needed too
-```
+Pick the version, hit *Connect & flash*, choose the serial port. Other boards in the table above build with PlatformIO — see their board page.
 
 ## 🧪 Testing (for developers)
 

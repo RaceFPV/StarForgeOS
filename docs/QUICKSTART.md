@@ -5,18 +5,19 @@ StarForgeOS 4.x needs two boards: a **Waveshare ESP32-S3-Touch-LCD-2** host and 
 
 ## 1. Flash the host
 
-```bash
-pio run -e esp32-s3-touch --target upload      # firmware
-pio run -e esp32-s3-touch --target uploadfs    # web page (SPIFFS)
-```
-
-Or use the `StarForge-esp32-s3-touch.zip` from the release: `bootloader.bin` @ 0x0,
-`partitions.bin` @ 0x8000, `firmware.bin` @ 0x10000, `spiffs.bin` @ 0x290000.
+Plug the host in over USB-C and flash it from the browser:
+<https://starforge.racefpv.io/> — Device → **StarForgeOS host — Waveshare
+ESP32-S3-Touch-LCD-2**, pick the version, *Connect & flash* (desktop Chrome or
+Edge; WebSerial is not in Firefox or Safari). It writes `bootloader.bin` @ 0x0,
+`partitions.bin` @ 0x8000, `firmware.bin` @ 0x10000 and `spiffs.bin` (the web
+page) @ 0x290000.
 
 ## 2. Wire and flash the daughterboard
 
 Four wires (3V3, GND, TX, RX) between the host's GPIO43/44 and the C5's UART pins.
-See [C5_DAUGHTERBOARD.md](C5_DAUGHTERBOARD.md).
+See [C5_DAUGHTERBOARD.md](C5_DAUGHTERBOARD.md). Then flash the C5 from the same
+flasher: unplug it from the host, connect its own USB-C, Device →
+**starforge-legacy — C5 daughterboard**, *Connect & flash*.
 
 ## 3. Power on and connect
 
