@@ -60,7 +60,7 @@ class ReceiverRouter {
   SfLink* link() { return &link_; }
 
  private:
-  static constexpr uint32_t PROBE_WINDOW_MS = 1500;
+  // The probe window (1500 ms) is rx::kProbeWindowMs in link/receiver_policy.h.
 
   void settle(ReceiverSource src, const char* why);
 

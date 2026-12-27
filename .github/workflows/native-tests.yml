@@ -5,14 +5,14 @@ name: Native Tests
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main, develop, 'release/*' ]
     paths:
       - 'src/**'
       - 'test/test_native/**'
       - 'platformio.ini'
       - '.github/workflows/native-tests.yml'
   pull_request:
-    branches: [ main, develop ]
+    branches: [ main, develop, 'release/*' ]
   workflow_dispatch:
 
 concurrency:

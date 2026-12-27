@@ -1,0 +1,146 @@
+#include <unity.h>
+
+#include <cstring>
+
+#include "web/race_export.h"
+
+namespace {
+
+api::ExportView smallView(void) {
+  static const api::ExportLap laps[] = {
+      {1, 15000, 5000, 210},
+      {2, 21100, 6100, 198},
+  };
+  static const api::RssiRow rssi[] = {{0, 118}, {20, 121}, {40, 255}};
+  api::ExportView v;
+  v.firmware = "3.1.2";
+  v.race_start_ms = 10000;
+  v.enter_rssi = 128;
+  v.exit_rssi = 122;
+  v.frequency_mhz = 5800;
+  v.racing = false;
+  v.seat_count = 8;
+  v.selected_seat = 2;
+  v.laps = laps;
+  v.lap_count = 2;
+  v.rssi = rssi;
+  v.rssi_count = 3;
+  v.rssi_total = 3;
+  return v;
+}
+
+}  // namespace
+
+void test_export_json_shape(void) {
+  const api::ExportView v = smallView();
+  char buf[1024];
+  api::Writer w(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatExportJson(v, w));
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"metadata\":{\"exportVersion\":\"1.0\",\"source\":\"StarForgeOS\",\"firmware\":\"3.1.2\","
+      "\"clock\":\"uptime_ms\",\"raceStartMs\":10000,\"enterThreshold\":128,\"exitThreshold\":122,"
+      "\"frequency\":5800,\"racing\":false,\"seatCount\":8,\"selectedSeat\":2,\"lapCount\":2,"
+      "\"rssiSampleCount\":3,\"rssiSampleTotal\":3},"
+      "\"laps\":[{\"lapNumber\":1,\"timestamp\":15000,\"lapTime\":5000,\"peakRSSI\":210},"
+      "{\"lapNumber\":2,\"timestamp\":21100,\"lapTime\":6100,\"peakRSSI\":198}],"
+      "\"rssiHistory\":[{\"timestamp\":0,\"rssi\":118},{\"timestamp\":20,\"rssi\":121},"
+      "{\"timestamp\":40,\"rssi\":255}]}",
+      buf);
+}
+
+void test_export_csv_shape(void) {
+  const api::ExportView v = smallView();
+  char buf[1024];
+  api::Writer w(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatExportCsv(v, w));
+  TEST_ASSERT_EQUAL_STRING(
+      "StarForgeOS Race Data Export\n"
+      "Firmware,3.1.2\n"
+      "Clock,uptime_ms\n"
+      "Race Start (ms),10000\n"
+      "Enter Threshold,128\n"
+      "Exit Threshold,122\n"
+      "Frequency,5800 MHz\n"
+      "Seats,8\n"
+      "Laps,2\n"
+      "RSSI Samples,3\n"
+      "\n"
+      "LAP DATA\n"
+      "Lap Number,Timestamp (ms),Lap Time (ms),Peak RSSI\n"
+      "1,15000,5000,210\n"
+      "2,21100,6100,198\n"
+      "\n"
+      "RSSI HISTORY\n"
+      "Timestamp,RSSI\n"
+      "0,118\n"
+      "20,121\n"
+      "40,255\n",
+      buf);
+}
+
+void test_export_empty_is_still_valid(void) {
+  api::ExportView v;
+  v.firmware = nullptr;  // no version known -> "unknown", not a null deref
+  v.enter_rssi = 120;
+  v.exit_rssi = 100;
+  char buf[512];
+  api::Writer w(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatExportJson(v, w));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"firmware\":\"unknown\""));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"laps\":[],\"rssiHistory\":[]}"));
+  api::Writer c(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatExportCsv(v, c));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "LAP DATA\nLap Number,Timestamp (ms),Lap Time (ms),Peak RSSI\n\nRSSI HISTORY"));
+}
+
+// The handler's caps (MAX_LAPS_STORED laps, and as many samples as the 32 KB
+// response buffer can actually carry) have to fit with room to spare.
+void test_export_full_size_fits(void) {
+  static api::ExportLap laps[50];
+  for (int i = 0; i < 50; ++i) laps[i] = {static_cast<uint16_t>(i + 1), 4000000000u, 65535, 255};
+  static api::RssiRow rssi[1500];
+  for (int i = 0; i < 1500; ++i) rssi[i] = {4000000000u, 255};
+
+  static char buf[32768];
+  const size_t fit = api::maxExportSamples(sizeof(buf), 50);
+  TEST_ASSERT_TRUE(fit > 700);
+  TEST_ASSERT_TRUE(fit < 1000);
+
+  api::ExportView v;
+  v.firmware = "3.1.2";
+  v.race_start_ms = 4294967295u;
+  v.enter_rssi = 255;
+  v.exit_rssi = 254;
+  v.frequency_mhz = 65535;
+  v.seat_count = 8;
+  v.laps = laps;
+  v.lap_count = 50;
+  v.rssi = rssi;
+  v.rssi_count = fit;
+  v.rssi_total = 1500;
+
+  api::Writer w(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatExportJson(v, w));
+  TEST_ASSERT_TRUE(w.ok());
+  TEST_ASSERT_TRUE(w.size() < sizeof(buf));
+
+  // 1000 samples was the first guess and does not fit: fail rather than truncate.
+  v.rssi_count = 1000;
+  api::Writer over(buf, sizeof(buf));
+  TEST_ASSERT_FALSE(api::formatExportJson(v, over));
+  TEST_ASSERT_FALSE(over.ok());
+
+  v.rssi_count = fit;
+  api::Writer c(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatExportCsv(v, c));
+  TEST_ASSERT_TRUE(c.size() < sizeof(buf));
+}
+
+void test_export_refuses_small_buffer(void) {
+  const api::ExportView v = smallView();
+  char buf[128];
+  api::Writer w(buf, sizeof(buf));
+  TEST_ASSERT_FALSE(api::formatExportJson(v, w));
+  TEST_ASSERT_FALSE(w.ok());
+  TEST_ASSERT_TRUE(strlen(buf) < sizeof(buf));
+}

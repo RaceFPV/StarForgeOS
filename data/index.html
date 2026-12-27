@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=18">
+    <link rel="stylesheet" href="/style.css?v=19">
 </head>
 <body>
     <div class="container">
@@ -46,11 +46,10 @@
                 <div class="config-row">
                     <div class="config-item">
                         <label for="bandSelect">FPV Band:</label>
+                        <!-- Filled from /api/get_channels: the firmware band table
+                             (config/bands.h) is the only copy of the names. -->
                         <select id="bandSelect" onchange="updateChannels()">
-                            <option value="Raceband">Raceband</option>
-                            <option value="Fatshark">Fatshark</option>
-                            <option value="Boscam_A">Boscam A</option>
-                            <option value="Boscam_E">Boscam E</option>
+                            <option value="">Loading...</option>
                         </select>
                     </div>
                     <div class="config-item">
@@ -111,8 +110,8 @@
             </div>
             <div class="controls">
                 <button id="audioToggle" onclick="toggleAudio()" class="btn btn-info active">🔊 Audio On</button>
-                <button onclick="testAudio()" class="btn btn-info">🔈 Test Audio</button>
-                <button onclick="downloadRaceData()" class="btn btn-info">📥 Download Race Data</button>
+                <button id="testAudioBtn" onclick="testAudio()" class="btn btn-info">🔈 Test Audio</button>
+                <button id="downloadBtn" onclick="downloadRaceData()" class="btn btn-info">📥 Download Race Data</button>
             </div>
         </div>
         
@@ -146,7 +145,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=18"></script>
+    <script src="/app.js?v=19"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

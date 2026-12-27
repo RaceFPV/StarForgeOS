@@ -1,5 +1,6 @@
 #include "battery_monitor.h"
 #include "config/config_globals.h"
+#include "hardware/battery_math.h"
 
 #include <cmath>
 
@@ -59,15 +60,13 @@ float BatteryMonitor::readVoltage() {
     uint16_t avg_adc = average_sum / BATTERY_SAMPLES;
 
     // PhobosLT method: map ADC (0-4095) to scaled value (0 to 33*scale) + offset
-    // scale = 2, so: hal_map(0-4095, 0, 66) + offset
-    // This accounts for 3.3V ref, 2:1 divider, and voltage drop compensation
-    // Use round() like PhobosLT does for better accuracy
-    uint8_t scaled = hal_map(round(avg_adc), 0, 4095, 0, 33 * (uint8_t)BATTERY_VOLTAGE_DIVIDER);
-    
+    // (see hardware/battery_math.h - the mapping has a host test).
+    int8_t offset = 0;
     #if defined(BATTERY_ADC_OFFSET)
-        scaled += BATTERY_ADC_OFFSET;  // Add calibration offset (e.g., +2 for T-Energy)
+        offset = BATTERY_ADC_OFFSET;  // Add calibration offset (e.g., +2 for T-Energy)
     #endif
-    
+    const int scaled = battery::adcToDeciVolts(avg_adc, (uint8_t)BATTERY_VOLTAGE_DIVIDER, offset);
+
     // Convert to voltage: scaled value is in 0.1V units (e.g., 42 = 4.2V)
     float battery_voltage = (float)scaled / 10.0;
 
@@ -77,11 +76,7 @@ float BatteryMonitor::readVoltage() {
 uint8_t BatteryMonitor::calculatePercentage(float voltage) {
     // Simple linear mapping (good enough for most LiPo cells)
     // For better accuracy, use a LiPo discharge curve lookup table
-    if (voltage >= BATTERY_MAX_VOLTAGE) return 100;
-    if (voltage <= BATTERY_MIN_VOLTAGE) return 0;
-
-    float percentage = ((voltage - BATTERY_MIN_VOLTAGE) / (BATTERY_MAX_VOLTAGE - BATTERY_MIN_VOLTAGE)) * 100.0;
-    return (uint8_t)percentage;
+    return battery::percentage(voltage, BATTERY_MIN_VOLTAGE, BATTERY_MAX_VOLTAGE);
 }
 
 #if defined(USB_DETECT_PIN)

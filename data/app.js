@@ -7,6 +7,8 @@ class RaceTimer {
         this.laps = [];
         this.currentStatus = {};
         this.audioEnabled = true;
+        this.audioInitialised = false;  // until /api/status reports audio_enabled
+        this.viewInitialised = false;   // until the stored view arrives in /api/status
         this.speechSynthesis = window.speechSynthesis;
         this.lastLapCount = null;  // Track last known lap count to avoid unnecessary /api/laps calls
 
@@ -15,18 +17,6 @@ class RaceTimer {
         this.maxHistory = 150; // 150 points for scrolling graph
         this.rssiCanvas = null;
         this.rssiCtx = null;
-
-        // Race data recording for export
-        this.raceData = {
-            rssiSamples: [],       // Full RSSI history with timestamps
-            laps: [],              // Lap data
-            startTime: null,       // Race start timestamp
-            endTime: null,         // Race end timestamp
-            enterThreshold: 120,   // Enter RSSI threshold
-            exitThreshold: 100,    // Exit RSSI threshold
-            frequency: 5800        // VTX frequency
-        };
-        this.recordingActive = false;
 
         this.initializeUI();
         this.initializeCanvas();
@@ -89,7 +79,21 @@ class RaceTimer {
         
         // Store channel data
         this.channelData = data.bands;
-        
+
+        // Build the band list from what the firmware actually has. The page used
+        // to carry its own four names (Raceband/Fatshark/Boscam_A/Boscam_E), so
+        // LowRace and Boscam B were unreachable from the web at all.
+        const names = Object.keys(this.channelData);
+        const keep = bandSelect.value;
+        bandSelect.innerHTML = '';
+        names.forEach((name) => {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            bandSelect.appendChild(option);
+        });
+        if (keep && names.indexOf(keep) >= 0) bandSelect.value = keep;
+
         // Populate channels for selected band
         const updateChannelOptions = (bandName) => {
             const channels = this.channelData[bandName] || [];
@@ -210,22 +214,6 @@ class RaceTimer {
         }
     }
     
-    handleMessage(data) {
-        switch (data.type) {
-            case 'status':
-                this.updateStatus(data);
-                break;
-            case 'lap':
-                this.addLap(data);
-                break;
-            case 'race_state':
-                this.updateRaceState(data);
-                break;
-            default:
-                console.log('Unknown message type:', data.type);
-        }
-    }
-    
 // ---- Multi-pilot (C5 daughterboard) ----------------------------------------
 // Rendered only when /api/status reports seat_count > 1, so a single-RX5808
 // build keeps exactly the page it has today.
@@ -342,8 +330,13 @@ renderSeats(data) {
             document.body.classList.remove('view-pilots');
             return;
         }
-        const saved = localStorage.getItem('sfos_view');
-        this.setView(saved === 'timer' ? 'timer' : 'pilots');
+        if (this.viewInitialised) return;
+        this.viewInitialised = true;
+        // The firmware remembers the choice (POST /api/view) and reports it in
+        // /api/status; localStorage is only a fallback for an older board.
+        const status = this.currentStatus || {};
+        const saved = status.view || localStorage.getItem('sfos_view');
+        this.setView(saved === 'timer' ? 'timer' : 'pilots', false);
     }
 
     selectSeatLocal(idx) {
@@ -355,7 +348,7 @@ renderSeats(data) {
         if (changed) this.applySeatConfig(idx);
     }
 
-    setView(name) {
+    setView(name, persist = true) {
         const pilots = name === 'pilots';
         document.body.classList.toggle('view-pilots', pilots);
         const a = document.getElementById('viewPilots');
@@ -365,6 +358,15 @@ renderSeats(data) {
         const panel = document.getElementById('seatsPanel');
         if (panel) panel.style.display = pilots ? '' : 'none';
         localStorage.setItem('sfos_view', pilots ? 'pilots' : 'timer');
+        if (persist) {
+            // One API action per click: the firmware keeps the choice across
+            // reboots and reports it back in /api/status.
+            fetch('/api/view', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'view=' + (pilots ? 'pilots' : 'timer')
+            }).catch(function () { /* the view still switches locally */ });
+        }
     }
 
     // Web-side selection: the firmware's selected seat is set by
@@ -476,23 +478,12 @@ renderSeats(data) {
             this.rssiHistory.shift();
         }
 
-        // Record RSSI sample with timestamp for race data export
-        if (this.recordingActive) {
-            this.raceData.rssiSamples.push({
-                timestamp: Date.now(),
-                rssi: rssiValue
-            });
-        }
-
-        // Update race data thresholds from current status
-        if (data.enter_rssi !== undefined) {
-            this.raceData.enterThreshold = data.enter_rssi;
-        }
-        if (data.exit_rssi !== undefined) {
-            this.raceData.exitThreshold = data.exit_rssi;
-        }
-        if (data.frequency !== undefined) {
-            this.raceData.frequency = data.frequency;
+        // Audio is a device setting now (POST /api/audio). Adopt what the board
+        // reports the first time, so the button matches after a reload.
+        if (!this.audioInitialised && typeof data.audio_enabled === 'boolean') {
+            this.audioInitialised = true;
+            this.audioEnabled = data.audio_enabled;
+            this.applyAudioUi();
         }
 
         // Update race state indicator
@@ -641,9 +632,6 @@ renderSeats(data) {
         // Update lastLapCount to match current count
         this.lastLapCount = laps.length;
 
-        // Update race data laps
-        this.raceData.laps = laps;
-
         this.updateLapDisplay();
     }
     
@@ -651,41 +639,9 @@ renderSeats(data) {
         // Clear laps and reset lap count tracking
         this.laps = [];
         this.lastLapCount = 0;
-        this.raceData.laps = [];
         this.updateLapDisplay();
     }
-    
-    addLap(lapData) {
-        this.laps.push(lapData);
-        // Update lastLapCount when lap is added via WebSocket
-        this.lastLapCount = this.laps.length;
-        this.updateLapDisplay();
-        this.updateLastLap(lapData);
-        
-        // Announce lap time if audio is enabled
-        if (this.audioEnabled && lapData.lap_time_ms > 0) {
-            this.announceLapTime(lapData);
-        }
-        
-        // Flash animation for new lap
-        setTimeout(() => {
-            const lapItems = document.querySelectorAll('.lap-item');
-            if (lapItems.length > 0) {
-                lapItems[0].classList.add('new-lap');
-                setTimeout(() => {
-                    lapItems[0].classList.remove('new-lap');
-                }, 1000);
-            }
-        }, 100);
-    }
-    
-    updateLastLap(lapData) {
-        const lastLapElement = document.getElementById('lastLap');
-        if (lastLapElement && lapData.lap_time_ms > 0) {
-            lastLapElement.textContent = this.formatTime(lapData.lap_time_ms);
-        }
-    }
-    
+
     updateLapDisplay() {
         const lapList = document.getElementById('laps');
         
@@ -693,6 +649,10 @@ renderSeats(data) {
         
         if (this.laps.length === 0) {
             lapList.innerHTML = '<div class="no-laps">No laps recorded yet</div>';
+            const bestCard = document.getElementById('bestLap');
+            const lastCard = document.getElementById('lastLap');
+            if (bestCard) bestCard.textContent = '--:--';
+            if (lastCard) lastCard.textContent = '--:--';
             return;
         }
         
@@ -700,6 +660,18 @@ renderSeats(data) {
         const validLaps = this.laps.filter(lap => lap.lap_time_ms > 0);
         const bestLap = validLaps.length > 0 ? 
             Math.min(...validLaps.map(lap => lap.lap_time_ms)) : null;
+
+        // Best Lap and Last Lap were only fed by the WebSocket-era addLap(),
+        // which HTTP polling never calls: both cards read "--:--" for a whole
+        // race. Write them here, on the poll that delivers the laps.
+        const bestCard = document.getElementById('bestLap');
+        if (bestCard) bestCard.textContent = bestLap ? this.formatTime(bestLap) : '--:--';
+        const last = this.laps[this.laps.length - 1];
+        const lastCard = document.getElementById('lastLap');
+        if (lastCard) {
+            lastCard.textContent = (last && last.lap_time_ms > 0)
+                ? this.formatTime(last.lap_time_ms) : '--:--';
+        }
         
         lapList.innerHTML = this.laps.slice().reverse().map((lap, index) => {
             const lapNumber = this.laps.length - index;
@@ -716,26 +688,6 @@ renderSeats(data) {
                 </div>
             `;
         }).join('');
-    }
-    
-    updateRaceState(data) {
-        this.raceActive = data.active;
-        
-        const startBtn = document.getElementById('startBtn');
-        const stopBtn = document.getElementById('stopBtn');
-        
-        if (startBtn) {
-            startBtn.disabled = this.raceActive;
-            // Update button text based on race state
-            if (this.raceActive) {
-                startBtn.textContent = 'Race started';
-            } else {
-                startBtn.textContent = '▶ Start Race';
-            }
-        }
-        if (stopBtn) {
-            stopBtn.disabled = !this.raceActive;
-        }
     }
     
     updateThresholdLines() {
@@ -952,180 +904,69 @@ renderSeats(data) {
         this.speechSynthesis.speak(utterance);
     }
     
+    // Audio On/Off is a device setting (POST /api/audio): the board remembers
+    // it and mutes its own lap announcements; the browser speech follows it.
     toggleAudio() {
         this.audioEnabled = !this.audioEnabled;
+        this.applyAudioUi();
+        fetch('/api/audio', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'enabled=' + (this.audioEnabled ? 1 : 0)
+        }).catch(function () { /* stays local until the next poll */ });
+    }
+
+    applyAudioUi() {
         const audioButton = document.getElementById('audioToggle');
         if (audioButton) {
-            audioButton.textContent = this.audioEnabled ? 'Audio On' : 'Audio Off';
+            audioButton.textContent = this.audioEnabled ? '🔊 Audio On' : '🔇 Audio Off';
             audioButton.classList.toggle('active', this.audioEnabled);
         }
     }
-    
-    sendCommand(command, data = {}) {
-        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-            this.socket.send(JSON.stringify({
-                command: command,
-                ...data
-            }));
-        } else {
-            console.warn('WebSocket not connected, cannot send command:', command);
+
+    // Test Audio: POST /api/audio/test plays the device tone (where the board
+    // has one) and the browser speaks a sample time.
+    testAudio() {
+        fetch('/api/audio/test', { method: 'POST' }).catch(function () {});
+        if (this.speechSynthesis) {
+            const utterance = new SpeechSynthesisUtterance('Audio test, lap time 1 minute 23 seconds');
+            utterance.rate = 1.2;
+            utterance.pitch = 1.0;
+            utterance.volume = 0.8;
+            this.speechSynthesis.speak(utterance);
         }
     }
     
-    requestInitialData() {
-        this.sendCommand('get_status');
-        this.sendCommand('get_laps');
-    }
-
-    startRecording() {
-        this.recordingActive = true;
-        this.raceData.startTime = Date.now();
-        this.raceData.rssiSamples = [];
-        this.raceData.laps = [];
-        console.log('Race recording started');
-    }
-
-    stopRecording() {
-        this.recordingActive = false;
-        this.raceData.endTime = Date.now();
-        console.log('Race recording stopped');
-    }
-
-    clearRecording() {
-        this.recordingActive = false;
-        this.raceData = {
-            rssiSamples: [],
-            laps: [],
-            startTime: null,
-            endTime: null,
-            enterThreshold: this.raceData.enterThreshold,
-            exitThreshold: this.raceData.exitThreshold,
-            frequency: this.raceData.frequency
-        };
-        console.log('Race recording cleared');
-    }
-
-    exportRaceDataJSON() {
-        const raceExport = {
-            metadata: {
-                exportVersion: '1.0',
-                exportDate: new Date().toISOString(),
-                raceStartTime: this.raceData.startTime ? new Date(this.raceData.startTime).toISOString() : null,
-                raceEndTime: this.raceData.endTime ? new Date(this.raceData.endTime).toISOString() : null,
-                raceDuration: this.raceData.startTime && this.raceData.endTime ?
-                    this.raceData.endTime - this.raceData.startTime : null,
-                deviceName: 'StarForge Race Timer',
-                enterThreshold: this.raceData.enterThreshold,
-                exitThreshold: this.raceData.exitThreshold,
-                frequency: this.raceData.frequency
-            },
-            laps: this.raceData.laps.map((lap, index) => ({
-                lapNumber: index + 1,
-                timestamp: lap.timestamp_ms,
-                lapTime: lap.lap_time_ms,
-                peakRSSI: lap.peak_rssi || lap.rssi_peak
-            })),
-            rssiHistory: this.raceData.rssiSamples.map(sample => ({
-                timestamp: sample.timestamp,
-                rssi: sample.rssi
-            }))
-        };
-
-        return JSON.stringify(raceExport, null, 2);
-    }
-
-    exportRaceDataCSV() {
-        let csv = 'StarForge Race Timer - Race Data Export\n';
-        csv += `Export Date,${new Date().toISOString()}\n`;
-        csv += `Race Start,${this.raceData.startTime ? new Date(this.raceData.startTime).toISOString() : 'N/A'}\n`;
-        csv += `Race End,${this.raceData.endTime ? new Date(this.raceData.endTime).toISOString() : 'N/A'}\n`;
-        csv += `Enter Threshold,${this.raceData.enterThreshold}\n`;
-        csv += `Exit Threshold,${this.raceData.exitThreshold}\n`;
-        csv += `Frequency,${this.raceData.frequency} MHz\n`;
-        csv += '\n';
-
-        csv += 'LAP DATA\n';
-        csv += 'Lap Number,Timestamp (ms),Lap Time (ms),Peak RSSI\n';
-        this.raceData.laps.forEach((lap, index) => {
-            csv += `${index + 1},${lap.timestamp_ms},${lap.lap_time_ms},${lap.peak_rssi || lap.rssi_peak}\n`;
-        });
-        csv += '\n';
-
-        csv += 'RSSI HISTORY\n';
-        csv += 'Timestamp,RSSI\n';
-        this.raceData.rssiSamples.forEach(sample => {
-            csv += `${sample.timestamp},${sample.rssi}\n`;
-        });
-
-        return csv;
-    }
-
+    // Download Race Data: the board builds the export (GET /api/race_export) -
+    // laps plus its own 50 Hz RSSI history, in the same JSON/CSV shape the
+    // page used to assemble in the browser.
     async downloadRaceData(format = 'both') {
-        if (this.raceData.rssiSamples.length === 0 && this.raceData.laps.length === 0) {
-            alert('No race data to download. Start a race and collect some data first.');
-            return;
-        }
-
-        // Fetch high-resolution RSSI history from ESP32 (if available)
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
         try {
-            const rssiHistoryResponse = await fetch('/api/rssi_history');
-            if (rssiHistoryResponse.ok) {
-                const rssiHistory = await rssiHistoryResponse.json();
-                if (rssiHistory.samples && rssiHistory.samples.length > 0) {
-                    // Merge ESP32 high-res data with browser data
-                    // ESP32 uses relative timestamps (ms since race start)
-                    // Browser uses absolute timestamps
-                    const raceStartTime = this.raceData.startTime || Date.now();
-
-                    // Convert ESP32 samples to browser format
-                    const esp32Samples = rssiHistory.samples.map(s => ({
-                        timestamp: raceStartTime + s.t,
-                        rssi: s.r
-                    }));
-
-                    // Merge and sort by timestamp
-                    const allSamples = [...this.raceData.rssiSamples, ...esp32Samples];
-                    allSamples.sort((a, b) => a.timestamp - b.timestamp);
-
-                    // Remove duplicates (keep ESP32 data when timestamps are close)
-                    const mergedSamples = [];
-                    for (let i = 0; i < allSamples.length; i++) {
-                        if (i === 0 || Math.abs(allSamples[i].timestamp - allSamples[i-1].timestamp) > 10) {
-                            mergedSamples.push(allSamples[i]);
-                        }
-                    }
-
-                    this.raceData.rssiSamples = mergedSamples;
-                    console.log(`Merged ${esp32Samples.length} ESP32 samples with ${this.raceData.rssiSamples.length} browser samples`);
-                }
+            if (format === 'json' || format === 'both') {
+                const r = await fetch('/api/race_export?format=json');
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                this.saveBlob(await r.text(), 'application/json', `starforge-race-${stamp}.json`);
             }
-        } catch (error) {
-            console.warn('Could not fetch ESP32 RSSI history, using browser data only:', error);
+            if (format === 'csv' || format === 'both') {
+                const r = await fetch('/api/race_export?format=csv');
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                this.saveBlob(await r.text(), 'text/csv', `starforge-race-${stamp}.csv`);
+            }
+        } catch (e) {
+            console.error('Race export failed:', e);
+            alert('Could not download race data: ' + e.message);
         }
+    }
 
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
-
-        if (format === 'json' || format === 'both') {
-            const jsonData = this.exportRaceDataJSON();
-            const jsonBlob = new Blob([jsonData], { type: 'application/json' });
-            const jsonUrl = URL.createObjectURL(jsonBlob);
-            const jsonLink = document.createElement('a');
-            jsonLink.href = jsonUrl;
-            jsonLink.download = `starforge-race-${timestamp}.json`;
-            jsonLink.click();
-            URL.revokeObjectURL(jsonUrl);
-        }
-
-        if (format === 'csv' || format === 'both') {
-            const csvData = this.exportRaceDataCSV();
-            const csvBlob = new Blob([csvData], { type: 'text/csv' });
-            const csvUrl = URL.createObjectURL(csvBlob);
-            const csvLink = document.createElement('a');
-            csvLink.href = csvUrl;
-            csvLink.download = `starforge-race-${timestamp}.csv`;
-            csvLink.click();
-            URL.revokeObjectURL(csvUrl);
-        }
+    saveBlob(data, type, name) {
+        const blob = new Blob([data], { type });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        URL.revokeObjectURL(url);
     }
 }
 
@@ -1221,11 +1062,6 @@ function startRace() {
         await new Promise(resolve => setTimeout(resolve, 500));
         document.body.removeChild(overlay);
         
-        // Start recording race data
-        if (raceTimer) {
-            raceTimer.startRecording();
-        }
-
         // Actually start the race on the backend
         fetch('/api/start_race', {
             method: 'POST'
@@ -1258,11 +1094,6 @@ function startRace() {
 
 function stopRace() {
     console.log('Stop race clicked');
-
-    // Stop recording race data
-    if (raceTimer) {
-        raceTimer.stopRecording();
-    }
 
     // Show "Race Finished" overlay
     async function showRaceFinishedOverlay() {
@@ -1391,18 +1222,7 @@ function resetRace() {
 }
 
 function testAudio() {
-    if (raceTimer && raceTimer.speechSynthesis) {
-        const utterance = new SpeechSynthesisUtterance('Audio test, lap time 1 minute 23 seconds');
-        utterance.rate = 1.2;
-        utterance.pitch = 1.0;
-        utterance.volume = 0.8;
-        raceTimer.speechSynthesis.speak(utterance);
-    }
-}
-
-function updateFrequency() {
-    const frequency = document.getElementById('frequency').value;
-    raceTimer.sendCommand('set_frequency', { frequency: parseInt(frequency) });
+    if (window.raceTimer) window.raceTimer.testAudio();
 }
 
 function updateThreshold() {
@@ -1438,7 +1258,7 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden && raceTimer) {
         // Page became visible, refresh data
-        raceTimer.requestInitialData();
+        raceTimer.updateData();
     }
 });
 

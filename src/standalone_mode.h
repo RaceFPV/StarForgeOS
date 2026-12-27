@@ -17,6 +17,10 @@ class BatteryMonitor;
 
 class StatusLed;
 
+// What the web just did to the race (declared in web/web_server.h); the LCD is
+// owned here, so the server reports back through a callback.
+enum class WebRaceEvent : uint8_t;
+
 #if ENABLE_LCD_UI
 #include "ui/lcd_ui.h"
 class AudioOutput;
@@ -62,6 +66,12 @@ private:
     static void lcdStartCallback();
     static void lcdStopCallback();
     static void lcdClearCallback();
+    // Web-initiated race actions -> keep the touchscreen in step.
+    static void lcdRaceStateCallback(WebRaceEvent ev);
+#if ENABLE_AUDIO
+    // The "Test Audio" button: play the device tone through the live output.
+    static bool audioTestHook();
+#endif
     static StandaloneMode* _lcdInstance;  // For static callbacks
 
 #if ENABLE_AUDIO

@@ -1,31 +1,56 @@
 #include "web_server.h"
 
 #include "config/bands.h"
-#include "web/calibration.h"
-#include "platform/spiffs_vfs.h"
-#include "mdns.h"
-#include <dirent.h>
 #include "config/config.h"
 #include "config/config_globals.h"
-#include "settings/settings_manager.h"
 #include "link/receiver_source.h"
+#include "mdns.h"
+#include "platform/nvs_store.h"
+#include "platform/spiffs_vfs.h"
+#include "settings/settings_manager.h"
+#include "settings/user_prefs.h"
+#include "web/json_writer.h"
+#include "web/race_export.h"
+#include "web/web_api.h"
+#include "web/web_json.h"
 #if SF_MULTIPILOT
 #include "session/session.h"
 #endif
-#include "platform/nvs_store.h"
+#if USE_C5_DAUGHTERBOARD
+#include "link/sf_link.h"
+#endif
+#include <dirent.h>
+
 #include <cstdio>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
+#include <cstring>
+#include <string>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-// Buffer sizes for JSON responses (with safety margins)
-#define JSON_STATUS_BUFFER_SIZE 2048     // eight seats with lap fields are ~720 chars
-#define JSON_LAPS_BUFFER_SIZE 16384       // Laps response (100 laps max: ~160 bytes each)
-#define JSON_RSSI_BUFFER_SIZE 32768       // RSSI history (30K samples max: ~20 bytes each)
-#define JSON_CHANNELS_BUFFER_SIZE 2048    // Channels response (static data)
-#define JSON_SPIFFS_BUFFER_SIZE 2048     // SPIFFS info response
-#define JSON_CONFIG_BUFFER_SIZE 2048      // Config response
+// One response buffer for every JSON endpoint. ESP-IDF's httpd runs handlers
+// one at a time in its own task, and the previous code already relied on that
+// with a static per handler; sharing one keeps the old per-handler statics out
+// of .bss. 32 KB is the RSSI-history / export size. Boards with the history
+// compiled out (RSSI_HISTORY_ENABLED 0, e.g. esp32-s2) have nothing that large
+// to say and get 8 KB - the full-size buffer alone put the S2's dram0 segment
+// over the line.
+#if RSSI_HISTORY_ENABLED
+#define JSON_RESPONSE_BUFFER_SIZE 32768
+#else
+#define JSON_RESPONSE_BUFFER_SIZE 8192
+#endif
+#define JSON_CONFIG_BUFFER_SIZE 2048
+
+static char s_response[JSON_RESPONSE_BUFFER_SIZE];
+
+// Slack over api::maxRssiHistorySamples(JSON_RESPONSE_BUFFER_SIZE) (1090).
+static constexpr uint32_t kMaxRssiRows = 1100;
+
+#if RSSI_HISTORY_ENABLED
+// The RSSI rows for /api/rssi_history and /api/race_export. One array, not one
+// per handler: 8.8 KB twice is what pushed esp32-s2 over its DRAM limit.
+static api::RssiRow s_rssi_rows[kMaxRssiRows];
+#endif
 
 // Helper structure for delayed timing resume (non-blocking)
 struct TimingResumeData {
@@ -52,12 +77,12 @@ void resumeTimingAfterDelay(void* parameter) {
 // Helper function to schedule delayed timing resume (non-blocking)
 static void scheduleTimingResume(TimingCore* timingCore, bool wasActive, uint32_t delayMs) {
     if (!timingCore || !wasActive) return;  // Nothing to resume
-    
+
     TimingResumeData* data = new TimingResumeData;
     data->timingCore = timingCore;
     data->wasActive = wasActive;
     data->delayMs = delayMs;
-    
+
     // Create a one-shot task that will resume timing after delay
     // Low priority (1) so it doesn't interfere with TCP/IP stack
     xTaskCreate(
@@ -70,15 +95,10 @@ static void scheduleTimingResume(TimingCore* timingCore, bool wasActive, uint32_
     );
 }
 
-// Band/channel for a frequency. The table lives in config/bands.h; this used to
-// be a private copy, one of six.
-static void findBandChannelFromFrequency(uint16_t freq, uint8_t& band, uint8_t& channel) {
-    sf::mhzToBandChannel(freq, band, channel);
-}
-
 WebServerManager::WebServerManager() : _server(nullptr), _timingCore(nullptr),
-    _settingsManager(nullptr), _raceActive(nullptr), 
+    _settingsManager(nullptr), _raceActive(nullptr),
     _raceStartTime(nullptr), _laps(nullptr)
+    , _raceEventCb(nullptr)
 #if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
     , _cachedBatteryVoltage(0.0f)
     , _cachedBatteryPercentage(0)
@@ -95,18 +115,10 @@ static esp_err_t route_root(httpd_req_t* req) { HttpRequest wrapped(req); active
 static esp_err_t route_status(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetStatus(&wrapped); return ESP_OK; }
 static esp_err_t route_laps(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetLaps(&wrapped); return ESP_OK; }
 static esp_err_t route_rssi(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetRSSIHistory(&wrapped); return ESP_OK; }
-static esp_err_t route_start(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleStartRace(&wrapped); return ESP_OK; }
-static esp_err_t route_stop(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleStopRace(&wrapped); return ESP_OK; }
-#if SF_MULTIPILOT
 static esp_err_t route_seat_laps(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSeatLaps(&wrapped); return ESP_OK; }
-static esp_err_t route_select_seat(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSelectSeat(&wrapped); return ESP_OK; }
-#endif
-static esp_err_t route_clear(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleClearLaps(&wrapped); return ESP_OK; }
-static esp_err_t route_frequency(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetFrequency(&wrapped); return ESP_OK; }
-static esp_err_t route_set_seat_frequency(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetSeatFrequency(&wrapped); return ESP_OK; }
-static esp_err_t route_calibrate(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleCalibrate(&wrapped); return ESP_OK; }
-static esp_err_t route_threshold(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleSetThreshold(&wrapped); return ESP_OK; }
 static esp_err_t route_channels(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetChannels(&wrapped); return ESP_OK; }
+static esp_err_t route_export(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleRaceExport(&wrapped); return ESP_OK; }
+static esp_err_t route_action(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleApiAction(&wrapped); return ESP_OK; }
 static esp_err_t route_spiffs(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetSPIFFSInfo(&wrapped); return ESP_OK; }
 static esp_err_t route_config(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleGetConfig(&wrapped); return ESP_OK; }
 static esp_err_t route_css(httpd_req_t* req) { HttpRequest wrapped(req); active_server->handleStyleCSS(&wrapped); return ESP_OK; }
@@ -144,7 +156,9 @@ void WebServerManager::begin(TimingCore* timingCore, SettingsManager* settingsMa
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_SERVER_PORT;
-    config.max_uri_handlers = 20;
+    // One handler per read endpoint plus one per POST action in the registry;
+    // the table is no longer a fixed list, so leave room and check the count.
+    config.max_uri_handlers = 32;
     config.stack_size = 8192;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 10;
@@ -154,27 +168,32 @@ void WebServerManager::begin(TimingCore* timingCore, SettingsManager* settingsMa
         return;
     }
 
+    // Files and reads.
     register_route(_server, "/", HTTP_GET, route_root);
     register_route(_server, "/test", HTTP_GET, route_root);
+    register_route(_server, "/style.css", HTTP_GET, route_css);
+    register_route(_server, "/app.js", HTTP_GET, route_js);
     register_route(_server, "/api/status", HTTP_GET, route_status);
     register_route(_server, "/api/laps", HTTP_GET, route_laps);
     register_route(_server, "/api/rssi_history", HTTP_GET, route_rssi);
-    register_route(_server, "/api/start_race", HTTP_POST, route_start);
-    register_route(_server, "/api/stop_race", HTTP_POST, route_stop);
-    register_route(_server, "/api/clear_laps", HTTP_POST, route_clear);
-#if SF_MULTIPILOT
     register_route(_server, "/api/seat_laps", HTTP_GET, route_seat_laps);
-    register_route(_server, "/api/select_seat", HTTP_POST, route_select_seat);
-#endif
-    register_route(_server, "/api/set_frequency", HTTP_POST, route_frequency);
-    register_route(_server, "/api/set_threshold", HTTP_POST, route_threshold);
-    register_route(_server, "/api/calibrate", HTTP_POST, route_calibrate);
-    register_route(_server, "/api/set_seat_frequency", HTTP_POST, route_set_seat_frequency);
     register_route(_server, "/api/get_channels", HTTP_GET, route_channels);
+    register_route(_server, "/api/race_export", HTTP_GET, route_export);
     register_route(_server, "/api/spiffs_info", HTTP_GET, route_spiffs);
     register_route(_server, "/api/config", HTTP_GET, route_config);
-    register_route(_server, "/style.css", HTTP_GET, route_css);
-    register_route(_server, "/app.js", HTTP_GET, route_js);
+
+    // Every POST action in the control API: the same table the host tests walk,
+    // so a route cannot be added to one side and forgotten on the other.
+    int handlers = 12;
+    for (int i = 0; i < api::kActionCount; ++i) {
+        const api::ActionDef& a = api::kActions[i];
+        if (a.method != api::Method::Post || !a.path[0]) continue;
+        register_route(_server, a.path, HTTP_POST, route_action);
+        ++handlers;
+    }
+    if (handlers > config.max_uri_handlers) {
+        log_fmt("ERROR: %d routes but max_uri_handlers is %d\n", handlers, config.max_uri_handlers);
+    }
 
     log_line("Web server started");
     log_line("IP address: 192.168.4.1");
@@ -225,221 +244,7 @@ void WebServerManager::handleRoot(HttpRequest* request) {
     sendStoredFile(request, "/index.html", "text/html", "public, max-age=300, must-revalidate", 0);
 }
 
-void WebServerManager::handleGetStatus(HttpRequest* request) {
-    // Pre-allocated buffer for status JSON (most frequently called handler)
-    static char jsonBuffer[JSON_STATUS_BUFFER_SIZE];
-    
-    uint8_t current_rssi = _timingCore ? _timingCore->getCurrentRSSI() : 0;
-    uint16_t frequency = _timingCore ? _timingCore->getState().frequency_mhz : 5800;
-    uint8_t enter_rssi = _timingCore ? _timingCore->getEnterRssi() : 120;
-    uint8_t exit_rssi = _timingCore ? _timingCore->getExitRssi() : 100;
-    bool crossing = _timingCore ? _timingCore->isCrossing() : false;
-    size_t lapCount = _laps ? _laps->size() : 0;
-    uint32_t uptime = hal_millis();
-
-    // Build JSON using snprintf (bounds-checked, efficient)
-    int len = snprintf(jsonBuffer, JSON_STATUS_BUFFER_SIZE,
-        "{\"status\":\"%s\",\"lap_count\":%zu,\"uptime\":%lu,\"rssi\":%u,\"frequency\":%u,"
-        "\"enter_rssi\":%u,\"exit_rssi\":%u,\"threshold\":%u,\"crossing\":%s",
-        (*_raceActive ? "racing" : "ready"), lapCount, uptime, current_rssi, frequency,
-        enter_rssi, exit_rssi, enter_rssi, crossing ? "true" : "false");
-
-    // Which receiver is in use, and how many seats it provides.
-    if (ReceiverRouter* r = receiver_global::instance()) {
-        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 140)) {
-            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-                ",\"receiver\":\"%s\",\"seats\":%u,\"receiver_lost\":%s",
-                r->name(), r->seatCount(), r->lost() ? "true" : "false");
-        }
-    }
-
-#if SF_MULTIPILOT
-    // Per-seat view. The scalars above remain seat 0, so existing consumers of
-    // this endpoint keep working; this array is additive.
-    if (Session* sess = session_global::instance()) {
-        const uint8_t n = sess->seatCount();
-        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 600)) {
-            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-                ",\"seat_count\":%u,\"race_active\":%s,\"selected_seat\":%u,"
-                "\"seats_detail\":[",
-                n, sess->raceActive() ? "true" : "false",
-                (unsigned)sess->selectedSeat());
-            for (uint8_t i = 0; i < n && i < 8; ++i) {
-                const SeatSnapshot s = sess->seat(i);
-                const int room = (int)JSON_STATUS_BUFFER_SIZE - len;
-                if (room < 96) break;   // never start a seat entry we cannot finish
-                const int w = snprintf(jsonBuffer + len, room,
-                    "%s{\"s\":%u,\"rssi\":%u,\"laps\":%u,\"peak\":%u,\"mhz\":%u,"
-                    "\"last_lap_ms\":%u,\"best_lap_ms\":%u}",
-                    i ? "," : "", s.index, s.rssi, s.laps, s.peak, s.mhz,
-                    s.last_lap_ms, s.best_lap_ms);
-                len += (w > 0 && w < room) ? w : room - 1;
-            }
-            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len, "]");
-        }
-    }
-#endif  // SF_MULTIPILOT
-
-#if USE_C5_DAUGHTERBOARD
-    // Daughterboard identity, when one has answered.
-    if (SfLink* link = sflink_global::instance()) {
-        const SfLinkStatus s = link->status();
-        if (len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 150)) {
-            const char* proto = (s.transport == SfLinkStatus::TRANSPORT_C5MK) ? "c5mk"
-                              : (s.transport == SfLinkStatus::TRANSPORT_SFLINK) ? "sflink"
-                                                                                : "none";
-            len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-                ",\"c5\":{\"connected\":%s,\"fw\":\"%u.%u.%u\",\"seats_max\":%u,"
-                "\"seats_active\":%u,\"link_pair\":%u,\"frames_ok\":%lu,\"proto\":\"%s\"}",
-                s.connected ? "true" : "false", s.fw_major, s.fw_minor, s.fw_patch,
-                s.seats_max, s.seats_active, s.link_pair, (unsigned long)s.frames_ok, proto);
-        }
-    }
-#endif
-
-#if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
-    // Add battery status if available
-    if (_batteryDataValid && len > 0 && len < (int)(JSON_STATUS_BUFFER_SIZE - 100)) {
-#if defined(USB_DETECT_PIN)
-        len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-            ",\"battery\":{\"voltage\":%.2f,\"percentage\":%u,\"charging\":%s}",
-            _cachedBatteryVoltage, _cachedBatteryPercentage, _cachedBatteryCharging ? "true" : "false");
-#else
-        len += snprintf(jsonBuffer + len, JSON_STATUS_BUFFER_SIZE - len,
-            ",\"battery\":{\"voltage\":%.2f,\"percentage\":%u}",
-            _cachedBatteryVoltage, _cachedBatteryPercentage);
-#endif
-    }
-#endif
-
-    // Close JSON and verify buffer didn't overflow
-    if (len > 0 && len < (int)JSON_STATUS_BUFFER_SIZE - 2) {
-        jsonBuffer[len++] = '}';
-        jsonBuffer[len] = '\0';
-        request->send(200, "application/json", jsonBuffer);
-    } else {
-        // Buffer overflow protection
-        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
-    }
-}
-
-void WebServerManager::handleGetLaps(HttpRequest* request) {
-    if (!_laps || !_raceStartTime) {
-        request->send(500, "application/json", "{\"error\":\"invalid_state\"}");
-        return;
-    }
-
-    // Pre-allocated buffer for laps JSON (MAX_LAPS_STORED = 100)
-    static char jsonBuffer[JSON_LAPS_BUFFER_SIZE];
-    int len = 0;
-    
-    // Limit to MAX_LAPS_STORED to prevent buffer overflow
-    size_t lapCount = _laps->size();
-    if (lapCount > MAX_LAPS_STORED) {
-        lapCount = MAX_LAPS_STORED;
-    }
-
-    len = snprintf(jsonBuffer, JSON_LAPS_BUFFER_SIZE, "[");
-    if (len < 0 || len >= (int)JSON_LAPS_BUFFER_SIZE) {
-        request->send(500, "application/json", "{\"error\":\"buffer_overflow\"}");
-        return;
-    }
-
-    for (size_t i = 0; i < lapCount; i++) {
-        if (i > 0) {
-            len += snprintf(jsonBuffer + len, JSON_LAPS_BUFFER_SIZE - len, ",");
-            if (len < 0 || len >= (int)JSON_LAPS_BUFFER_SIZE) break;
-        }
-
-        uint32_t lapTime = 0;
-        if (i == 0) {
-            lapTime = (*_laps)[i].timestamp_ms - *_raceStartTime;
-        } else {
-            lapTime = (*_laps)[i].timestamp_ms - (*_laps)[i-1].timestamp_ms;
-        }
-
-        int written = snprintf(jsonBuffer + len, JSON_LAPS_BUFFER_SIZE - len,
-            "{\"lap_number\":%zu,\"timestamp_ms\":%lu,\"peak_rssi\":%u,\"lap_time_ms\":%lu}",
-            i + 1, (*_laps)[i].timestamp_ms, (*_laps)[i].rssi_peak, lapTime);
-        
-        if (written < 0 || written >= (int)(JSON_LAPS_BUFFER_SIZE - len)) {
-            // Buffer overflow - truncate response
-            break;
-        }
-        len += written;
-    }
-
-    // Close JSON array
-    if (len > 0 && len < (int)JSON_LAPS_BUFFER_SIZE - 2) {
-        len += snprintf(jsonBuffer + len, JSON_LAPS_BUFFER_SIZE - len, "]");
-        if (len > 0 && len < (int)JSON_LAPS_BUFFER_SIZE) {
-            request->send(200, "application/json", jsonBuffer);
-            return;
-        }
-    }
-
-    // Fallback on error
-    request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
-}
-
-void WebServerManager::handleGetRSSIHistory(HttpRequest* request) {
-#if RSSI_HISTORY_ENABLED
-    if (!_timingCore) {
-        request->send(500, "application/json", "{\"error\":\"Timing core not available\"}");
-        return;
-    }
-
-    uint32_t count = _timingCore->getRSSIHistoryCount();
-    
-    // Limit response size to prevent buffer overflow (estimate ~20 bytes per sample)
-    // Allow up to ~1500 samples to fit in buffer (30KB / 20 bytes)
-    const uint32_t MAX_SAMPLES_IN_RESPONSE = (JSON_RSSI_BUFFER_SIZE - 100) / 20;
-    if (count > MAX_SAMPLES_IN_RESPONSE) {
-        count = MAX_SAMPLES_IN_RESPONSE;
-    }
-
-    static char jsonBuffer[JSON_RSSI_BUFFER_SIZE];
-    int len = snprintf(jsonBuffer, JSON_RSSI_BUFFER_SIZE, "{\"count\":%lu,\"samples\":[", count);
-    
-    if (len < 0 || len >= (int)JSON_RSSI_BUFFER_SIZE) {
-        request->send(500, "application/json", "{\"error\":\"buffer_overflow\"}");
-        return;
-    }
-
-    RSSISample sample;
-    uint32_t samplesAdded = 0;
-    for (uint32_t i = 0; i < count && samplesAdded < MAX_SAMPLES_IN_RESPONSE; i++) {
-        if (_timingCore->getRSSIHistorySample(i, sample)) {
-            if (samplesAdded > 0) {
-                len += snprintf(jsonBuffer + len, JSON_RSSI_BUFFER_SIZE - len, ",");
-                if (len < 0 || len >= (int)JSON_RSSI_BUFFER_SIZE) break;
-            }
-            
-            int written = snprintf(jsonBuffer + len, JSON_RSSI_BUFFER_SIZE - len,
-                "{\"t\":%lu,\"r\":%u}", sample.timestamp_ms, sample.rssi);
-            
-            if (written < 0 || written >= (int)(JSON_RSSI_BUFFER_SIZE - len)) {
-                break;  // Buffer overflow
-            }
-            len += written;
-            samplesAdded++;
-        }
-    }
-
-    // Close JSON
-    if (len > 0 && len < (int)JSON_RSSI_BUFFER_SIZE - 3) {
-        len += snprintf(jsonBuffer + len, JSON_RSSI_BUFFER_SIZE - len, "]}");
-        if (len > 0 && len < (int)JSON_RSSI_BUFFER_SIZE) {
-            request->send(200, "application/json", jsonBuffer);
-            return;
-        }
-    }
-
-    request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
-#else
-    request->send(501, "application/json", "{\"error\":\"RSSI history not enabled\"}");
-#endif
-}
+// --- api::Backend -----------------------------------------------------------
 
 #if SF_MULTIPILOT
 // Resolve at call time, always. The pointer handed to setSession() during
@@ -448,11 +253,27 @@ void WebServerManager::handleGetRSSIHistory(HttpRequest* request) {
 Session* WebServerManager::sessionOrGlobal() { return session_global::instance(); }
 #endif
 
-void WebServerManager::handleStartRace(HttpRequest* request) {
-    log_line("web: start_race entered\n");
-    *_raceActive = true;
-    *_raceStartTime = hal_millis();
-    _laps->clear();
+bool WebServerManager::seatsSupported() const {
+#if SF_MULTIPILOT
+    return true;
+#else
+    return false;
+#endif
+}
+
+uint8_t WebServerManager::seatCount() const {
+#if SF_MULTIPILOT
+    Session* sess = const_cast<WebServerManager*>(this)->sessionOrGlobal();
+    return sess ? sess->seatCount() : 0;
+#else
+    return 0;
+#endif
+}
+
+void WebServerManager::startRace() {
+    if (_raceActive) *_raceActive = true;
+    if (_raceStartTime) *_raceStartTime = hal_millis();
+    if (_laps) _laps->clear();
 
     if (_timingCore) {
         while (_timingCore->hasNewLap()) {
@@ -466,305 +287,451 @@ void WebServerManager::handleStartRace(HttpRequest* request) {
         sess->startRace();
     }
 #endif
+    if (_raceEventCb) _raceEventCb(WebRaceEvent::Started);
     log_line("Race started!");
-    request->send(200, "application/json", "{\"status\":\"race_started\"}");
 }
 
-void WebServerManager::handleStopRace(HttpRequest* request) {
-    *_raceActive = false;
+void WebServerManager::stopRace() {
+    if (_raceActive) *_raceActive = false;
 #if SF_MULTIPILOT
     if (Session* sess = sessionOrGlobal()) sess->stopRace();
 #endif
+    if (_raceEventCb) _raceEventCb(WebRaceEvent::Stopped);
     log_line("Race stopped!");
-    request->send(200, "application/json", "{\"status\":\"race_stopped\"}");
 }
 
-void WebServerManager::handleClearLaps(HttpRequest* request) {
-    _laps->clear();
+void WebServerManager::clearLaps() {
+    if (_laps) _laps->clear();
 #if SF_MULTIPILOT
     if (Session* sess = sessionOrGlobal()) sess->clearLaps();
 #endif
+    if (_raceEventCb) _raceEventCb(WebRaceEvent::Cleared);
     log_line("Laps cleared!");
-    request->send(200, "application/json", "{\"status\":\"laps_cleared\"}");
 }
 
+bool WebServerManager::setFrequency(uint16_t mhz) {
+    if (mhz < MIN_FREQ || mhz > MAX_FREQ) return false;
+    if (!_timingCore) return false;
+    uint8_t band, channel;
+    sf::mhzToBandChannel(mhz, band, channel);
+    _timingCore->setRX5808Settings(band, channel);
+    if (_settingsManager) {
+        _settingsManager->saveSettings(_timingCore);
+    }
+    log_fmt("Frequency set to: %u MHz (Band=%u, Channel=%u, saved)\n", mhz, band, channel);
+    return true;
+}
+
+bool WebServerManager::setSeatFrequency(uint8_t seat, uint16_t mhz) {
 #if SF_MULTIPILOT
-// Last N laps per seat, oldest first. Capped so one response stays small.
-void WebServerManager::handleSeatLaps(HttpRequest* request) {
-    static char buf[2048];
     Session* sess = sessionOrGlobal();
-    if (!sess || sess->seatCount() <= 1) {
-        request->send(200, "application/json", "{\"seats\":[]}");
-        return;
-    }
-    const uint8_t n = sess->seatCount() > 8 ? 8 : sess->seatCount();
-    int len = snprintf(buf, sizeof(buf), "{\"seats\":[");
-    for (uint8_t i = 0; i < n; ++i) {
-        uint16_t laps[20];
-        const uint8_t got = sess->lapHistory(i, laps, 20);
-        len += snprintf(buf + len, sizeof(buf) - len, "%s{\"s\":%u,\"laps\":[", i ? "," : "", i);
-        for (uint8_t k = 0; k < got && len < (int)sizeof(buf) - 12; ++k) {
-            len += snprintf(buf + len, sizeof(buf) - len, "%s%u", k ? "," : "", laps[k]);
-        }
-        len += snprintf(buf + len, sizeof(buf) - len, "]}");
-        if (len >= (int)sizeof(buf) - 8) break;
-    }
-    snprintf(buf + len, sizeof(buf) - len, "]}");
-    request->send(200, "application/json", buf);
-}
-
-void WebServerManager::handleSelectSeat(HttpRequest* request) {
-    Session* sess = sessionOrGlobal();
-    if (!sess) {
-        request->send(503, "application/json", "{\"error\":\"no_session\"}");
-        return;
-    }
-    const bool has = request->hasParam("seat", true);
-    const int seat = has ? request->getParam("seat", true)->value().toInt() : -1;
-    if (seat < 0 || seat > 7) {
-        request->send(400, "application/json", "{\"error\":\"invalid_seat\"}");
-        return;
-    }
-    sess->selectSeat((uint8_t)seat);
-    char out[64];
-    snprintf(out, sizeof(out), "{\"selected_seat\":%d}", seat);
-    request->send(200, "application/json", out);
-}
-#endif
-
-// Per-seat frequency: the web's band/channel selectors follow the selected
-// pilot once a C5 link is present, so an edit must land on that seat and not on
-// the RX5808 that is not in use.
-void WebServerManager::handleSetSeatFrequency(HttpRequest* request) {
-    static char response[160];
-#if !SF_MULTIPILOT
-    request->send(501, "application/json", "{\"error\":\"requires_c5\"}");
+    return sess && sess->setSeatFrequency(seat, mhz);
 #else
-    if (!request->hasParam("seat", true) || !request->hasParam("frequency", true)) {
-        request->send(400, "application/json", "{\"error\":\"missing_seat_or_frequency\"}");
-        return;
-    }
-    const int seat = request->getParam("seat", true)->value().toInt();
-    const int freq = request->getParam("frequency", true)->value().toInt();
-    if (seat < 0 || seat > 7) {
-        request->send(400, "application/json", "{\"error\":\"invalid_seat\"}");
-        return;
-    }
-    // 5000-6000 is what the node accepts (T_SET_FREQ). The old 5645-5945
-    // window silently excluded the whole LowRace band, so a seat tuned to
-    // L1 on the touchscreen could not be set back from the web page.
-    if (freq < 5000 || freq > 6000) {
-        request->send(400, "application/json", "{\"error\":\"invalid_frequency\"}");
-        return;
-    }
-    Session* sess = sessionOrGlobal();
-    if (!sess || !sess->setSeatFrequency((uint8_t)seat, (uint16_t)freq)) {
-        request->send(409, "application/json", "{\"error\":\"link_not_c5\"}");
-        return;
-    }
-    snprintf(response, sizeof(response),
-             "{\"status\":\"seat_frequency_set\",\"seat\":%d,\"frequency\":%d}", seat, freq);
-    request->send(200, "application/json", response);
-    log_fmt("Seat %d frequency set to %d MHz\n", seat + 1, freq);
+    (void)seat;
+    (void)mhz;
+    return false;
 #endif
 }
 
-void WebServerManager::handleSetFrequency(HttpRequest* request) {
-    if (request->hasParam("frequency", true)) {
-        int freq = request->getParam("frequency", true)->value().toInt();
-        if (freq >= 5645 && freq <= 5945) {
-            if (_timingCore) {
-                uint8_t band, channel;
-                findBandChannelFromFrequency(freq, band, channel);
-                _timingCore->setRX5808Settings(band, channel);
-                if (_settingsManager) {
-                    _settingsManager->saveSettings(_timingCore);
-                }
-                log_fmt("Frequency set to: %d MHz (Band=%d, Channel=%d, saved)\n",
-                             freq, band, channel);
-            }
-            // Use snprintf for efficient JSON building
-            char response[128];
-            snprintf(response, sizeof(response), "{\"status\":\"frequency_set\",\"frequency\":%d}", freq);
-            request->send(200, "application/json", response);
-        } else {
-            request->send(400, "application/json", "{\"error\":\"invalid_frequency\"}");
+void WebServerManager::setThresholds(uint8_t enter, uint8_t exit, bool* pushed) {
+    if (pushed) *pushed = false;
+    if (_timingCore) {
+        _timingCore->setEnterRssi(enter);
+        _timingCore->setExitRssi(exit);
+        if (_settingsManager) {
+            _settingsManager->saveSettings(_timingCore);
         }
-    } else {
-        request->send(400, "application/json", "{\"error\":\"missing_frequency\"}");
     }
-}
-
-void WebServerManager::handleSetThreshold(HttpRequest* request) {
-    static char response[128];
-    
-    if (request->hasParam("enter_rssi", true) && request->hasParam("exit_rssi", true)) {
-        int enter_rssi = request->getParam("enter_rssi", true)->value().toInt();
-        int exit_rssi = request->getParam("exit_rssi", true)->value().toInt();
-        if (enter_rssi >= 0 && enter_rssi <= 255 && exit_rssi >= 0 && exit_rssi <= 255 && enter_rssi > exit_rssi) {
-            if (_timingCore) {
-                _timingCore->setEnterRssi(enter_rssi);
-                _timingCore->setExitRssi(exit_rssi);
-                if (_settingsManager) {
-                    _settingsManager->saveSettings(_timingCore);
-                }
-            }
 #if SF_MULTIPILOT
-            // The C5 seats carry their own thresholds; without this the sliders
-            // tune an RX5808 that is not in use and the node keeps its defaults.
-            if (Session* sess = sessionOrGlobal()) {
-                sess->setThresholds((uint8_t)enter_rssi, (uint8_t)exit_rssi);
-            }
-#endif
-            snprintf(response, sizeof(response), "{\"status\":\"threshold_set\",\"enter_rssi\":%d,\"exit_rssi\":%d}",
-                    enter_rssi, exit_rssi);
-            request->send(200, "application/json", response);
-            log_fmt("Thresholds set: Enter=%d, Exit=%d (saved)\n", enter_rssi, exit_rssi);
-        } else {
-            request->send(400, "application/json", "{\"error\":\"invalid_threshold\"}");
-        }
-    } else if (request->hasParam("threshold", true)) {
-        int threshold = request->getParam("threshold", true)->value().toInt();
-        if (threshold >= 0 && threshold <= 255) {
-            uint8_t enter = threshold;
-            uint8_t exit = (threshold > 20) ? (threshold - 20) : threshold;
-
-            if (_timingCore) {
-                _timingCore->setEnterRssi(enter);
-                _timingCore->setExitRssi(exit);
-                if (_settingsManager) {
-                    _settingsManager->saveSettings(_timingCore);
-                }
-            }
-            snprintf(response, sizeof(response), "{\"status\":\"threshold_set\",\"threshold\":%d}", threshold);
-            request->send(200, "application/json", response);
-            log_fmt("Threshold set to: %d (migrated to Enter=%d, Exit=%d, saved)\n", threshold, enter, exit);
-        } else {
-            request->send(400, "application/json", "{\"error\":\"invalid_threshold\"}");
-        }
-    } else {
-        request->send(400, "application/json", "{\"error\":\"missing_threshold\"}");
+    // The C5 seats carry their own thresholds; without this the sliders tune an
+    // RX5808 that is not in use and the node keeps its defaults.
+    if (Session* sess = sessionOrGlobal()) {
+        const bool ok = sess->setThresholds(enter, exit);
+        if (pushed) *pushed = ok;
     }
+#endif
+    log_fmt("Thresholds set: Enter=%u, Exit=%u (saved)\n", enter, exit);
 }
 
 // Derive ENTER/EXIT from what this receiver actually hears when nothing is
 // transmitting. The stock defaults assume a quiet floor; on the C5 daughterboard
 // the idle level sits around 118, so EXIT=100 could never be reached and a pass
 // was never counted twice. Nothing may be transmitting during calibration.
-void WebServerManager::handleCalibrate(HttpRequest* request) {
+bool WebServerManager::calibrate(uint8_t* floor_rssi, sf::ThresholdPair* out) {
 #if !SF_MULTIPILOT
-    // Calibration samples the C5 seats' idle level; a single RX5808 has
-    // no per-seat stream to sample.
-    request->send(501, "application/json", "{\"error\":\"calibration_requires_c5\"}");
+    (void)floor_rssi;
+    (void)out;
+    return false;
 #else
-    static char response[192];
     Session* sess = sessionOrGlobal();
-    if (!sess || sess->seatCount() == 0) {
-        request->send(409, "application/json", "{\"error\":\"no_seats\"}");
-        return;
-    }
+    if (!sess) return false;
 
     const uint8_t n = sess->seatCount() > 8 ? 8 : sess->seatCount();
-    uint8_t floor_rssi[8] = {0};
+    uint8_t floor[8] = {0};
     for (int s = 0; s < 40; ++s) {          // ~2 s at 50 ms
         for (uint8_t i = 0; i < n; ++i) {
             const uint8_t v = sess->seat(i).rssi;
-            if (v > floor_rssi[i]) floor_rssi[i] = v;
+            if (v > floor[i]) floor[i] = v;
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 
     uint8_t worst = 0;
     for (uint8_t i = 0; i < n; ++i) {
-        if (floor_rssi[i] > worst) worst = floor_rssi[i];
+        if (floor[i] > worst) worst = floor[i];
     }
     // Ten counts of headroom above the loudest idle seat, four for the release;
     // see src/web/calibration.h for the rules and the tests behind them.
     const sf::ThresholdPair pair = sf::deriveThresholds(worst);
-    const int enter_rssi = pair.enter;
-    const int exit_rssi = pair.exit;
 
     if (_timingCore) {
-        _timingCore->setEnterRssi(enter_rssi);
-        _timingCore->setExitRssi(exit_rssi);
+        _timingCore->setEnterRssi(pair.enter);
+        _timingCore->setExitRssi(pair.exit);
         if (_settingsManager) _settingsManager->saveSettings(_timingCore);
     }
-#if SF_MULTIPILOT
-    sess->setThresholds((uint8_t)enter_rssi, (uint8_t)exit_rssi);
-#endif
+    sess->setThresholds(pair.enter, pair.exit);
+
     // A floor this loud usually means something was transmitting during the
     // measurement; the derived pair then sits above real passes and the timer
     // looks deaf. Advisory only - the value is still applied.
     if (pair.floor_high) {
-        snprintf(response, sizeof(response),
-                 "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,"
-                 "\"exit_rssi\":%d,\"warning\":\"floor_high\"}",
-                 (unsigned)worst, enter_rssi, exit_rssi);
         log_fmt("Calibrated: floor=%u looks high (a VTX transmitting?) - Enter=%d Exit=%d saved\n",
-                (unsigned)worst, enter_rssi, exit_rssi);
+                (unsigned)worst, pair.enter, pair.exit);
     } else {
-        snprintf(response, sizeof(response),
-                 "{\"status\":\"calibrated\",\"floor_rssi\":%u,\"enter_rssi\":%d,\"exit_rssi\":%d}",
-                 (unsigned)worst, enter_rssi, exit_rssi);
-        log_fmt("Calibrated: floor=%u Enter=%d Exit=%d (saved)\n", (unsigned)worst, enter_rssi, exit_rssi);
+        log_fmt("Calibrated: floor=%u Enter=%d Exit=%d (saved)\n", (unsigned)worst, pair.enter,
+                pair.exit);
     }
-    request->send(200, "application/json", response);
+    if (floor_rssi) *floor_rssi = worst;
+    if (out) *out = pair;
+    return true;
 #endif
 }
 
+bool WebServerManager::selectSeat(uint8_t seat) {
+#if SF_MULTIPILOT
+    Session* sess = sessionOrGlobal();
+    if (!sess) return false;
+    sess->selectSeat(seat);
+    return true;
+#else
+    (void)seat;
+    return false;
+#endif
+}
+
+bool WebServerManager::audioEnabled() const { return user_prefs::audioEnabled(); }
+void WebServerManager::setAudioEnabled(bool on) { user_prefs::setAudioEnabled(on); }
+bool WebServerManager::testAudio() { return user_prefs::testAudio(); }
+const char* WebServerManager::view() const { return user_prefs::webView(); }
+bool WebServerManager::setView(const char* view) { return user_prefs::setWebView(view); }
+
+// --- reads ------------------------------------------------------------------
+
+void WebServerManager::handleGetStatus(HttpRequest* request) {
+    api::StatusView v;
+    if (_timingCore) {
+        const TimingState st = _timingCore->getState();
+        v.rssi = _timingCore->getCurrentRSSI();
+        v.frequency = st.frequency_mhz;
+        v.enter_rssi = _timingCore->getEnterRssi();
+        v.exit_rssi = _timingCore->getExitRssi();
+        v.crossing = _timingCore->isCrossing();
+    }
+    v.racing = _raceActive && *_raceActive;
+    v.lap_count = _laps ? _laps->size() : 0;
+    v.uptime_ms = hal_millis();
+
+    if (ReceiverRouter* r = receiver_global::instance()) {
+        v.has_receiver = true;
+        v.receiver = r->name();
+        v.seats = r->seatCount();
+        v.receiver_lost = r->lost();
+    }
+
+#if SF_MULTIPILOT
+    // Per-seat view. The scalars above remain seat 0, so existing consumers of
+    // this endpoint keep working; this array is additive.
+    if (Session* sess = sessionOrGlobal()) {
+        const uint8_t n = sess->seatCount();
+        v.has_session = true;
+        v.seat_count = n;
+        v.race_active = sess->raceActive();
+        v.selected_seat = sess->selectedSeat();
+        v.seat_detail_count = n > 8 ? 8 : n;
+        for (uint8_t i = 0; i < v.seat_detail_count; ++i) {
+            const SeatSnapshot s = sess->seat(i);
+            api::SeatStatus& d = v.seat_detail[i];
+            d.index = s.index;
+            d.rssi = s.rssi;
+            d.peak = s.peak;
+            d.laps = s.laps;
+            d.mhz = s.mhz;
+            d.last_lap_ms = s.last_lap_ms;
+            d.best_lap_ms = s.best_lap_ms;
+        }
+    }
+#endif
+
+#if USE_C5_DAUGHTERBOARD
+    if (SfLink* link = sflink_global::instance()) {
+        const SfLinkStatus s = link->status();
+        v.has_c5 = true;
+        v.c5.connected = s.connected;
+        v.c5.fw_major = s.fw_major;
+        v.c5.fw_minor = s.fw_minor;
+        v.c5.fw_patch = s.fw_patch;
+        v.c5.seats_max = s.seats_max;
+        v.c5.seats_active = s.seats_active;
+        v.c5.link_pair = s.link_pair;
+        v.c5.frames_ok = s.frames_ok;
+        v.c5.transport = s.transport;
+    }
+#endif
+
+#if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
+    if (_batteryDataValid) {
+        v.has_battery = true;
+        v.battery.voltage = _cachedBatteryVoltage;
+        v.battery.percentage = _cachedBatteryPercentage;
+        v.battery.charging = _cachedBatteryCharging;
+    }
+#endif
+
+    v.audio_enabled = user_prefs::audioEnabled();
+    v.view = user_prefs::webView();
+    v.firmware = SF_FW_VERSION;
+
+    api::Writer w(s_response, sizeof(s_response));
+    if (!api::formatStatus(v, w)) {
+        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
+        return;
+    }
+    request->send(200, "application/json", w.c_str());
+}
+
+void WebServerManager::handleGetLaps(HttpRequest* request) {
+    if (!_laps || !_raceStartTime) {
+        request->send(500, "application/json", "{\"error\":\"invalid_state\"}");
+        return;
+    }
+
+    static uint32_t timestamps[MAX_LAPS_STORED];
+    static uint8_t peaks[MAX_LAPS_STORED];
+    static api::LapRow rows[MAX_LAPS_STORED];
+
+    size_t n = _laps->size();
+    if (n > MAX_LAPS_STORED) n = MAX_LAPS_STORED;
+    for (size_t i = 0; i < n; ++i) {
+        timestamps[i] = (*_laps)[i].timestamp_ms;
+        peaks[i] = (*_laps)[i].rssi_peak;
+    }
+    api::buildLapRows(timestamps, peaks, n, *_raceStartTime, rows, MAX_LAPS_STORED);
+
+    api::Writer w(s_response, sizeof(s_response));
+    if (!api::formatLaps(rows, n, w)) {
+        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
+        return;
+    }
+    request->send(200, "application/json", w.c_str());
+}
+
+void WebServerManager::handleGetRSSIHistory(HttpRequest* request) {
+#if RSSI_HISTORY_ENABLED
+    if (!_timingCore) {
+        request->send(500, "application/json", "{\"error\":\"Timing core not available\"}");
+        return;
+    }
+
+    api::RssiRow* rows = s_rssi_rows;
+    uint32_t count = _timingCore->getRSSIHistoryCount();
+    // Size the answer against the buffer, not against an assumed 20 bytes a
+    // sample: at the top of the range a sample is 25 bytes and 1 633 of them
+    // did not fit the 32 KB buffer they were budgeted for.
+    const uint32_t max_rows = api::maxRssiHistorySamples(sizeof(s_response));
+    if (count > max_rows) count = max_rows;
+    if (count > kMaxRssiRows) count = kMaxRssiRows;
+
+    uint32_t added = 0;
+    RSSISample sample;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!_timingCore->getRSSIHistorySample(i, sample)) break;
+        rows[added].t = sample.timestamp_ms;
+        rows[added].r = sample.rssi;
+        ++added;
+    }
+
+    api::Writer w(s_response, sizeof(s_response));
+    if (!api::formatRssiHistory(rows, added, w)) {
+        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
+        return;
+    }
+    request->send(200, "application/json", w.c_str());
+#else
+    request->send(501, "application/json", "{\"error\":\"RSSI history not enabled\"}");
+#endif
+}
+
+// Last N laps per seat, oldest first. Capped so one response stays small.
+void WebServerManager::handleSeatLaps(HttpRequest* request) {
+#if SF_MULTIPILOT
+    Session* sess = sessionOrGlobal();
+    if (!sess || sess->seatCount() <= 1) {
+        request->send(200, "application/json", "{\"seats\":[]}");
+        return;
+    }
+    const uint8_t n = sess->seatCount() > 8 ? 8 : sess->seatCount();
+    api::SeatLapsView seats[8];
+    for (uint8_t i = 0; i < n; ++i) {
+        seats[i].seat = i;
+        seats[i].count = sess->lapHistory(i, seats[i].laps, 20);
+    }
+    api::Writer w(s_response, sizeof(s_response));
+    if (!api::formatSeatLaps(seats, n, w)) {
+        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
+        return;
+    }
+    request->send(200, "application/json", w.c_str());
+#else
+    request->send(200, "application/json", "{\"seats\":[]}");
+#endif
+}
+
+// Band/channel table from config/bands.h. `?band=R` answers just that row;
+// the page builds both its band list and its channel list from this, so the
+// firmware table is the only copy of the numbers.
 void WebServerManager::handleGetChannels(HttpRequest* request) {
-    // Static data - use pre-allocated buffer
-    static const char* channelsJson = 
-        "{\"bands\":{"
-        "\"Raceband\":["
-        "{\"channel\":\"R1\",\"frequency\":5658},{\"channel\":\"R2\",\"frequency\":5695},"
-        "{\"channel\":\"R3\",\"frequency\":5732},{\"channel\":\"R4\",\"frequency\":5769},"
-        "{\"channel\":\"R5\",\"frequency\":5806},{\"channel\":\"R6\",\"frequency\":5843},"
-        "{\"channel\":\"R7\",\"frequency\":5880},{\"channel\":\"R8\",\"frequency\":5917}],"
-        "\"Fatshark\":["
-        "{\"channel\":\"F1\",\"frequency\":5740},{\"channel\":\"F2\",\"frequency\":5760},"
-        "{\"channel\":\"F3\",\"frequency\":5780},{\"channel\":\"F4\",\"frequency\":5800},"
-        "{\"channel\":\"F5\",\"frequency\":5820},{\"channel\":\"F6\",\"frequency\":5840},"
-        "{\"channel\":\"F7\",\"frequency\":5860},{\"channel\":\"F8\",\"frequency\":5880}],"
-        "\"Boscam_A\":["
-        "{\"channel\":\"A1\",\"frequency\":5865},{\"channel\":\"A2\",\"frequency\":5845},"
-        "{\"channel\":\"A3\",\"frequency\":5825},{\"channel\":\"A4\",\"frequency\":5805},"
-        "{\"channel\":\"A5\",\"frequency\":5785},{\"channel\":\"A6\",\"frequency\":5765},"
-        "{\"channel\":\"A7\",\"frequency\":5745},{\"channel\":\"A8\",\"frequency\":5725}],"
-        "\"Boscam_E\":["
-        "{\"channel\":\"E1\",\"frequency\":5705},{\"channel\":\"E2\",\"frequency\":5685},"
-        "{\"channel\":\"E3\",\"frequency\":5665},{\"channel\":\"E4\",\"frequency\":5645},"
-        "{\"channel\":\"E5\",\"frequency\":5885},{\"channel\":\"E6\",\"frequency\":5905},"
-        "{\"channel\":\"E7\",\"frequency\":5925},{\"channel\":\"E8\",\"frequency\":5945}]"
-        "}}";
-    
-    request->send(200, "application/json", channelsJson);
+    const std::string query = request->query();
+    api::Params p;
+    p.parse(query.c_str());
+    const char* band = p.getString("band");
+
+    api::Writer w(s_response, sizeof(s_response));
+    if (!api::formatChannels(band, w)) {
+        request->send(400, "application/json", "{\"error\":\"invalid_band\"}");
+        return;
+    }
+    request->send(200, "application/json", w.c_str());
+}
+
+// Laps + RSSI history as JSON or CSV, for the Download Race Data button.
+void WebServerManager::handleRaceExport(HttpRequest* request) {
+    const std::string query = request->query();
+    api::Params p;
+    p.parse(query.c_str());
+    const char* fmt = p.getString("format");
+    const bool csv = fmt && std::strcmp(fmt, "csv") == 0;
+    if (fmt && !csv && std::strcmp(fmt, "json") != 0) {
+        request->send(400, "application/json", "{\"error\":\"invalid_format\"}");
+        return;
+    }
+
+    static api::ExportLap laps[MAX_LAPS_STORED];
+    size_t lap_count = 0;
+    if (_laps && _raceStartTime) {
+        lap_count = _laps->size() > MAX_LAPS_STORED ? MAX_LAPS_STORED : _laps->size();
+        const uint32_t start = *_raceStartTime;
+        for (size_t i = 0; i < lap_count; ++i) {
+            const LapData& l = (*_laps)[i];
+            laps[i].lap_number = static_cast<uint16_t>(i + 1);
+            laps[i].timestamp_ms = l.timestamp_ms;
+            laps[i].peak_rssi = l.rssi_peak;
+            const uint32_t prev = i == 0 ? start : (*_laps)[i - 1].timestamp_ms;
+            laps[i].lap_time_ms = l.timestamp_ms >= prev ? l.timestamp_ms - prev : 0;
+        }
+    }
+
+#if RSSI_HISTORY_ENABLED
+    api::RssiRow* rows = s_rssi_rows;
+#else
+    api::RssiRow* rows = nullptr;
+#endif
+    uint32_t total = 0;
+    uint32_t added = 0;
+#if RSSI_HISTORY_ENABLED
+    if (_timingCore) {
+        total = _timingCore->getRSSIHistoryCount();
+        uint32_t cap = api::maxExportSamples(sizeof(s_response), lap_count);
+        if (cap > kMaxRssiRows) cap = kMaxRssiRows;
+        if (total < cap) cap = total;
+        RSSISample sample;
+        for (uint32_t i = 0; i < cap; ++i) {
+            if (!_timingCore->getRSSIHistorySample(i, sample)) break;
+            rows[added].t = sample.timestamp_ms;
+            rows[added].r = sample.rssi;
+            ++added;
+        }
+    }
+#endif
+
+    api::ExportView v;
+    v.firmware = SF_FW_VERSION;
+    v.race_start_ms = _raceStartTime ? *_raceStartTime : 0;
+    v.enter_rssi = _timingCore ? _timingCore->getEnterRssi() : 0;
+    v.exit_rssi = _timingCore ? _timingCore->getExitRssi() : 0;
+    v.frequency_mhz = _timingCore ? _timingCore->getCurrentFrequency() : 0;
+    v.racing = _raceActive && *_raceActive;
+    v.seat_count = seatCount() ? seatCount() : 1;
+#if SF_MULTIPILOT
+    if (Session* sess = sessionOrGlobal()) v.selected_seat = sess->selectedSeat();
+#endif
+    v.laps = laps;
+    v.lap_count = lap_count;
+    v.rssi = rows;
+    v.rssi_count = added;
+    v.rssi_total = total;
+
+    api::Writer w(s_response, sizeof(s_response));
+    const bool ok = csv ? api::formatExportCsv(v, w) : api::formatExportJson(v, w);
+    if (!ok) {
+        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
+        return;
+    }
+    if (csv) {
+        httpd_resp_set_hdr(request->raw(), "Content-Disposition",
+                           "attachment; filename=\"starforge-race.csv\"");
+        request->send(200, "text/csv", w.c_str());
+        return;
+    }
+    request->send(200, "application/json", w.c_str());
+}
+
+// Every POST control path lands here. dispatch() validates the parameters and
+// calls back into this class (the api::Backend).
+void WebServerManager::handleApiAction(HttpRequest* request) {
+    api::Request req;
+    req.method = api::Method::Post;
+    req.path = request->path();
+    const std::string body = request->body();
+    const std::string query = request->query();
+    req.body = body.c_str();
+    req.query = query.c_str();
+
+    const api::Response resp = api::dispatch(req, *this);
+    request->send(resp.status, resp.content_type, resp.body.c_str());
 }
 
 void WebServerManager::handleGetSPIFFSInfo(HttpRequest* request) {
-    static char jsonBuffer[JSON_SPIFFS_BUFFER_SIZE];
-    bool mounted = spiffs_ready();
-    int len = snprintf(jsonBuffer, JSON_SPIFFS_BUFFER_SIZE,
+    int len = snprintf(s_response, JSON_RESPONSE_BUFFER_SIZE,
                        "{\"mounted\":%s,\"total\":%u,\"used\":%u,\"files\":[",
-                       mounted ? "true" : "false",
+                       spiffs_ready() ? "true" : "false",
                        (unsigned)spiffs_total_bytes(), (unsigned)spiffs_used_bytes());
-    DIR* dir = mounted ? opendir("/spiffs") : nullptr;
+    DIR* dir = spiffs_ready() ? opendir("/spiffs") : nullptr;
     bool first = true;
     if (dir) {
         struct dirent* entry;
-        while ((entry = readdir(dir)) != nullptr && len < (int)JSON_SPIFFS_BUFFER_SIZE - 80) {
+        while ((entry = readdir(dir)) != nullptr && len < JSON_RESPONSE_BUFFER_SIZE - 80) {
             if (entry->d_name[0] == '.') continue;
             char web_path[64];
             snprintf(web_path, sizeof(web_path), "/%s", entry->d_name);
-            len += snprintf(jsonBuffer + len, JSON_SPIFFS_BUFFER_SIZE - len,
+            len += snprintf(s_response + len, JSON_RESPONSE_BUFFER_SIZE - len,
                             "%s{\"name\":\"%s\",\"size\":%u}",
                             first ? "" : ",", entry->d_name, (unsigned)spiffs_file_size(web_path));
             first = false;
         }
         closedir(dir);
     }
-    snprintf(jsonBuffer + len, JSON_SPIFFS_BUFFER_SIZE - len, "]}");
-    request->send(200, "application/json", jsonBuffer);
+    snprintf(s_response + len, JSON_RESPONSE_BUFFER_SIZE - len, "]}");
+    request->send(200, "application/json", s_response);
 }
 
 void WebServerManager::handleGetConfig(HttpRequest* request) {
@@ -779,36 +746,35 @@ void WebServerManager::handleGetConfig(HttpRequest* request) {
         request->send(404, "application/json", "{\"error\":\"Custom pin config not enabled\",\"exists\":false}");
         return;
     }
-    static char jsonBuffer[JSON_CONFIG_BUFFER_SIZE];
-    int len = snprintf(jsonBuffer, JSON_CONFIG_BUFFER_SIZE,
+    int len = snprintf(s_response, JSON_CONFIG_BUFFER_SIZE,
         "{\"exists\":true,\"source\":\"NVS\",\"content\":{\"custom_pins\":{"
         "\"enabled\":true,\"rssi_input\":%u,\"rx5808_data\":%u,\"rx5808_clk\":%u,\"rx5808_sel\":%u",
         prefs.getUChar("pin_rssi_input", 0), prefs.getUChar("pin_rx5808_data", 0),
         prefs.getUChar("pin_rx5808_clk", 0), prefs.getUChar("pin_rx5808_sel", 0));
     if (prefs.isKey("pin_power_button")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"power_button\":%u", prefs.getUChar("pin_power_button", 0));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"power_button\":%u", prefs.getUChar("pin_power_button", 0));
     }
     if (prefs.isKey("pin_battery_adc")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"battery_adc\":%u", prefs.getUChar("pin_battery_adc", 0));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"battery_adc\":%u", prefs.getUChar("pin_battery_adc", 0));
     }
     if (prefs.isKey("pin_audio_dac")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"audio_dac\":%u", prefs.getUChar("pin_audio_dac", 0));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"audio_dac\":%u", prefs.getUChar("pin_audio_dac", 0));
     }
     if (prefs.isKey("pin_usb_detect")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"usb_detect\":%u", prefs.getUChar("pin_usb_detect", 0));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"usb_detect\":%u", prefs.getUChar("pin_usb_detect", 0));
     }
     if (prefs.isKey("pin_lcd_i2c_sda")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"lcd_i2c_sda\":%d", prefs.getChar("pin_lcd_i2c_sda", -1));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"lcd_i2c_sda\":%d", prefs.getChar("pin_lcd_i2c_sda", -1));
     }
     if (prefs.isKey("pin_lcd_i2c_scl")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"lcd_i2c_scl\":%d", prefs.getChar("pin_lcd_i2c_scl", -1));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"lcd_i2c_scl\":%d", prefs.getChar("pin_lcd_i2c_scl", -1));
     }
     if (prefs.isKey("pin_lcd_backlight")) {
-        len += snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"lcd_backlight\":%d", prefs.getChar("pin_lcd_backlight", -1));
+        len += snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, ",\"lcd_backlight\":%d", prefs.getChar("pin_lcd_backlight", -1));
     }
     prefs.close();
-    snprintf(jsonBuffer + len, JSON_CONFIG_BUFFER_SIZE - len, "}}}");
-    request->send(200, "application/json", jsonBuffer);
+    snprintf(s_response + len, JSON_CONFIG_BUFFER_SIZE - len, "}}}");
+    request->send(200, "application/json", s_response);
 }
 
 void WebServerManager::handleStyleCSS(HttpRequest* request) {

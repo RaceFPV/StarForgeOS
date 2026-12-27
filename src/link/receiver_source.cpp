@@ -2,6 +2,7 @@
 
 #include "esp_timer.h"
 
+#include "link/receiver_policy.h"
 #include "platform/hal.h"
 #include "config/config.h"
 #include "platform/nvs_store.h"
@@ -47,24 +48,15 @@ void ReceiverRouter::begin() {
   link_.begin();
 #endif
 
-  switch (static_cast<SourcePref>(pref_)) {
-    case SourcePref::C5:
-      settle(ReceiverSource::C5Link, "forced by setting");
-      return;
-    case SourcePref::Spi:
-      settle(ReceiverSource::SpiRx5808, "forced by setting");
-      return;
-    case SourcePref::Auto:
-    default:
-      break;
+  // The rule lives in link/receiver_policy.h so the host suite can pin it: a
+  // saved preference is forced (and applies on the next boot only), a board
+  // with no C5 capability settles immediately, everything else probes.
+  const uint8_t decided = rx::bootSource(pref_, RECEIVER_CAPS);
+  if (decided != rx::kProbe) {
+    settle(static_cast<ReceiverSource>(decided),
+           pref_ != static_cast<uint8_t>(SourcePref::Auto) ? "forced by setting"
+                                                           : "board supports only this path");
   }
-
-#if !(RECEIVER_CAPS & RECEIVER_C5_LINK)
-  // Single-source board: nothing to probe.
-  settle((RECEIVER_CAPS & RECEIVER_SPI_RX5808) ? ReceiverSource::SpiRx5808
-                                              : ReceiverSource::None,
-         "board supports only this path");
-#endif
 }
 
 void ReceiverRouter::settle(ReceiverSource src, const char* why) {
@@ -84,31 +76,25 @@ void ReceiverRouter::poll() {
   link_.poll();
 #endif
 
-  if (settled_) {
-#if (RECEIVER_CAPS & RECEIVER_C5_LINK)
-    // Fallback taken, then the daughterboard came up: promote while the timer
-    // has nothing to lose.
-    if (active_ == ReceiverSource::SpiRx5808 && promote_allowed_ &&
-        link_.status().connected) {
-      settle(ReceiverSource::C5Link, "answered late");
-    }
-#endif
-    return;
-  }
-  if (now_ms() - started_ms_ < PROBE_WINDOW_MS) return;
+  rx::Poll p;
+  p.caps = RECEIVER_CAPS;
+  p.active = static_cast<uint8_t>(active_);
+  p.settled = settled_;
+  p.link_connected = link_.status().connected;
+  p.promote_allowed = promote_allowed_;
+  p.elapsed_ms = now_ms() - started_ms_;
 
-  // Probe window closed: decide once.
-#if (RECEIVER_CAPS & RECEIVER_C5_LINK)
-  if (link_.status().connected) {
+  const uint8_t next = rx::pollSettle(p);
+  if (next == rx::kStay) return;
+
+  if (settled_) {
+    // SPI fallback taken, then the daughterboard came up.
+    settle(static_cast<ReceiverSource>(next), "answered late");
+  } else if (next == rx::kSrcC5) {
     settle(ReceiverSource::C5Link, "answered HELLO");
-    return;
+  } else {
+    settle(static_cast<ReceiverSource>(next), "no daughterboard answered");
   }
-#endif
-#if (RECEIVER_CAPS & RECEIVER_SPI_RX5808)
-  settle(ReceiverSource::SpiRx5808, "no daughterboard answered");
-#else
-  settle(ReceiverSource::None, "no daughterboard answered");
-#endif
 }
 
 bool ReceiverRouter::setPref(uint8_t pref) {

@@ -1,6 +1,6 @@
 # StarForge - ESP32 Drone Race Timing System
 
-**A Wi-Fi FPV race timer** for ESP32, version 3.1.2. The firmware is native ESP-IDF. Power it on, join the access point, and time laps from a phone or laptop.
+**A Wi-Fi FPV race timer** for ESP32, version 3.2.0. The firmware is native ESP-IDF. Power it on, join the access point, and time laps from a phone or laptop.
 
 > **📚 [Quick Start Guide →](docs/QUICKSTART.md)** - New user? Start here for step-by-step setup instructions, pinouts, and troubleshooting!
 
@@ -46,6 +46,8 @@ For detailed technical information, pin configurations, and setup instructions, 
 - **[Setup Guide](docs/setup.md)** - Complete installation and configuration
 - **[Hardware Guide](docs/hardware.md)** - PCB design and wiring diagrams
 - **[Display Customization](docs/display_customization.md)** - UI customization options
+- **[Web Control API](docs/WEB_API.md)** - one endpoint per web control, and how the page and the API are tested against each other
+- **[Testing](docs/TESTING.md)** - host suite (`pio test -e native`), on-device suites, build gate; coverage and findings in [docs/TEST_AUDIT.md](docs/TEST_AUDIT.md)
 
 ## 💾 Flashing Firmware
 

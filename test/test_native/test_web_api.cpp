@@ -1,0 +1,469 @@
+#include <unity.h>
+
+#include <cstring>
+#include <string>
+
+#include "web/web_api.h"
+
+namespace {
+
+struct FakeBackend : api::Backend {
+  bool seats_supported = true;
+  uint8_t seat_count = 8;
+  int starts = 0;
+  int stops = 0;
+  int clears = 0;
+  uint16_t last_freq = 0;
+  int last_seat = -1;
+  uint8_t last_enter = 0;
+  uint8_t last_exit = 0;
+  bool pushed = true;
+  bool link_up = true;
+  bool audio = true;
+  bool test_audio_result = true;
+  bool select_result = true;
+  int selected = -1;
+  uint8_t floor = 118;
+  sf::ThresholdPair pair{128, 122, false};
+  bool calibrate_ok = true;
+  std::string view_ = "pilots";
+
+  bool seatsSupported() const override { return seats_supported; }
+  uint8_t seatCount() const override { return seat_count; }
+  void startRace() override { ++starts; }
+  void stopRace() override { ++stops; }
+  void clearLaps() override { ++clears; }
+  bool setFrequency(uint16_t mhz) override {
+    last_freq = mhz;
+    return true;
+  }
+  bool setSeatFrequency(uint8_t seat, uint16_t mhz) override {
+    last_seat = seat;
+    last_freq = mhz;
+    return link_up;
+  }
+  void setThresholds(uint8_t enter, uint8_t exit, bool* p) override {
+    last_enter = enter;
+    last_exit = exit;
+    if (p) *p = pushed;
+  }
+  bool calibrate(uint8_t* f, sf::ThresholdPair* out) override {
+    if (!calibrate_ok) return false;
+    if (f) *f = floor;
+    if (out) *out = pair;
+    return true;
+  }
+  bool selectSeat(uint8_t seat) override {
+    selected = seat;
+    return select_result;
+  }
+  bool audioEnabled() const override { return audio; }
+  void setAudioEnabled(bool on) override { audio = on; }
+  bool testAudio() override { return test_audio_result; }
+  const char* view() const override { return view_.c_str(); }
+  bool setView(const char* v) override {
+    view_ = v;
+    return true;
+  }
+};
+
+api::Response post(const char* path, const char* body, FakeBackend& b) {
+  api::Request r;
+  r.method = api::Method::Post;
+  r.path = path;
+  r.body = body;
+  return api::dispatch(r, b);
+}
+
+api::Response get(const char* path, const char* query, FakeBackend& b) {
+  api::Request r;
+  r.method = api::Method::Get;
+  r.path = path;
+  r.query = query;
+  return api::dispatch(r, b);
+}
+
+}  // namespace
+
+void test_web_api_params(void) {
+  api::Params p;
+  p.parse("?seat=3&frequency=5800&band=R");
+  TEST_ASSERT_EQUAL_INT(3, p.count());
+  long v = 0;
+  TEST_ASSERT_TRUE(p.getInt("seat", 0, 7, &v));
+  TEST_ASSERT_EQUAL_INT(3, v);
+  TEST_ASSERT_TRUE(p.getInt("frequency", 5000, 6000, &v));
+  TEST_ASSERT_EQUAL_INT(5800, v);
+  TEST_ASSERT_EQUAL_STRING("R", p.getString("band"));
+  TEST_ASSERT_FALSE(p.getInt("frequency", 5000, 5799, &v));  // out of range
+  TEST_ASSERT_FALSE(p.has("missing"));
+
+  // Garbage is not zero. std::atoi would have accepted all of these.
+  api::Params q;
+  q.parse("frequency=58x0&seat=&enter_rssi=12abc&exit_rssi=-5");
+  long w = 99;
+  TEST_ASSERT_FALSE(q.getInt("frequency", 0, 9999, &w));
+  TEST_ASSERT_FALSE(q.getInt("seat", 0, 9999, &w));
+  TEST_ASSERT_FALSE(q.getInt("enter_rssi", 0, 9999, &w));
+  TEST_ASSERT_TRUE(q.getInt("exit_rssi", -10, 9999, &w));
+  TEST_ASSERT_EQUAL_INT(-5, w);
+
+  // A bare key, an empty segment and a key with no '=' do not crash or lie.
+  api::Params r;
+  r.parse("&&flag&x=1");
+  TEST_ASSERT_EQUAL_INT(2, r.count());
+  TEST_ASSERT_TRUE(r.has("flag"));
+  TEST_ASSERT_EQUAL_STRING("", r.getString("flag"));
+  TEST_ASSERT_EQUAL_STRING("1", r.getString("x"));
+
+  // A value longer than the slot is truncated, never overruns it.
+  api::Params s;
+  s.parse("band=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJ");
+  TEST_ASSERT_EQUAL_INT(39, (int)strlen(s.getString("band")));
+
+  // The bag is bounded: 20 parameters in, 12 kept.
+  api::Params t;
+  t.parse("a=1&b=2&c=3&d=4&e=5&f=6&g=7&h=8&i=9&j=10&k=11&l=12&m=13&n=14");
+  TEST_ASSERT_EQUAL_INT(12, t.count());
+
+  bool flag = false;
+  api::Params f;
+  f.parse("enabled=1");
+  TEST_ASSERT_TRUE(f.getFlag("enabled", &flag));
+  TEST_ASSERT_TRUE(flag);
+  f.parse("enabled=off");
+  TEST_ASSERT_TRUE(f.getFlag("enabled", &flag));  // first match wins
+  TEST_ASSERT_TRUE(flag);
+  api::Params g;
+  g.parse("enabled=yes");
+  TEST_ASSERT_FALSE(g.getFlag("enabled", &flag));
+}
+
+void test_web_api_registry_is_consistent(void) {
+  TEST_ASSERT_TRUE(api::kActionCount > 15);
+  for (int i = 0; i < api::kActionCount; ++i) {
+    const api::ActionDef& a = api::kActions[i];
+    TEST_ASSERT_NOT_NULL(a.handler);
+    TEST_ASSERT_NOT_NULL(a.action);
+    TEST_ASSERT_NOT_NULL(a.summary);
+    const bool client_only = std::strcmp(a.action, "client_only") == 0;
+    TEST_ASSERT_EQUAL_INT(client_only, a.path[0] == '\0');
+    if (!client_only) TEST_ASSERT_EQUAL_INT(0, std::strncmp(a.path, "/api/", 5));
+    // No action id may name two different endpoints.
+    for (int j = i + 1; j < api::kActionCount; ++j) {
+      if (std::strcmp(a.action, api::kActions[j].action) == 0) {
+        TEST_ASSERT_EQUAL_STRING(a.path, api::kActions[j].path);
+        TEST_ASSERT_TRUE(a.method == api::kActions[j].method);
+      }
+    }
+    TEST_ASSERT_TRUE(api::findAction(a.handler) != nullptr);
+    if (!client_only) {
+      TEST_ASSERT_TRUE(api::findActionByPath(a.method, a.path) != nullptr);
+      TEST_ASSERT_TRUE(api::findAnyActionByPath(a.path) != nullptr);
+    }
+  }
+  TEST_ASSERT_NULL(api::findAction("noSuchHandler"));
+  TEST_ASSERT_NULL(api::findAnyActionByPath("/api/nope"));
+}
+
+void test_web_api_race_control(void) {
+  FakeBackend b;
+  api::Response r = post("/api/start_race", "", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"race_started\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(1, b.starts);
+
+  r = post("/api/stop_race", nullptr, b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"race_stopped\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(1, b.stops);
+
+  r = post("/api/clear_laps", "", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"laps_cleared\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(1, b.clears);
+}
+
+void test_web_api_unknown_path_and_wrong_verb(void) {
+  FakeBackend b;
+  api::Response r = post("/api/does_not_exist", "", b);
+  TEST_ASSERT_EQUAL_INT(404, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"not_found\"}", r.body.c_str());
+
+  // A read path refuses a POST, a control path refuses a GET.
+  r = post("/api/status", "", b);
+  TEST_ASSERT_EQUAL_INT(405, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"method_not_allowed\"}", r.body.c_str());
+  r = get("/api/start_race", nullptr, b);
+  TEST_ASSERT_EQUAL_INT(405, r.status);
+  TEST_ASSERT_EQUAL_INT(0, b.starts);
+}
+
+void test_web_api_set_frequency(void) {
+  FakeBackend b;
+  api::Response r = post("/api/set_frequency", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_frequency\"}", r.body.c_str());
+
+  r = post("/api/set_frequency", "frequency=5644", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  r = post("/api/set_frequency", "frequency=5946", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  r = post("/api/set_frequency", "frequency=58oo", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_frequency\"}", r.body.c_str());
+
+  r = post("/api/set_frequency", "frequency=5800", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"frequency_set\",\"frequency\":5800}", r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT16(5800, b.last_freq);
+
+  // Both ends of the RX5808 window are accepted.
+  TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=5645", b).status);
+  TEST_ASSERT_EQUAL_INT(200, post("/api/set_frequency", "frequency=5945", b).status);
+}
+
+void test_web_api_set_seat_frequency(void) {
+  FakeBackend b;
+  b.seats_supported = false;
+  api::Response r = post("/api/set_seat_frequency", "seat=0&frequency=5800", b);
+  TEST_ASSERT_EQUAL_INT(501, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"requires_c5\"}", r.body.c_str());
+
+  b.seats_supported = true;
+  r = post("/api/set_seat_frequency", "seat=0", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_seat_or_frequency\"}", r.body.c_str());
+
+  r = post("/api/set_seat_frequency", "seat=8&frequency=5800", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_seat\"}", r.body.c_str());
+
+  r = post("/api/set_seat_frequency", "seat=2&frequency=4999", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_frequency\"}", r.body.c_str());
+  r = post("/api/set_seat_frequency", "seat=2&frequency=6001", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+
+  // LowRace L1 = 5362 is outside the RX5808 window but the node tunes it.
+  r = post("/api/set_seat_frequency", "seat=1&frequency=5362", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"seat_frequency_set\",\"seat\":1,\"frequency\":5362}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(1, b.last_seat);
+  TEST_ASSERT_EQUAL_UINT16(5362, b.last_freq);
+
+  r = post("/api/set_seat_frequency", "frequency=5800&seat=7", b);  // order must not matter
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_INT(7, b.last_seat);
+
+  b.link_up = false;
+  r = post("/api/set_seat_frequency", "seat=0&frequency=5800", b);
+  TEST_ASSERT_EQUAL_INT(409, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"link_not_c5\"}", r.body.c_str());
+}
+
+void test_web_api_set_threshold(void) {
+  FakeBackend b;
+  api::Response r = post("/api/set_threshold", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_threshold\"}", r.body.c_str());
+
+  r = post("/api/set_threshold", "enter_rssi=120&exit_rssi=120", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_threshold\"}", r.body.c_str());
+  r = post("/api/set_threshold", "enter_rssi=100&exit_rssi=120", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  r = post("/api/set_threshold", "enter_rssi=256&exit_rssi=100", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  r = post("/api/set_threshold", "enter_rssi=130", b);  // half a pair, no legacy key
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_threshold\"}", r.body.c_str());
+
+  r = post("/api/set_threshold", "enter_rssi=130&exit_rssi=118", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"threshold_set\",\"enter_rssi\":130,\"exit_rssi\":118,\"pushed\":true}",
+      r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(130, b.last_enter);
+  TEST_ASSERT_EQUAL_UINT8(118, b.last_exit);
+
+  // The legacy single value migrates the same way settings_manager does.
+  r = post("/api/set_threshold", "threshold=120", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"threshold_set\",\"threshold\":120,\"enter_rssi\":120,\"exit_rssi\":100,"
+      "\"pushed\":true}",
+      r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(120, b.last_enter);
+  TEST_ASSERT_EQUAL_UINT8(100, b.last_exit);
+
+  r = post("/api/set_threshold", "threshold=10", b);  // low value: exit = enter
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_UINT8(10, b.last_enter);
+  TEST_ASSERT_EQUAL_UINT8(10, b.last_exit);
+
+  r = post("/api/set_threshold", "threshold=300", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+
+  // A pair that could not be pushed still applies locally and says so.
+  b.pushed = false;
+  r = post("/api/set_threshold", "enter_rssi=140&exit_rssi=120", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_TRUE(strstr(r.body.c_str(), "\"pushed\":false") != nullptr);
+}
+
+void test_web_api_calibrate(void) {
+  FakeBackend b;
+  b.seats_supported = false;
+  api::Response r = post("/api/calibrate", "", b);
+  TEST_ASSERT_EQUAL_INT(501, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"calibration_requires_c5\"}", r.body.c_str());
+
+  b.seats_supported = true;
+  b.seat_count = 0;
+  r = post("/api/calibrate", "", b);
+  TEST_ASSERT_EQUAL_INT(409, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"no_seats\"}", r.body.c_str());
+
+  b.seat_count = 8;
+  r = post("/api/calibrate", "", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"calibrated\",\"floor_rssi\":118,\"enter_rssi\":128,\"exit_rssi\":122}",
+      r.body.c_str());
+
+  b.floor = 130;
+  b.pair = sf::deriveThresholds(130);
+  r = post("/api/calibrate", "", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"calibrated\",\"floor_rssi\":130,\"enter_rssi\":140,\"exit_rssi\":134,"
+      "\"warning\":\"floor_high\"}",
+      r.body.c_str());
+
+  b.calibrate_ok = false;
+  r = post("/api/calibrate", "", b);
+  TEST_ASSERT_EQUAL_INT(500, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"calibration_failed\"}", r.body.c_str());
+}
+
+void test_web_api_select_seat(void) {
+  FakeBackend b;
+  b.seats_supported = false;
+  TEST_ASSERT_EQUAL_INT(501, post("/api/select_seat", "seat=0", b).status);
+
+  b.seats_supported = true;
+  b.seat_count = 4;
+  api::Response r = post("/api/select_seat", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_seat\"}", r.body.c_str());
+  r = post("/api/select_seat", "seat=-1", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  r = post("/api/select_seat", "seat=8", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  // Only four seats exist right now: 4 is not selectable.
+  r = post("/api/select_seat", "seat=4", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+
+  r = post("/api/select_seat", "seat=3", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"selected_seat\":3}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(3, b.selected);
+
+  b.select_result = false;
+  r = post("/api/select_seat", "seat=1", b);
+  TEST_ASSERT_EQUAL_INT(503, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"no_session\"}", r.body.c_str());
+}
+
+void test_web_api_audio_and_view(void) {
+  FakeBackend b;
+  // State is read from /api/status, not from these paths: they are writes only.
+  TEST_ASSERT_EQUAL_INT(405, get("/api/audio", nullptr, b).status);
+
+  api::Response r = post("/api/audio", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_enabled\"}", r.body.c_str());
+  r = post("/api/audio", "enabled=maybe", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_enabled\"}", r.body.c_str());
+
+  r = post("/api/audio", "enabled=0", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"audio_set\",\"enabled\":false}", r.body.c_str());
+  TEST_ASSERT_FALSE(b.audio);
+  r = post("/api/audio", "enabled=true", b);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"audio_set\",\"enabled\":true}", r.body.c_str());
+
+  r = post("/api/audio/test", "", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"audio_test\",\"played\":true}", r.body.c_str());
+  b.test_audio_result = false;  // no DAC on this board
+  r = post("/api/audio/test", "", b);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"audio_test\",\"played\":false}", r.body.c_str());
+
+  r = post("/api/view", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_view\"}", r.body.c_str());
+  r = post("/api/view", "view=grid", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_view\"}", r.body.c_str());
+  r = post("/api/view", "view=timer", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"view_set\",\"view\":\"timer\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_STRING("timer", b.view_.c_str());
+  TEST_ASSERT_EQUAL_INT(405, get("/api/view", nullptr, b).status);
+}
+
+// Every POST control in the registry must reach a handler: a path added to the
+// table with no branch in dispatch() fails here rather than on the bench.
+void test_web_api_every_post_action_is_dispatched(void) {
+  struct Case {
+    const char* path;
+    const char* body;
+  };
+  const Case cases[] = {
+      {"/api/start_race", ""},
+      {"/api/stop_race", ""},
+      {"/api/clear_laps", ""},
+      {"/api/set_frequency", "frequency=5800"},
+      {"/api/set_seat_frequency", "seat=0&frequency=5800"},
+      {"/api/set_threshold", "enter_rssi=130&exit_rssi=118"},
+      {"/api/calibrate", ""},
+      {"/api/select_seat", "seat=0"},
+      {"/api/audio", "enabled=1"},
+      {"/api/audio/test", ""},
+      {"/api/view", "view=pilots"},
+  };
+  int covered = 0;
+  for (int i = 0; i < api::kActionCount; ++i) {
+    const api::ActionDef& a = api::kActions[i];
+    if (a.method != api::Method::Post || !a.path[0]) continue;
+    bool found = false;
+    for (const Case& c : cases) {
+      if (std::strcmp(c.path, a.path) == 0) {
+        found = true;
+        FakeBackend b;
+        api::Response r = post(a.path, c.body, b);
+        TEST_ASSERT_TRUE_MESSAGE(r.status != 404 && r.status != 405, a.path);
+        TEST_ASSERT_TRUE_MESSAGE(r.status == 200 || r.status >= 400, a.path);
+      }
+    }
+    TEST_ASSERT_TRUE_MESSAGE(found, a.path);
+    ++covered;
+  }
+  TEST_ASSERT_TRUE(covered >= 11);
+}
+
+// The GET-only paths are built by web_json.h and must not be POST-able; the
+// writes must not be GET-able.
+void test_web_api_get_paths(void) {
+  FakeBackend b;
+  TEST_ASSERT_EQUAL_INT(405, get("/api/audio", nullptr, b).status);
+  TEST_ASSERT_EQUAL_INT(405, get("/api/view", nullptr, b).status);
+  TEST_ASSERT_EQUAL_INT(405, post("/api/laps", "", b).status);
+  TEST_ASSERT_EQUAL_INT(405, post("/api/get_channels", "", b).status);
+  TEST_ASSERT_EQUAL_INT(405, post("/api/race_export", "", b).status);
+  TEST_ASSERT_EQUAL_INT(405, post("/api/seat_laps", "", b).status);
+}

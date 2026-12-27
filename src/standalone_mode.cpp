@@ -2,6 +2,7 @@
 #include "session/session.h"
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
+#include "settings/user_prefs.h"
 #include "settings/wifi_manager.h"
 #include "web/web_server.h"
 
@@ -70,6 +71,9 @@ StandaloneMode::StandaloneMode() : _timingCore(nullptr) {
 
 void StandaloneMode::begin(TimingCore* timingCore) {
     _timingCore = timingCore;
+    // Audio and page-view preferences live in NVS; read them before the web
+    // server can answer for them.
+    user_prefs::load();
 
 #if ENABLE_BATTERY_MONITOR
     // Battery monitoring
@@ -117,6 +121,14 @@ void StandaloneMode::begin(TimingCore* timingCore) {
     _webServer->begin(_timingCore, _settingsManager, &_raceActive, &_raceStartTime, &_laps);
 #if SF_MULTIPILOT
     _webServer->setSession(session_global::instance());
+#endif
+#if ENABLE_LCD_UI
+    // The web can start/stop/clear a race; keep the touchscreen in step.
+    _webServer->setRaceStateCallback(StandaloneMode::lcdRaceStateCallback);
+#endif
+#if ENABLE_LCD_UI && ENABLE_AUDIO
+    // "Test Audio" from the page plays the device tone through the live output.
+    user_prefs::setAudioTestHook(StandaloneMode::audioTestHook);
 #endif
 
 #if defined(BOARD_NUCLEARCOUNTER)
@@ -278,8 +290,10 @@ void StandaloneMode::process() {
         } else {
             lapTime = lap.timestamp_ms - _laps[_laps.size() - 2].timestamp_ms;
         }
-        // Speak lap announcement with time
-        _audioOutput->speakLapAnnouncement(_laps.size(), lapTime);
+        // Speak lap announcement with time (unless audio was turned off in the UI)
+        if (user_prefs::audioEnabled()) {
+            _audioOutput->speakLapAnnouncement(_laps.size(), lapTime);
+        }
 #endif
 #endif
     }
@@ -405,4 +419,29 @@ void StandaloneMode::lcdClearCallback() {
         log_line("[LCD] Laps cleared!");
     }
 }
+
+// The web can start, stop and clear a race as well as the touchscreen can.
+// Before this callback existed a race started from the page left the LCD on
+// its "ready" screen and its lap counter untouched.
+void StandaloneMode::lcdRaceStateCallback(WebRaceEvent ev) {
+    if (!_lcdInstance || !_lcdInstance->_lcdUI) return;
+    if (ev == WebRaceEvent::Started) {
+        _lcdInstance->_lcdUI->updateRaceStatus(true);
+        _lcdInstance->_lcdUI->updateLapCount(0);
+        _lcdInstance->_lcdUI->updateLapTimes(_lcdInstance->_laps);
+    } else if (ev == WebRaceEvent::Stopped) {
+        _lcdInstance->_lcdUI->updateRaceStatus(false);
+    } else {  // Cleared
+        _lcdInstance->_lcdUI->updateLapCount(0);
+        _lcdInstance->_lcdUI->updateLapTimes(_lcdInstance->_laps);
+    }
+}
+
+#if ENABLE_AUDIO
+bool StandaloneMode::audioTestHook() {
+    if (!_lcdInstance || !_lcdInstance->_audioOutput) return false;
+    _lcdInstance->_audioOutput->playLapBeep();
+    return true;
+}
+#endif
 #endif

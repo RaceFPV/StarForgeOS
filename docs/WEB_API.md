@@ -1,0 +1,263 @@
+# StarForgeOS web control API
+
+The page in `data/index.html` is a client of this API: every button, select and
+slider either calls one of these endpoints or is declared client-only in the
+registry. The registry lives in `src/web/web_api.h` (`kActions[]`) and the
+firmware builds its route table from it, so a control and its endpoint cannot
+drift apart without a host test failing (`pio test -e native`).
+
+Base URL: `http://192.168.4.1` (or `http://sfos.local`). All request bodies are
+`application/x-www-form-urlencoded`; every response is JSON unless noted.
+
+## Control map
+
+One row per clickable option in the web UI.
+
+| Control | Page handler | Action | Method | Path |
+|---|---|---|---|---|
+| Start Race | `startRace()` | `start_race` | POST | `/api/start_race` |
+| Stop Race | `stopRace()` | `stop_race` | POST | `/api/stop_race` |
+| Clear Laps | `clearLaps()` | `clear_laps` | POST | `/api/clear_laps` |
+| Audio On/Off | `toggleAudio()` | `audio_set` | POST | `/api/audio` |
+| Test Audio | `testAudio()` | `audio_test` | POST | `/api/audio/test` |
+| Download Race Data | `downloadRaceData()` | `race_export` | GET | `/api/race_export` |
+| FPV Band select | `updateChannels()` | `channels` | GET | `/api/get_channels` |
+| Channel select | `setFrequency()` | `set_frequency` | POST | `/api/set_frequency` |
+| Channel select, pilot selected | `setFrequency()` | `set_seat_frequency` | POST | `/api/set_seat_frequency` |
+| Enter RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
+| Exit RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
+| Measure noise floor | `calibrateNow()` | `calibrate` | POST | `/api/calibrate` |
+| Pilot tile | `raceTimer.selectSeat()` | `select_seat` | POST | `/api/select_seat` |
+| Pilots / Timer toggle | `setView()` | `view_set` | POST | `/api/view` |
+| Configuration header | `toggleConfig()` | `client_only` | – | – |
+| RSSI slider labels | `updateEnterRssiVisual()` / `updateExitRssiVisual()` | `client_only` | – | – |
+
+The page also polls `/api/status` and `/api/laps` (every 250 ms),
+`/api/seat_laps` when the total lap count moves, and `/api/get_channels` at
+load.
+
+Client-only is not a gap: the Configuration accordion and the slider labels are
+presentation state with no device meaning. They are listed so the contract test
+can account for every handler in the page.
+
+## POST endpoints
+
+### `POST /api/start_race`
+
+Arms the race, clears lap data on the timing core and the session, and puts the
+LCD in the racing state.
+
+`200 {"status":"race_started"}`
+
+### `POST /api/stop_race`
+
+`200 {"status":"race_stopped"}`
+
+### `POST /api/clear_laps`
+
+`200 {"status":"laps_cleared"}`
+
+### `POST /api/set_frequency`
+
+| Field | Range | Notes |
+|---|---|---|
+| `frequency` | 5645–5945 MHz | the RX5808 window (`MIN_FREQ`..`MAX_FREQ`); saved to NVS |
+
+- `200 {"status":"frequency_set","frequency":5800}`
+- `400 {"error":"missing_frequency"}`
+- `400 {"error":"invalid_frequency"}`
+
+### `POST /api/set_seat_frequency`
+
+| Field | Range | Notes |
+|---|---|---|
+| `seat` | 0–7 | |
+| `frequency` | 5000–6000 MHz | what the C5 node accepts, so LowRace (5362+) works |
+
+- `200 {"status":"seat_frequency_set","seat":1,"frequency":5362}`
+- `400 {"error":"missing_seat_or_frequency"}`
+- `400 {"error":"invalid_seat"}` / `{"error":"invalid_frequency"}`
+- `409 {"error":"link_not_c5"}` — valid request, no seat link is up
+- `501 {"error":"requires_c5"}` — firmware built without `SF_MULTIPILOT`
+
+### `POST /api/set_threshold`
+
+Either the pair or the legacy single value:
+
+| Field | Range | Notes |
+|---|---|---|
+| `enter_rssi`, `exit_rssi` | 0–255, `enter > exit` | applied to the timing core, saved, and pushed to every C5 seat |
+| `threshold` | 0–255 | v1 field: `enter = threshold`, `exit = threshold - 20` (or `enter` below 20) |
+
+- `200 {"status":"threshold_set","enter_rssi":130,"exit_rssi":118,"pushed":true}`
+  (`threshold` is echoed too when the legacy field was used; `pushed` is false
+  when no daughterboard link was up to receive it)
+- `400 {"error":"missing_threshold"}` / `{"error":"invalid_threshold"}`
+
+### `POST /api/calibrate`
+
+Samples the idle floor for ~2 s across all seats (blocking; nothing may be
+transmitting), derives `ENTER = floor + 10`, `EXIT = floor + 4`, applies, saves
+and pushes them.
+
+- `200 {"status":"calibrated","floor_rssi":118,"enter_rssi":128,"exit_rssi":122}`
+  with `"warning":"floor_high"` when the floor is ≥ 128 (a VTX was probably on)
+- `409 {"error":"no_seats"}`
+- `501 {"error":"calibration_requires_c5"}`
+- `500 {"error":"calibration_failed"}`
+
+### `POST /api/select_seat`
+
+| Field | Range | Notes |
+|---|---|---|
+| `seat` | 0–7, and `< seat_count` | the pilot the touchscreen settings act on |
+
+- `200 {"selected_seat":3}`
+- `400 {"error":"invalid_seat"}`
+- `503 {"error":"no_session"}`
+- `501 {"error":"requires_c5"}`
+
+### `POST /api/audio`
+
+| Field | Values | Notes |
+|---|---|---|
+| `enabled` | `1`/`0`/`true`/`false`/`on`/`off` | persisted (`sfos/audio_en`); mutes the board's own announcement |
+
+- `200 {"status":"audio_set","enabled":false}`
+- `400 {"error":"missing_enabled"}` / `{"error":"invalid_enabled"}`
+
+The current value is reported as `audio_enabled` in `/api/status`.
+
+### `POST /api/audio/test`
+
+Plays the device tone where the board has an audio output.
+
+`200 {"status":"audio_test","played":true}` — `played` is false on boards
+without `ENABLE_AUDIO` (the page still speaks the sample time in the browser).
+
+### `POST /api/view`
+
+| Field | Values | Notes |
+|---|---|---|
+| `view` | `pilots` \| `timer` | persisted (`sfos/web_view`), reported as `view` in `/api/status` |
+
+- `200 {"status":"view_set","view":"pilots"}`
+- `400 {"error":"missing_view"}` / `{"error":"invalid_view"}`
+
+## GET endpoints
+
+### `GET /api/status`
+
+The scalars (`rssi`, `frequency`, `lap_count`, …) keep reporting seat 0 so
+older consumers work; `seats` is the seat **count** and `seats_detail[]` the
+per-seat array.
+
+```json
+{"status":"ready","lap_count":0,"uptime":12345,"rssi":118,"frequency":5800,
+ "enter_rssi":128,"exit_rssi":122,"threshold":128,"crossing":false,
+ "receiver":"c5","seats":8,"receiver_lost":false,
+ "seat_count":8,"race_active":false,"selected_seat":0,
+ "seats_detail":[{"s":0,"rssi":118,"laps":0,"peak":0,"mhz":5658,"last_lap_ms":0,"best_lap_ms":0}],
+ "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
+ "battery":{"voltage":4.05,"percentage":87,"charging":false},
+ "audio_enabled":true,"view":"pilots","firmware":"3.2.0"}
+```
+
+`receiver`/`seats`/`receiver_lost` appear when a receiver router exists;
+`seat_count`/`seats_detail` on `SF_MULTIPILOT` builds; `c5` when a link is
+compiled in; `battery` once a reading has been cached. `audio_enabled`, `view`
+and `firmware` are always present.
+
+### `GET /api/laps`
+
+Array of up to `MAX_LAPS_STORED` (50) laps, oldest first.
+
+```json
+[{"lap_number":1,"timestamp_ms":14500,"peak_rssi":210,"lap_time_ms":4500}]
+```
+
+The first lap is measured from the race start, later laps from the lap before.
+
+### `GET /api/seat_laps`
+
+```json
+{"seats":[{"s":0,"laps":[6100,6050]},{"s":1,"laps":[]}]}
+```
+
+Up to 20 laps per seat, oldest first. `{"seats":[]}` on single-seat builds.
+
+### `GET /api/get_channels[?band=R]`
+
+Built from the firmware band table (`src/config/bands.h`) — the only copy of
+the frequencies. Band names are the one-letter ids the LCD uses: `A B E F R L`.
+
+```json
+{"bands":{"A":[{"channel":"A1","frequency":5865}, …],"B":[…],"E":[…],"F":[…],"R":[…],"L":[…]}}
+```
+
+With `?band=R` the answer carries only that band plus `"band":"R"`.
+Unknown band: `400 {"error":"invalid_band"}`.
+
+### `GET /api/race_export[?format=json|csv]`
+
+Laps plus the device's 50 Hz RSSI history. `format` defaults to JSON.
+`csv` is `text/csv` with `Content-Disposition: attachment`.
+
+JSON:
+
+```json
+{"metadata":{"exportVersion":"1.0","source":"StarForgeOS","firmware":"3.2.0",
+  "clock":"uptime_ms","raceStartMs":10000,"enterThreshold":128,"exitThreshold":122,
+  "frequency":5800,"racing":false,"seatCount":8,"selectedSeat":0,"lapCount":1,
+  "rssiSampleCount":1000,"rssiSampleTotal":1000},
+ "laps":[{"lapNumber":1,"timestamp":15000,"lapTime":5000,"peakRSSI":210}],
+ "rssiHistory":[{"timestamp":0,"rssi":118}]}
+```
+
+Timestamps are the device's uptime clock in milliseconds (no RTC, no NTP),
+which `"clock":"uptime_ms"` says out loud. Batches are sized to the 32 KB
+response buffer: the sample count is capped by `api::maxExportSamples()`, and
+`rssiSampleTotal` tells a consumer how many the device actually holds.
+
+`400 {"error":"invalid_format"}` for any other `format`.
+
+### `GET /api/rssi_history`
+
+`{"count":N,"samples":[{"t":0,"r":118}]}` — up to what fits the 32 KB buffer
+(`api::maxRssiHistorySamples()`); `501` when `RSSI_HISTORY_ENABLED` is 0.
+Diagnostic endpoint: the page no longer calls it (the export does).
+
+### `GET /api/spiffs_info`, `GET /api/config`
+
+Diagnostics: mounted filesystem contents, and the NVS pin overrides. Not
+referenced by the page and not part of the control registry.
+
+## Status codes and errors
+
+| Code | Meaning |
+|---|---|
+| 200 | done |
+| 400 | a parameter is missing, malformed or out of range |
+| 404 | path not in the registry |
+| 405 | path exists, wrong verb |
+| 409 | valid request, the device cannot do it right now (`link_not_c5`, `no_seats`) |
+| 500 | the device failed (`response_too_large`, `calibration_failed`, `view_not_saved`) |
+| 501 | not built into this firmware (`requires_c5`, `calibration_requires_c5`, RSSI history off) |
+| 503 | `no_session` |
+
+Every error body is `{"error":"<code>"}`. Numbers are parsed strictly: a
+missing, empty, non-numeric or out-of-range value is a 400, never a silent 0.
+
+## Testing
+
+```bash
+pio test -e native   # <1 s, no hardware
+```
+
+- `test/test_native/test_web_api.cpp` drives `api::dispatch()` for every
+  registry entry against a recording fake backend: validation, codes, bodies.
+- `test/test_native/test_web_contract.cpp` reads `data/index.html` and
+  `data/app.js` and checks every inline handler and every `/api/` URL against
+  the registry, both ways.
+- `test/test_native/test_web_json.cpp`, `test_json_writer.cpp`,
+  `test_race_export.cpp` pin the response shapes and the buffer limits.

@@ -141,4 +141,124 @@ class Decoder {
   uint8_t payload_[MAX_PAYLOAD] = {};
 };
 
+// ---- message payloads ------------------------------------------------------
+// The layouts are the table in docs/DAUGHTERBOARD_PROTOCOL.md. They live here,
+// next to the framing, so a host test can round-trip every message instead of
+// trusting two hand-written byte offsets in sf_link.cpp to stay in step.
+
+// Host -> daughterboard. Each returns the payload length, or 0 if it does not
+// fit the buffer (or the arguments are out of range).
+
+// {count, mhz_hi, mhz_lo} x count. Frequencies are big-endian on the wire.
+inline uint8_t setSeatsPayload(uint8_t* out, uint8_t cap, const uint16_t* mhz, uint8_t count) {
+  if (!out || !mhz || count == 0 || count > 8) return 0;
+  const uint8_t need = static_cast<uint8_t>(1 + count * 2);
+  if (cap < need) return 0;
+  out[0] = count;
+  for (uint8_t i = 0; i < count; ++i) {
+    out[1 + i * 2] = static_cast<uint8_t>(mhz[i] >> 8);
+    out[2 + i * 2] = static_cast<uint8_t>(mhz[i] & 0xFF);
+  }
+  return need;
+}
+
+// {seat, mhz_hi, mhz_lo}
+inline uint8_t setFreqPayload(uint8_t* out, uint8_t cap, uint8_t seat, uint16_t mhz) {
+  if (!out || cap < 3) return 0;
+  out[0] = seat;
+  out[1] = static_cast<uint8_t>(mhz >> 8);
+  out[2] = static_cast<uint8_t>(mhz & 0xFF);
+  return 3;
+}
+
+// {seat, enter, exit}
+inline uint8_t setThresholdsPayload(uint8_t* out, uint8_t cap, uint8_t seat, uint8_t enter,
+                                    uint8_t exit) {
+  if (!out || cap < 3) return 0;
+  out[0] = seat;
+  out[1] = enter;
+  out[2] = exit;
+  return 3;
+}
+
+// host_us, little-endian.
+inline uint8_t timeSyncPayload(uint8_t* out, uint8_t cap, uint32_t host_us) {
+  if (!out || cap < 4) return 0;
+  out[0] = static_cast<uint8_t>(host_us);
+  out[1] = static_cast<uint8_t>(host_us >> 8);
+  out[2] = static_cast<uint8_t>(host_us >> 16);
+  out[3] = static_cast<uint8_t>(host_us >> 24);
+  return 4;
+}
+
+// Daughterboard -> host.
+
+inline uint32_t readU32Le(const uint8_t* p) {
+  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+         (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+// HELLO_ACK: proto, fw x3, seats_max, seats_active, caps:u16, link.
+struct HelloAck {
+  uint8_t proto = 0;
+  uint8_t fw_major = 0;
+  uint8_t fw_minor = 0;
+  uint8_t fw_patch = 0;
+  uint8_t seats_max = 0;
+  uint8_t seats_active = 0;
+  uint16_t caps = 0;
+  uint8_t link = 0;
+};
+
+inline bool decodeHelloAck(const uint8_t* p, uint8_t len, HelloAck* out) {
+  if (!p || !out || len < 9) return false;
+  out->proto = p[0];
+  out->fw_major = p[1];
+  out->fw_minor = p[2];
+  out->fw_patch = p[3];
+  out->seats_max = p[4];
+  out->seats_active = p[5];
+  out->caps = static_cast<uint16_t>(p[6] | (static_cast<uint16_t>(p[7]) << 8));
+  out->link = p[8];
+  return true;
+}
+
+// PASS: seat, flags, enter_us:u32, exit_us:u32, peak. enter_us is the gate
+// break on the node's clock and is what lap timing must use.
+struct Pass {
+  uint8_t seat = 0;
+  uint8_t flags = 0;
+  uint32_t enter_us = 0;
+  uint32_t exit_us = 0;
+  uint8_t peak = 0;
+};
+
+inline bool decodePass(const uint8_t* p, uint8_t len, Pass* out) {
+  if (!p || !out || len < 11 || p[0] >= 8) return false;
+  out->seat = p[0];
+  out->flags = p[1];
+  out->enter_us = readU32Le(p + 2);
+  out->exit_us = readU32Le(p + 6);
+  out->peak = p[10];
+  return true;
+}
+
+// LEVELS: count, then (seat, rssi) x count. Writes up to 8 entries into levels
+// (which must hold 8). Returns the number of entries written, or -1 when the
+// payload is too short for the count it claims (the caller counts that as a
+// bad frame). A count of 0 is a valid, empty frame.
+inline int decodeLevels(const uint8_t* p, uint8_t len, uint8_t* levels) {
+  if (!p || !levels || len < 1) return -1;
+  const uint8_t count = p[0];
+  if (len < static_cast<uint8_t>(1 + count * 2)) return -1;
+  int valid = 0;
+  for (uint8_t i = 0; i < count && i < 8; ++i) {
+    const uint8_t seat = p[1 + i * 2];
+    if (seat >= 8) continue;
+    levels[seat] = p[2 + i * 2];
+    ++valid;
+  }
+  return valid;
+}
+
 }  // namespace sflink

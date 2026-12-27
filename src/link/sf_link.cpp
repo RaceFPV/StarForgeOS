@@ -261,16 +261,13 @@ bool SfLink::setSeats(const uint16_t* mhz, uint8_t count) {
   }
 
   uint8_t p[1 + 8 * 2];
-  p[0] = count;
-  for (uint8_t i = 0; i < count; ++i) {
-    p[1 + i * 2] = static_cast<uint8_t>(mhz[i] >> 8);  // big-endian, as specified
-    p[2 + i * 2] = static_cast<uint8_t>(mhz[i] & 0xFF);
-  }
+  const uint8_t len = sflink::setSeatsPayload(p, sizeof(p), mhz, count);
+  if (!len) return false;
   {
     std::lock_guard<std::recursive_mutex> lk(mu_);
     for (uint8_t i = 0; i < count; ++i) mhz_[i] = mhz[i];
   }
-  return send(sflink::T_SET_SEATS, p, static_cast<uint8_t>(1 + count * 2));
+  return send(sflink::T_SET_SEATS, p, len);
 }
 
 bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
@@ -292,8 +289,9 @@ bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
     return sendC5mkScanList(table, 8);
   }
 
-  uint8_t p[3] = {seat, static_cast<uint8_t>(mhz >> 8), static_cast<uint8_t>(mhz & 0xFF)};
-  const bool ok = send(sflink::T_SET_FREQ, p, sizeof(p));
+  uint8_t p[3];
+  const uint8_t len = sflink::setFreqPayload(p, sizeof(p), seat, mhz);
+  const bool ok = len && send(sflink::T_SET_FREQ, p, len);
   // mhz_[] is what the snapshot and /api/status read. Without this the host
   // kept reporting the frequency from the last SET_SEATS, so a retune looked
   // like it had been ignored even when the node applied it.
@@ -321,8 +319,9 @@ bool SfLink::setThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
     return true;  // host-side pass detection uses the thresholds directly
   }
   // send() is called after the scope above closes.
-  uint8_t p[3] = {seat, enter, exit};
-  return send(sflink::T_SET_THRESHOLDS, p, sizeof(p));
+  uint8_t p[3];
+  const uint8_t len = sflink::setThresholdsPayload(p, sizeof(p), seat, enter, exit);
+  return len && send(sflink::T_SET_THRESHOLDS, p, len);
 }
 
 bool SfLink::arm() {
@@ -358,9 +357,9 @@ bool SfLink::timeSync(uint32_t host_us) {
     transport = st_.transport;
   }
   if (transport == SfLinkStatus::TRANSPORT_C5MK) return true;
-  uint8_t p[4] = {static_cast<uint8_t>(host_us), static_cast<uint8_t>(host_us >> 8),
-                  static_cast<uint8_t>(host_us >> 16), static_cast<uint8_t>(host_us >> 24)};
-  return send(sflink::T_TIME_SYNC, p, sizeof(p));
+  uint8_t p[4];
+  const uint8_t len = sflink::timeSyncPayload(p, sizeof(p), host_us);
+  return len && send(sflink::T_TIME_SYNC, p, len);
 }
 
 void SfLink::describe(char* out, unsigned cap) const {
@@ -412,16 +411,17 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
 
     switch (d.type()) {
       case sflink::T_HELLO_ACK: {
-        if (n < 9) { st_.frames_bad++; return; }
+        sflink::HelloAck ack;
+        if (!sflink::decodeHelloAck(p, n, &ack)) { st_.frames_bad++; return; }
         const bool was = st_.connected && st_.transport == SfLinkStatus::TRANSPORT_SFLINK;
-        st_.proto = p[0];
-        st_.fw_major = p[1];
-        st_.fw_minor = p[2];
-        st_.fw_patch = p[3];
-        st_.seats_max = p[4];
-        st_.seats_active = p[5];
-        st_.link_pair = p[8];
-        st_.version_ok = (p[0] == sflink::PROTO_VER);
+        st_.proto = ack.proto;
+        st_.fw_major = ack.fw_major;
+        st_.fw_minor = ack.fw_minor;
+        st_.fw_patch = ack.fw_patch;
+        st_.seats_max = ack.seats_max;
+        st_.seats_active = ack.seats_active;
+        st_.link_pair = ack.link;
+        st_.version_ok = (ack.proto == sflink::PROTO_VER);
         st_.connected = st_.version_ok;
         if (st_.connected) {
           st_.transport = SfLinkStatus::TRANSPORT_SFLINK;
@@ -440,29 +440,20 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
         st_.frames_ok++;
         break;
       case sflink::T_LEVELS: {
-        // {count, (seat, rssi)*count}
-        if (n < 1) { st_.frames_bad++; return; }
-        const uint8_t count = p[0];
-        if (n < (uint8_t)(1 + count * 2)) { st_.frames_bad++; return; }
-        // mu_ is already held by handleFrame's outer lock.
-        for (uint8_t i = 0; i < count && i < 8; ++i) {
-          const uint8_t seat = p[1 + i * 2];
-          if (seat < 8) level_[seat] = p[2 + i * 2];
-        }
+        // {count, (seat, rssi)*count}; mu_ is held by handleFrame's outer lock.
+        if (sflink::decodeLevels(p, n, level_) < 0) { st_.frames_bad++; return; }
         st_.frames_ok++;
         break;
       }
       case sflink::T_PASS: {
-        // {seat, flags, enter_us(4), exit_us(4), peak}
-        if (n < 11 || p[0] >= 8) { st_.frames_bad++; return; }
-        // mu_ is already held by handleFrame's outer lock.
-        laps_[p[0]]++;
-        peak_[p[0]] = p[10];
-        pass_ms_[p[0]] = now_ms();
-        // enter_us is little-endian at p[2..5]; the node's own clock, which is
-        // what lap timing must use.
-        pass_us_[p[0]] = (uint32_t)p[2] | ((uint32_t)p[3] << 8) |
-                         ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 24);
+        // {seat, flags, enter_us(4), exit_us(4), peak}. enter_us is the node's
+        // own clock, which is what lap timing must use; mu_ is held already.
+        sflink::Pass pass;
+        if (!sflink::decodePass(p, n, &pass)) { st_.frames_bad++; return; }
+        laps_[pass.seat]++;
+        peak_[pass.seat] = pass.peak;
+        pass_ms_[pass.seat] = now_ms();
+        pass_us_[pass.seat] = pass.enter_us;
         st_.frames_ok++;
         break;
       }

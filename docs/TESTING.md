@@ -17,7 +17,25 @@ The units are header-only precisely so they can be tested this way:
 | Unit | Covers |
 |---|---|
 | `src/config/bands.h` | band/channel tables, nearest match, Raceband stepping |
+| `src/config/settings_rules.h` | stored ENTER/EXIT resolution, v1 threshold migration |
 | `src/session/lap_timer.h` | lap acceptance, minimum lap, best/last, history ring |
+| `src/link/frame.h` | CRC-16, framing, decoder resync, message payload layouts |
+| `src/link/c5mk_proto.h` | C5MK encode/decode, seat smoother, pass detector |
+| `src/link/seat_health.h` | the untuned sentinel (level 1) |
+| `src/link/receiver_policy.h` | boot source, probe window, late promotion |
+| `src/web/calibration.h` | noise floor -> ENTER/EXIT, saturation, hysteresis |
+| `src/web/json_writer.h` | bounded JSON append, escaping, truncation refusal |
+| `src/web/web_api.h` | the web control API: validation, codes, bodies |
+| `src/web/web_json.h` | /api/status, /api/laps, seat_laps, channels, rssi_history |
+| `src/web/race_export.h` | race export JSON and CSV, buffer sizing |
+| `src/filters/kalman.h` | the RSSI filter |
+| `src/hardware/battery_math.h` | ADC -> volts, percentage clamping |
+| `data/index.html`, `data/app.js` | every handler and /api/ URL against the API registry |
+
+The web page and the API are checked against each other in both directions by
+`test_web_contract.cpp`: a control with no endpoint, or an endpoint the page
+calls that is not in `api::kActions[]`, fails the host run. `docs/WEB_API.md`
+is the human-readable side of the same table.
 
 Adding a case: put it in `test/test_native/test_<unit>.cpp` and register it in
 `test/test_native/main.cpp` (PlatformIO's Unity runner does not generate a
@@ -32,6 +50,9 @@ Rules the lap timer encodes — these came out of real failures on the bench:
   corrupt the lap in progress;
 - crossings before the race starts belong to no lap;
 - lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
+
+See `docs/TEST_AUDIT.md` for what is covered, what cannot be host-tested and
+why, and the defects this layer has caught.
 
 ## 2. On-device suites — real hardware
 
@@ -51,9 +72,10 @@ multipilot code leaks outside its guard, that build breaks first.
 tools/build_all_envs.sh
 ```
 
-Ten environments. Run it before any commit that touches shared code — the
-`esp32-c6` link failure fixed in this pass had been sitting there because only
-three environments were being built.
+Twenty environments (`tools/build_all_envs.sh` enumerates them). Run it before
+any commit that touches shared code — the `esp32-c6` link failure fixed in an
+earlier pass had been sitting there because only three environments were being
+built.
 
 ## What still needs a bench
 

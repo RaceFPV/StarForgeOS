@@ -1,5 +1,6 @@
 #include "settings_manager.h"
 #include "config/config.h"
+#include "config/settings_rules.h"
 #include "platform/nvs_store.h"
 
 SettingsManager::SettingsManager() {
@@ -31,21 +32,13 @@ bool SettingsManager::loadSettings(TimingCore* timingCore) {
     uint8_t band = prefs.getUChar("band", 0);
     uint8_t channel = prefs.getUChar("channel", 0);
 
-    // Try to load dual thresholds (new format)
-    uint8_t enter_rssi = prefs.getUChar("enter_rssi", 0);
-    uint8_t exit_rssi = prefs.getUChar("exit_rssi", 0);
-
-    // If dual thresholds not found, try legacy single threshold
-    if (enter_rssi == 0 && exit_rssi == 0) {
-        uint8_t threshold = prefs.getUChar("threshold", ENTER_RSSI);
-        // Migrate: enter = threshold, exit = threshold - 20 (or threshold if too low)
-        enter_rssi = threshold;
-        exit_rssi = (threshold > 20) ? (threshold - 20) : threshold;
-    }
-
-    // If still zero, use defaults
-    if (enter_rssi == 0) enter_rssi = ENTER_RSSI;
-    if (exit_rssi == 0) exit_rssi = EXIT_RSSI;
+    // v2 pair, v1 single threshold, or the compiled defaults. The rule lives
+    // in config/settings_rules.h so the host suite can pin the migration.
+    const sf::StoredThresholds stored = sf::resolveThresholds(
+        prefs.getUChar("enter_rssi", 0), prefs.getUChar("exit_rssi", 0),
+        prefs.getUChar("threshold", ENTER_RSSI), ENTER_RSSI, EXIT_RSSI);
+    const uint8_t enter_rssi = stored.enter;
+    const uint8_t exit_rssi = stored.exit;
 
     prefs.close();
 
@@ -106,7 +99,7 @@ bool SettingsManager::saveSettings(TimingCore* timingCore) {
     prefs.putUChar("enter_rssi", enter_rssi);
     prefs.putUChar("exit_rssi", exit_rssi);
     // Keep legacy threshold for backward compatibility
-    prefs.putUChar("threshold", enter_rssi);
+    prefs.putUChar("threshold", sf::legacyThresholdByte(enter_rssi));
 
     prefs.close();
 
