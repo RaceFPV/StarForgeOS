@@ -10,11 +10,16 @@
 
 namespace sf {
 
-inline constexpr uint8_t kBandCount = 6;
+// HD band note: DJI (O3/O4) and Walksnail / Caddx Avatar share one channel
+// plan - the FCC 25 Mbps rows: 5660, 5695, 5735, 5770, 5805, 5878, 5914 and
+// 5839 (channel 8, DJI's "public" channel). HDZero uses Raceband exactly
+// (R1..R8), so it needs no row of its own. Values from the DJI/Avatar table of
+// the 5.8 GHz FPV channel charts.
+inline constexpr uint8_t kBandCount = 7;
 inline constexpr uint8_t kChannelsPerBand = 8;
 
-// Index order matches the OEM settings UI: A, B, E, F, R, L.
-enum Band : uint8_t { kBandA = 0, kBandB, kBandE, kBandF, kBandR, kBandL };
+// Index order matches the OEM settings UI: A, B, E, F, R, L, then HD.
+enum Band : uint8_t { kBandA = 0, kBandB, kBandE, kBandF, kBandR, kBandL, kBandHd };
 
 inline constexpr uint16_t kBandTable[kBandCount][kChannelsPerBand] = {
     {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},  // A
@@ -23,13 +28,14 @@ inline constexpr uint16_t kBandTable[kBandCount][kChannelsPerBand] = {
     {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},  // F
     {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},  // R (Raceband)
     {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621},  // L
+    {5660, 5695, 5735, 5770, 5805, 5878, 5914, 5839},  // HD (DJI + Walksnail Avatar)
 };
 
-// "A", "B", "E", "F", "R", "L"; "?" for anything out of range.
+// "A", "B", "E", "F", "R", "L", "HD"; "?" for anything out of range.
 // One-character strings, not pointers into a packed "ABEFRL": &kNames[2]
 // yields "EFRL", which overflowed every button that drew it.
 inline const char* bandName(uint8_t band) {
-    static const char* const kNames[] = {"A", "B", "E", "F", "R", "L"};
+    static const char* const kNames[] = {"A", "B", "E", "F", "R", "L", "HD"};
     return band < kBandCount ? kNames[band] : "?";
 }
 
@@ -42,6 +48,13 @@ inline uint16_t bandChannelToMhz(uint8_t band, uint8_t channel, uint16_t fallbac
 // Nearest match across every band, as the OEM firmware does: an arbitrary
 // frequency still lands on a sensible channel.
 inline void mhzToBandChannel(uint16_t mhz, uint8_t& band, uint8_t& channel) {
+    // Exact hit first. The HD channels sit a few MHz off the analog grid, and a
+    // DJI pilot on 5770 must read HD4, not "the nearest Raceband channel".
+    for (uint8_t b = 0; b < kBandCount; ++b) {
+        for (uint8_t c = 0; c < kChannelsPerBand; ++c) {
+            if (kBandTable[b][c] == mhz) { band = b; channel = c; return; }
+        }
+    }
     uint16_t best = 0xFFFF;
     band = 0;
     channel = 0;

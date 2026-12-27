@@ -107,7 +107,7 @@ private:
     // Band/channel picker on the pilot screen: six band buttons and eight
     // channel buttons, the same shape as the timer panel's selects. The old
     // -CH/+CH pair walked 48 frequencies one tap at a time.
-    lv_obj_t* pilot_band_btn_[6] = {};
+    lv_obj_t* pilot_band_btn_[8] = {};   // one per sf::kBandCount (room for growth)
     lv_obj_t* pilot_ch_btn_[8] = {};
     void applyPilotBand(uint8_t band);
     void applyPilotChannel(uint8_t channel);

@@ -227,7 +227,7 @@ inline bool formatSeatLaps(const SeatLapsView* seats, size_t count, Writer& w) {
 
 // --- /api/get_channels ------------------------------------------------------
 
-// "A".."L", exactly as sf::bandName() spells them.
+// "A".."L" and "HD", exactly as sf::bandName() spells them.
 inline bool isBandName(const char* name) {
   if (!name || !name[0] || name[1]) return false;
   for (uint8_t b = 0; b < sf::kBandCount; ++b) {

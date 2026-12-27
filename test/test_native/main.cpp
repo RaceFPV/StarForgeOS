@@ -11,6 +11,7 @@ void test_bands_nearest_and_validation(void);
 void test_bands_step_wraps(void);
 void test_bands_step_from_off_raceband(void);
 void test_bands_names(void);
+void test_bands_hd_band(void);
 
 // board pin maps (one TU per board)
 void test_board_pins_esp32_s3_touch(void);
@@ -145,6 +146,7 @@ int main(int, char**) {
     RUN_TEST(test_bands_step_wraps);
     RUN_TEST(test_bands_step_from_off_raceband);
     RUN_TEST(test_bands_names);
+    RUN_TEST(test_bands_hd_band);
     RUN_TEST(test_lap_first_crossing_is_not_a_lap);
     RUN_TEST(test_lap_second_crossing_records_delta);
     RUN_TEST(test_lap_bounce_below_minimum_is_ignored);

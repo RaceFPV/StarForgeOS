@@ -669,9 +669,10 @@ void LcdUI::setThresholdCallback(void (*callback)(uint8_t)) {
 // Settings update functions
 void LcdUI::updateBandChannel(uint8_t band, uint8_t channel) {
     if (band_label) {
-        const char* bands[] = {"A", "B", "E", "F", "R", "L"};
-        if (band < 6) {
-            lv_label_set_text(band_label, bands[band]);
+        // sf::bandName is the only copy of the band labels (it used to be a
+        // second hard-coded array here, which silently hid any new band).
+        if (band < sf::kBandCount) {
+            lv_label_set_text(band_label, sf::bandName(band));
         }
     }
     if (channel_label) {
@@ -800,7 +801,7 @@ void LcdUI::setSeatApplyCallback(void (*cb)(uint8_t, uint16_t)) { _seatApplyCall
 bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
     if (!_seatApplyCallback || _seat_count <= 1) return false;
     int b = (int)seat_band_ + dband;
-    if (b < 0) b = 5; else if (b > 5) b = 0;
+    if (b < 0) b = sf::kBandCount - 1; else if (b >= sf::kBandCount) b = 0;
     int c = (int)seat_channel_ + dchannel;
     if (c < 0) c = 7; else if (c > 7) c = 0;
     seat_band_ = (uint8_t)b;
@@ -1388,8 +1389,9 @@ void LcdUI::showPilotScreen(uint8_t seat) {
         // want and the channel number is kept, or tap a channel and keep the
         // band - the same two choices the timer panel offers.
         for (uint8_t b = 0; b < sf::kBandCount; ++b) {
+            // 7 bands now: 32 px buttons, 34 px pitch, 2..238 on the 240 px panel.
             lv_obj_t* btn = pilotButton(pilot_screen_, sf::bandName(b),
-                                        4 + b * 39, 112, 36, 34, pilotBandCb, this);
+                                        2 + b * 34, 112, 32, 34, pilotBandCb, this);
             lv_obj_set_user_data(btn, (void*)(uintptr_t)b);
             pilot_band_btn_[b] = btn;
         }
@@ -1610,8 +1612,8 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     // screen never claims a frequency the pilot is not on.
     if (mhz && seat_selected_ < count && mhz[seat_selected_]) {
         const uint16_t f = mhz[seat_selected_];
-        for (uint8_t b = 0; b < 6; ++b) {
-            for (uint8_t ch = 0; ch < 8; ++ch) {
+        for (uint8_t b = 0; b < sf::kBandCount; ++b) {
+            for (uint8_t ch = 0; ch < sf::kChannelsPerBand; ++ch) {
                 if (kBandTable[b][ch] == f && (b != seat_band_ || ch != seat_channel_)) {
                     seat_band_ = b;
                     seat_channel_ = ch;

@@ -192,10 +192,13 @@ Built from the firmware band table (`src/config/bands.h`) — the only copy of
 the frequencies. Band names are the one-letter ids the LCD uses: `A B E F R L`.
 
 ```json
-{"bands":{"A":[{"channel":"A1","frequency":5865}, …],"B":[…],"E":[…],"F":[…],"R":[…],"L":[…]}}
+{"bands":{"A":[{"channel":"A1","frequency":5865}, …],"B":[…],"E":[…],"F":[…],"R":[…],"L":[…],"HD":[…]}}
 ```
 
 With `?band=R` the answer carries only that band plus `"band":"R"`.
+
+`HD` is the DJI / Walksnail Avatar channel plan (5660, 5695, 5735, 5770, 5805, 5878, 5914, 5839 - channel 8 is DJI's
+public channel). HDZero uses Raceband exactly, so `R` is its band too.
 Unknown band: `400 {"error":"invalid_band"}`.
 
 ### `GET /api/race_export[?format=json|csv]`
