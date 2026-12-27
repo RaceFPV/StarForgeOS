@@ -151,8 +151,10 @@ inline void parseSemver(const char* ver, uint8_t* major, uint8_t* minor,
 inline uint8_t inferLinkPair(const char* board) {
   if (!board) return sflink::LINK_PAIR_OTHER;
   if (std::strcmp(board, "c5mkaio") == 0) return sflink::LINK_PAIR_STANDARD;
-  if (std::strcmp(board, "xiaoc5") == 0) return sflink::LINK_PAIR_LEGACY;
-  return sflink::LINK_PAIR_OTHER;
+  // starforge-legacy >= 2.3.0 advertises the StarForge board names (sf-*) in S
+  if (std::strcmp(board, "xiaoc5") == 0 || std::strcmp(board, "sf-xiaoc5") == 0)
+    return sflink::LINK_PAIR_LEGACY;
+  return sflink::LINK_PAIR_OTHER;  // c5zero / sf-c5zero / sf-c5: GPIO4-5 or unknown
 }
 
 inline bool isStarForgeBoard(const char* board) {

@@ -125,7 +125,7 @@ Behaviour:
   call `c5link.begin()` during board init and `c5link.poll()` from the existing
   main loop, at the same cadence as other housekeeping.
 - `src/ui/lcd_ui.cpp`: on the settings screen, one line:
-  `RF board: C5 2.1.3 · 8 seats · link GPIO43/44` or `RF board: not found`.
+  `RF board: C5 2.3.x · 8 seats · link GPIO43/44` or `RF board: not found`.
   Read it from `c5link.status()`; do not block the UI thread on the link.
 - `src/web/web_server.cpp`: add the same fields to whatever status JSON already
   exists (`connected`, `fw`, `seats_max`, `link_pair`). One object, not a new

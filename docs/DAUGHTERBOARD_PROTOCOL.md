@@ -179,7 +179,7 @@ bypassed for sync replies (they are answered immediately).
 
 | phase | scope | exit criteria |
 |---|---|---|
-| **P0** | Console move, UART link, **dual-pair auto-detect**, `HELLO`/`HELLO_ACK`, version shown in UI | Host reports `C5 fw 2.1.x, 8 seats` on the settings page; survives 100 plug/unplug cycles without a stuck state |
+| **P0** | Console move, UART link, **dual-pair auto-detect**, `HELLO`/`HELLO_ACK`, version shown in UI | Host reports `C5 fw 2.3.x, 8 seats` on the settings page; survives 100 plug/unplug cycles without a stuck state |
 | **P1** | `SET_SEATS` (4), `SET_FREQ`, `LEVELS`, RSSI bars on touch + web | Four seats show live levels within 1 s of boot; level noise matches the C5's own measurement (sd < 1 count) |
 | **P2** | `SET_THRESHOLDS`, `ARM`, `PASS`, lap timing per seat | Four restarts of one VTX produce exactly four laps, zero phantom laps in 100 s of steady carrier — the same test the C5 passes standalone |
 | **P3** | 8 seats, hot-plug recovery, `STATUS`/`NAK` surfacing | 8 seats at ~940 Hz/seat with no dropped passes over 10 minutes |
@@ -210,3 +210,4 @@ bypassed for sync replies (they are answered immediately).
 | 5 V from the host, not 3V3 | the C5's radio start-up burst exceeds the S3 regulator's capacity — FPVGate hit exactly this |
 | Dual-pair detection in P0, not P3 | the harness pinout is expected to move to FPVGate's D6/D7 standard, so making the firmware indifferent first turns that change into a solder joint instead of a code change |
 | FPVGate C5MK host compatibility | `SfLink` auto-detects either native `sflink` (`HELLO`/`HELLO_ACK`) or Louis Hitchcock's FPVGate C5MK wire protocol (`Q`/`S`, `G`, `P`, binary `0xA5 'M'` scan records, implemented with written permission). Native `sflink` is preferred for `sf-*` boards; when a C5MK node answers `Q`, StarForgeOS streams its 10-bit RSSI through StarForge's own decimated rolling median (`SeatSmoother`) and hysteresis peak-plateau pass detector (`SeatPassDetector`) timed on the C5's `t0_us + dt_us` clock, surfacing `"proto":"c5mk"` in `/api/status` so `Session`, calibration, web UI, and LCD UI work unchanged |
+| StarForge board names on the C5MK link | starforge-legacy ≥ 2.3.0 answers `Q` with `S,…,2,<version>,sf-*` (wire protocol 2, StarForge board id); the host defers C5MK adoption for `sf-*` boards and fires an immediate `HELLO` so they upgrade to native `sflink`, and `inferLinkPair()` maps `sf-xiaoc5` to the legacy pair so the status line names the right wiring |

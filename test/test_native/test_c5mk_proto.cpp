@@ -82,6 +82,10 @@ void test_c5mk_decode_status_and_helpers(void) {
   TEST_ASSERT_EQUAL_UINT8(sflink::LINK_PAIR_STANDARD, c5mk::inferLinkPair("c5mkaio"));
   TEST_ASSERT_EQUAL_UINT8(sflink::LINK_PAIR_LEGACY, c5mk::inferLinkPair("xiaoc5"));
   TEST_ASSERT_EQUAL_UINT8(sflink::LINK_PAIR_OTHER, c5mk::inferLinkPair("c5zero"));
+  // starforge-legacy >= 2.3.0 board names
+  TEST_ASSERT_EQUAL_UINT8(sflink::LINK_PAIR_LEGACY, c5mk::inferLinkPair("sf-xiaoc5"));
+  TEST_ASSERT_EQUAL_UINT8(sflink::LINK_PAIR_OTHER, c5mk::inferLinkPair("sf-c5zero"));
+  TEST_ASSERT_EQUAL_UINT8(sflink::LINK_PAIR_OTHER, c5mk::inferLinkPair("sf-c5"));
   TEST_ASSERT_TRUE(c5mk::isStarForgeBoard("sf-xiaoc5"));
   TEST_ASSERT_FALSE(c5mk::isStarForgeBoard("xiaoc5"));
 

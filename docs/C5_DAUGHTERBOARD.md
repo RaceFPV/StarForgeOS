@@ -41,7 +41,7 @@ On the host console, within a second of boot:
 
 ```
 link up: TX=43 RX=44 921600 baud
-daughterboard up: C5 2.1.x, 8/8 seats, link_pair=1
+daughterboard up: C5 2.3.x, 8/8 seats, link_pair=1
 receiver: c5, 8 seats (answered HELLO)
 ```
 
