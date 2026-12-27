@@ -1,8 +1,7 @@
 name: StarForgeOS Build
 
-# 4.x builds exactly one firmware target: the Waveshare ESP32-S3-Touch-LCD-2
-# host with the C5 daughterboard. 3.x ran ten board jobs here; that workflow
-# lives on the release/3.2 branch. The host-logic suite is native-tests.yml.
+# 4.x builds the C5 daughterboard firmware for every supported host board
+# (7 envs). One job loops the environments; the host-logic suite is native-tests.yml.
 
 on:
   push:
@@ -49,10 +48,14 @@ jobs:
           pip install platformio
           pio --version
 
-      - name: Build esp32-s3-touch
-        run: pio run -e esp32-s3-touch
+      - name: Build every host board
+        run: |
+          for env in esp32-c3 esp32-c6 esp32dev esp32-s3-t-energy esp32-s3 esp32-s3-touch jc2432w328c; do
+            echo "== $env"
+            pio run -e "$env"
+          done
 
-      - name: Build web filesystem
+      - name: Build web filesystem (esp32-s3-touch)
         run: pio run -e esp32-s3-touch --target buildfs
 
       - name: Upload firmware artifact

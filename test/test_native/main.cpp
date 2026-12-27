@@ -12,6 +12,15 @@ void test_bands_step_wraps(void);
 void test_bands_step_from_off_raceband(void);
 void test_bands_names(void);
 
+// board pin maps (one TU per board)
+void test_board_pins_esp32_s3_touch(void);
+void test_board_pins_jc2432w328c(void);
+void test_board_pins_esp32_s3_devkit(void);
+void test_board_pins_esp32_s3_t_energy(void);
+void test_board_pins_esp32dev(void);
+void test_board_pins_esp32_c6(void);
+void test_board_pins_esp32_c3(void);
+
 // lap timer
 void test_lap_first_crossing_is_not_a_lap(void);
 void test_lap_second_crossing_records_delta(void);
@@ -222,5 +231,12 @@ int main(int, char**) {
     RUN_TEST(test_battery_adc_maps_with_the_divider);
     RUN_TEST(test_battery_offset_is_applied_and_clamped);
     RUN_TEST(test_battery_percentage_is_linear_and_clamped);
+    RUN_TEST(test_board_pins_esp32_s3_touch);
+    RUN_TEST(test_board_pins_jc2432w328c);
+    RUN_TEST(test_board_pins_esp32_s3_devkit);
+    RUN_TEST(test_board_pins_esp32_s3_t_energy);
+    RUN_TEST(test_board_pins_esp32dev);
+    RUN_TEST(test_board_pins_esp32_c6);
+    RUN_TEST(test_board_pins_esp32_c3);
     return UNITY_END();
 }

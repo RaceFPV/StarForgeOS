@@ -24,11 +24,21 @@
 3. Power on, connect to WiFi network "SFOS-XXXX", open http://sfos.local
 4. Tap a pilot tile (or use the page), pick frequencies, start racing
 
-## 📋 Hardware Requirements
+## 📋 Supported boards (4.x)
+StarForgeOS 4.x drives an **ESP32-C5 daughterboard** (starforge-legacy) on these ESP32 host boards. Each board page has a wiring diagram and pin table: [docs/boards/](docs/boards/README.md).
 
-- Waveshare ESP32-S3-Touch-LCD-2 (ESP32-S3, 2" 240x320 touch LCD)
-- ESP32-C5 daughterboard running starforge-legacy (XIAO ESP32-C5 or equivalent), UART link on GPIO43/44
-- Optional: 1S LiPo on the host's battery connector
+| Board | env | Screen | Battery | C5 link TX/RX | C5 EN/IO9 |
+|---|---|---|---|---|---|
+| [Waveshare ESP32-S3-Touch-LCD-2](docs/boards/esp32-s3-touch.md) | `esp32-s3-touch` | 2.0" ST7789 240x320 | yes | 43 / 44 | 17 / 18 |
+| [JC2432W328C (CYD)](docs/boards/jc2432w328c.md) | `jc2432w328c` | 2.8" ST7789 240x320 | yes | 16 / 17 | 4 / 21 |
+| [ESP32-S3-DevKitC-1](docs/boards/esp32-s3.md) | `esp32-s3` | - | - | 11 / 12 | 10 / 4 |
+| [LilyGo T-Energy (ESP32-S3)](docs/boards/esp32-s3-t-energy.md) | `esp32-s3-t-energy` | - | yes | 5 / 6 | 7 / 4 |
+| [Generic ESP32 DevKit (ESP32-WROOM-32)](docs/boards/esp32dev.md) | `esp32dev` | - | - | 23 / 18 | 5 / 4 |
+| [ESP32-C6 (any devkit)](docs/boards/esp32-c6.md) | `esp32-c6` | - | - | 6 / 7 | 4 / 5 |
+| [ESP32-C3 (SuperMini / DevKit)](docs/boards/esp32-c3.md) | `esp32-c3` | - | - | 6 / 7 | 4 / 3 |
+
+**Dropped at 4.0:** RX5808 / NovaCore support, `esp32-s2`, `esp32dev-2mb`, `nuclearcounter`, `esp32-c3-zero`, `esp32-c3-supermini`. RX5808 owners: use [v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2.0) (`release/3.2`).
+
 
 ## 🔧 Technical Details
 

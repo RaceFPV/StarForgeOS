@@ -13,6 +13,10 @@ extern uint8_t g_power_button_pin;
 extern uint8_t g_battery_adc_pin;
 #endif
 
+#if defined(USB_DETECT_PIN)
+extern uint8_t g_usb_detect_pin;
+#endif
+
 #if ENABLE_LCD_UI
 extern int8_t g_lcd_i2c_sda;
 extern int8_t g_lcd_i2c_scl;

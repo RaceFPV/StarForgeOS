@@ -19,8 +19,15 @@ jobs:
       max-parallel: 8
       matrix:
         environment:
-          # 4.x builds one target: the ESP32-S3-Touch-LCD-2 host (C5 daughterboard).
+          # 4.x: C5-only host boards (esp32-s2, esp32dev-2mb, nuclearcounter,
+          # esp32-c3-zero and esp32-c3-supermini were dropped).
+          - esp32-c3
+          - esp32-c6
+          - esp32dev
+          - esp32-s3-t-energy
+          - esp32-s3
           - esp32-s3-touch
+          - jc2432w328c
     
     steps:
     - name: Clean up any stale repository state
@@ -187,7 +194,7 @@ jobs:
     - name: Create release package
       run: |
         cd all-firmware
-        for env in esp32-s3-touch; do
+        for env in esp32-c3 esp32-c6 esp32dev esp32-s3-t-energy esp32-s3 esp32-s3-touch jc2432w328c; do
           if [ -d "firmware-$env" ]; then
             cd "firmware-$env"
             zip -r "../StarForge-${env}.zip" .

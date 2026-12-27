@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 470" style="max-width:100%;height:auto" role="img" aria-label="Wiring: Waveshare ESP32-S3-Touch-LCD-2 to ESP32-C5 daughterboard">
+<style>.t{font:600 17px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;fill:#e6edf3}.s{font:12px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;fill:#8b949e}.p{font:600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#e6edf3}.q{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#8b949e}.cap{font:700 11px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;fill:#8b949e;letter-spacing:.08em}</style>
+<rect x="8" y="8" width="904" height="454" rx="18" fill="#0d1117" stroke="#30363d"/>
+<text class="cap" x="28" y="38">HOST BOARD</text>
+<text class="t" x="28" y="62">Waveshare ESP32-S3-Touch-LCD-2</text>
+<text class="s" x="28" y="80">ESP32-S3 (dual-core, 8 MB octal PSRAM)</text>
+<rect x="24" y="96" width="330" height="318" rx="12" fill="#161b22" stroke="#30363d"/>
+<text class="cap" x="566" y="38">C5 DAUGHTERBOARD</text>
+<text class="t" x="566" y="62">Seeed XIAO ESP32-C5</text>
+<text class="s" x="566" y="80">starforge-legacy firmware</text>
+<rect x="556" y="96" width="330" height="318" rx="12" fill="#161b22" stroke="#30363d"/>
+<line x1="354" y1="116" x2="556" y2="116" stroke="#2f81f7" stroke-width="2.5"/>
+<circle cx="354" cy="116" r="4.5" fill="#2f81f7"/>
+<circle cx="556" cy="116" r="4.5" fill="#2f81f7"/>
+<text class="p" x="40" y="120">TX</text>
+<text class="q" x="40" y="136">GPIO43</text>
+<text class="p" x="576" y="120">D4</text>
+<text class="q" x="576" y="136">GPIO23 (C5 RX)</text>
+<line x1="354" y1="160" x2="556" y2="160" stroke="#2f81f7" stroke-width="2.5"/>
+<circle cx="354" cy="160" r="4.5" fill="#2f81f7"/>
+<circle cx="556" cy="160" r="4.5" fill="#2f81f7"/>
+<text class="p" x="40" y="164">RX</text>
+<text class="q" x="40" y="180">GPIO44</text>
+<text class="p" x="576" y="164">D5</text>
+<text class="q" x="576" y="180">GPIO24 (C5 TX)</text>
+<line x1="354" y1="204" x2="556" y2="204" stroke="#d29922" stroke-width="2.5"/>
+<circle cx="354" cy="204" r="4.5" fill="#d29922"/>
+<circle cx="556" cy="204" r="4.5" fill="#d29922"/>
+<text class="p" x="40" y="208">C5_RESET</text>
+<text class="q" x="40" y="224">GPIO17</text>
+<text class="p" x="576" y="208">EN</text>
+<text class="q" x="576" y="224">C5 enable</text>
+<line x1="354" y1="248" x2="556" y2="248" stroke="#d29922" stroke-width="2.5"/>
+<circle cx="354" cy="248" r="4.5" fill="#d29922"/>
+<circle cx="556" cy="248" r="4.5" fill="#d29922"/>
+<text class="p" x="40" y="252">C5_BOOT</text>
+<text class="q" x="40" y="268">GPIO18</text>
+<text class="p" x="576" y="252">IO9</text>
+<text class="q" x="576" y="268">C5 boot strap</text>
+<line x1="354" y1="292" x2="556" y2="292" stroke="#f85149" stroke-width="2.5"/>
+<circle cx="354" cy="292" r="4.5" fill="#f85149"/>
+<circle cx="556" cy="292" r="4.5" fill="#f85149"/>
+<text class="p" x="40" y="296">5V</text>
+<text class="q" x="40" y="312">5V</text>
+<text class="p" x="576" y="296">5V</text>
+<text class="q" x="576" y="312">VUSB</text>
+<line x1="354" y1="336" x2="556" y2="336" stroke="#8b949e" stroke-width="2.5"/>
+<circle cx="354" cy="336" r="4.5" fill="#8b949e"/>
+<circle cx="556" cy="336" r="4.5" fill="#8b949e"/>
+<text class="p" x="40" y="340">GND</text>
+<text class="q" x="40" y="356">GND</text>
+<text class="p" x="576" y="340">GND</text>
+<text class="q" x="576" y="356">common</text>
+<line x1="40" y1="368" x2="40" y2="368" stroke="none"/>
+<text class="q" x="40" y="384">TX and RX are crossed: host TX</text>
+<text class="q" x="40" y="399">reaches the C5 RX (D4), and back.</text>
+<text class="q" x="580" y="384">C5_RESET low = reset C5</text>
+<text class="q" x="580" y="399">C5_BOOT low at reset = bootloader</text>
+<line x1="28" y1="432" x2="58" y2="432" stroke="#2f81f7" stroke-width="2.5"/><text class="s" x="66" y="436">data (UART 921600)</text>
+<line x1="238" y1="432" x2="268" y2="432" stroke="#d29922" stroke-width="2.5"/><text class="s" x="276" y="436">control (auto-reset, flashing the C5)</text>
+<line x1="600" y1="432" x2="630" y2="432" stroke="#f85149" stroke-width="2.5"/><text class="s" x="638" y="436">5 V</text>
+<line x1="700" y1="432" x2="730" y2="432" stroke="#8b949e" stroke-width="2.5"/><text class="s" x="738" y="436">GND</text>
+</svg>

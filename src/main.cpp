@@ -10,7 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#pragma message "BUILD: StarForgeOS 4.x - Waveshare ESP32-S3-Touch-LCD-2 + C5 daughterboard"
+#pragma message "BUILD: StarForgeOS 4.x - C5 daughterboard host"
 
 // Board pins, from the config.h defaults.
 #if ENABLE_POWER_BUTTON
@@ -19,6 +19,10 @@ uint8_t g_power_button_pin = POWER_BUTTON_PIN;
 
 #if ENABLE_BATTERY_MONITOR
 uint8_t g_battery_adc_pin = BATTERY_ADC_PIN;
+#endif
+
+#if defined(USB_DETECT_PIN)
+uint8_t g_usb_detect_pin = USB_DETECT_PIN;
 #endif
 
 #if ENABLE_LCD_UI
@@ -61,10 +65,25 @@ void setup() {
   }
 
   log_line("\n=== BOARD CONFIGURATION ===");
+#if defined(BOARD_ESP32_S3_TOUCH)
   log_line("Board: Waveshare ESP32-S3-Touch-LCD-2");
-  log_line("Receiver: C5 daughterboard (UART1, GPIO43/44)");
+#elif defined(BOARD_JC2432W328C)
+  log_line("Board: JC2432W328C");
+#elif defined(BOARD_T_ENERGY)
+  log_line("Board: LilyGo T-Energy (ESP32-S3)");
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+  log_line("Board: ESP32-C6");
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+  log_line("Board: ESP32-C3");
+#else
+  log_line("Board: Generic ESP32");
+#endif
+  log_fmt("Receiver: C5 daughterboard, link TX=%d RX=%d reset=%d boot=%d\n",
+          C5_LINK_TX_PIN, C5_LINK_RX_PIN, C5_RESET_PIN, C5_BOOT_PIN);
+#if ENABLE_LCD_UI
   log_fmt("LCD Backlight Pin: %d\n", LCD_BACKLIGHT);
   log_fmt("LCD I2C SDA: %d, SCL: %d\n", LCD_I2C_SDA, LCD_I2C_SCL);
+#endif
   log_line("===========================\n");
 
   hal_delay_ms(1000);  // Give everything time to start up

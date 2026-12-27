@@ -10,6 +10,10 @@ on:
       - 'src/**'
       - 'test/test_native/**'
       - 'platformio.ini'
+      - 'docs/boards/**'
+      - 'docs/wiring/**'
+      - 'tools/check_board_matrix.py'
+      - 'README.md'
       - '.github/workflows/native-tests.yml'
   pull_request:
     branches: [ main, develop, 'release/*' ]
@@ -43,6 +47,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install platformio
+
+      - name: Board matrix (envs = docs = pin tests)
+        run: python3 tools/check_board_matrix.py
 
       - name: Run host tests
         run: pio test -e native

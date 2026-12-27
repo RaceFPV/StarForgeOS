@@ -5,8 +5,9 @@ rules that are expensive to rediscover; the detail lives in `docs/`.
 
 ## What this is
 
-StarForgeOS is the lap-timer **host** firmware for the Waveshare
-ESP32-S3-Touch-LCD-2 (ESP-IDF, LVGL, touch, Wi-Fi AP, web UI). It times laps
+StarForgeOS is the lap-timer **host** firmware (ESP-IDF, Wi-Fi AP, web UI; LVGL +
+touch on the two boards that have an LCD: Waveshare ESP32-S3-Touch-LCD-2 and
+JC2432W328C). It times laps
 from an RF receiver and serves a dashboard at `http://192.168.4.1` / `sfos.local`.
 
 **4.x is C5-only.** The only receiver is an ESP32-C5 daughterboard (firmware in
@@ -49,6 +50,19 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 | `data/` | the web page (SPIFFS) — `index.html`, `app.js`, `style.css` |
 | `test/test_native/` | host tests (Unity) |
 | `docs/` | `WEB_API.md`, `TESTING.md`, `TEST_AUDIT.md`, `RELEASING.md`, `DAUGHTERBOARD_PROTOCOL.md`, `C5_DAUGHTERBOARD.md`, `decisions/0001-session-layer.md` |
+
+## The C5 link and on-host flashing
+
+- Every board defines `C5_LINK_TX_PIN`, `C5_LINK_RX_PIN`, `C5_RESET_PIN` (C5 EN)
+  and `C5_BOOT_PIN` (C5 IO9) in `config.h`; the pin table is in
+  `docs/C5_DAUGHTERBOARD.md`. `C5_RESET_PIN` low resets the C5, `C5_BOOT_PIN`
+  low at reset puts it in the ROM serial bootloader — that is how the host can
+  flash the daughterboard over the link UART without a C5 USB port.
+- The seven firmware envs are esp32-s3-touch, jc2432w328c (CYD), esp32-s3-t-energy,
+  esp32-s3 (devkit), esp32dev, esp32-c6 and esp32-c3 - all C5-only (no SPI path,
+  no `SF_MULTIPILOT` guards). Dropped at 4.0: esp32-s2, esp32dev-2mb, and the C3
+  variants that only existed for a status LED / OLED (nuclearcounter, c3-zero,
+  c3-supermini).
 
 ## Architecture rules
 
@@ -144,7 +158,7 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
 - `main` → 4.x is the C5-only line. `release/3.2` is the frozen RX5808 line
   (cut at v3.2.0); RX5808 fixes go there, tags `v3.2.<n>`, never merged back.
   Full process: `docs/RELEASING.md`.
-- CI: `ci-build.yml` builds `esp32-s3-touch` on push to `main`, `develop` and
+- CI: `ci-build.yml` builds all seven host envs on push to `main`, `develop` and
   `release/*`; `native-tests.yml` runs the host suite on the same events;
   `build.yml` / `flash-site.yml` run on `release: published`.
 
