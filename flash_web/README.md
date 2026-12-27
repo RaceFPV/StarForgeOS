@@ -32,7 +32,7 @@ From a `starforge-ota` checkout (needs AWS credentials and `gh`):
 
 ```bash
 ./infra/scripts/deploy-flash-site.sh              # latest StarForgeOS release
-./infra/scripts/deploy-flash-site.sh v4.0.0-alpha.1 v4.0.0   # a specific set
+./infra/scripts/deploy-flash-site.sh v4.0.0-alpha.2 v4.0.0   # a specific set
 ```
 
 It downloads the release zip(s), writes the manifests, syncs the site to the

@@ -22,7 +22,7 @@ PARTS = [
 
 
 def version_key(tag):
-    """v4.0.0-alpha.1 < v4.0.0 < v4.1.0; non-semver tags sort last."""
+    """v4.0.0-alpha.2 < v4.0.0 < v4.1.0; non-semver tags sort last."""
     m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+))?$", tag)
     if not m:
         return (0, 0, 0, 0, 0, tag)
