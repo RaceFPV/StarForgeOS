@@ -70,7 +70,12 @@ static void register_route(httpd_handle_t server, const char* uri, httpd_method_
     route.uri = uri;
     route.method = method;
     route.handler = handler;
-    httpd_register_uri_handler(server, &route);
+    const esp_err_t err = httpd_register_uri_handler(server, &route);
+    if (err != ESP_OK) {
+        // A full handler table or a duplicate URI used to fail silently and the
+        // route simply 404'd forever.
+        log_fmt("ERROR: route %s failed to register (%d)\n", uri, (int)err);
+    }
 }
 
 void WebServerManager::begin(SettingsManager* settingsManager) {
@@ -452,9 +457,15 @@ void WebServerManager::handleGetChannels(HttpRequest* request) {
     p.parse(query.c_str());
     const char* band = p.getString("band");
 
+    // An unknown band is the client's fault (400); a known band that still fails
+    // to format is a response-buffer size problem and must not look like one.
+    if (band && band[0] && !api::isBandName(band)) {
+        request->send(400, "application/json", "{\"error\":\"invalid_band\"}");
+        return;
+    }
     api::Writer w(s_response, sizeof(s_response));
     if (!api::formatChannels(band, w)) {
-        request->send(400, "application/json", "{\"error\":\"invalid_band\"}");
+        request->send(500, "application/json", "{\"error\":\"response_too_large\"}");
         return;
     }
     request->send(200, "application/json", w.c_str());
