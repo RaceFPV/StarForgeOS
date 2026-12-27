@@ -85,6 +85,12 @@ def main():
         manifest = {
             "name": spec["name"] % tag,
             "version": tag,
+            # This firmware does not speak Improv Wi-Fi. Declaring 0 makes
+            # esp-web-tools skip its Improv probe after opening the port; the
+            # default probe fails on a non-Improv device and leaves the serial
+            # port closed, which breaks the dialog's built-in Logs & Console
+            # ("Terminal disconnected: ... this.port.readable is null").
+            "new_install_improv_wait_time": 0,
             "new_install_prompt_erase": True,
             "builds": [{"chipFamily": spec["chip"], "parts": parts}],
         }
