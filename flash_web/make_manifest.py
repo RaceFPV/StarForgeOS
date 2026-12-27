@@ -44,7 +44,11 @@ def main():
         parts = []
         for name, offset in PARTS:
             if os.path.exists(os.path.join(fw, name)):
-                parts.append({"path": "firmware/%s/%s" % (tag, name), "offset": offset})
+                # esp-web-tools resolves a part's path with new URL(path,
+                # <manifest URL>), i.e. relative to manifests/<tag>.json ->
+                # this must climb back out of manifests/ or the browser asks
+                # for /manifests/firmware/... and gets 403 from the bucket.
+                parts.append({"path": "../firmware/%s/%s" % (tag, name), "offset": offset})
             else:
                 print("warning: %s missing for %s" % (name, tag), file=sys.stderr)
         manifest = {
