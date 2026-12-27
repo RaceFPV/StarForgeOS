@@ -18,4 +18,4 @@ Dropped at 4.0: `esp32-s2`, `esp32dev-2mb`, `nuclearcounter`, `esp32-c3-zero`, `
 
 - **ESP32-C5 daughterboard** running [starforge-legacy](https://github.com/RaceFPV/starforge-legacy), wired as on each board page: UART (crossed), 5 V, GND, and the two control lines (C5 EN, IO9).
 - **5 V on the C5**: never 3V3 - the radio's start-up burst browns out a 3V3 feed.
-- **A build of your board's env** (`pio run -e <env>`), or the browser flasher for the S3 Touch.
+- **Firmware**: the [browser flasher](https://starforge.racefpv.io/) for the S3 Touch, or a PlatformIO build of your board's env (`pio run -e <env>`).

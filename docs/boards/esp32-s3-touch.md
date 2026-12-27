@@ -25,18 +25,19 @@
 
 Wire the four link signals plus 5 V and GND. TX and RX are **crossed**. The two control lines are optional for running the link but required to flash the C5 from the host - see [../C5_DAUGHTERBOARD.md](../C5_DAUGHTERBOARD.md).
 
-## Build and flash this board
+## Flash this board
+
+The [browser flasher](https://starforge.racefpv.io/) — Device → **StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2** (desktop Chrome or Edge; writes the firmware and the web page).
+
+## Build this board (PlatformIO)
 
 ```bash
 pio run -e esp32-s3-touch -t upload            # firmware
 pio run -e esp32-s3-touch -t uploadfs          # web page (SPIFFS)
 ```
 
-Or, for the S3 Touch only, the browser flasher: <https://starforge.racefpv.io/>
-
 ## Notes
 
 - GPIO43/44 are the host's UART0 pins; the console is on USB Serial/JTAG so the link can keep them.
-- The browser flasher (starforge.racefpv.io) ships this board's firmware.
 
 Back to the [board index](README.md).

@@ -19,8 +19,12 @@ The release tag is `v<x.y.z>` (annotated).
 4. `git tag -a v<x.y.z> -F tagmsg.txt` → `git push origin v<x.y.z>`.
 5. `gh release create v<x.y.z> --title "..." --notes-file notes.md`.
    Publishing the release is what builds the artifacts: `build.yml` (one zip per
-   board + `ota.json`) and `build-flasher.yml` (the desktop flash tool). Check
-   the asset list and `strings` a shipped `firmware.bin` for the new version.
+   board + `ota.json`). Check the asset list and `strings` a shipped
+   `firmware.bin` for the new version.
+6. Publish the browser flasher from a `starforge-ota` checkout:
+   `./infra/scripts/deploy-flash-site.sh` — it takes the newest published
+   release carrying `StarForge-esp32-s3-touch.zip` and uploads the site to
+   https://starforge.racefpv.io/ (CloudFront + S3).
 
 ## Maintenance branches
 
@@ -31,8 +35,8 @@ The release tag is `v<x.y.z>` (annotated).
   `release/3.2`, never merged from `main` (which is C5-only after 4.0.0).
 - A 3.2.x security release: bump `SF_FW_VERSION` (and the README line) to
   `3.2.<n>` on `release/3.2`, run `pio test -e native` + the build gate, push,
-  tag `v3.2.<n>`, `gh release create`. `build.yml` and `build-flasher.yml`
-  trigger on any published release, whatever branch it came from.
+  tag `v3.2.<n>`, `gh release create`. `build.yml` triggers on any published
+  release, whatever branch it came from.
 - Pushes and pull requests on `release/*` run the same gates as `main`
   (`Multi-Board Tests`, `Native Tests`, `Build Validation`); the release build
   needs nothing extra.
