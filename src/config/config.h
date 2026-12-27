@@ -1,7 +1,7 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#define SF_FW_VERSION "3.1.1"
+#define SF_FW_VERSION "3.1.2"
 
 // Which receiver paths a board can use. A board declares its caps; the
 // receiver router (src/link/receiver_source.cpp) decides at boot which one
