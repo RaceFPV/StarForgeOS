@@ -21,10 +21,12 @@ The release tag is `v<x.y.z>` (annotated).
    Publishing the release is what builds the artifacts: `build.yml` (one zip per
    board + `ota.json`). Check the asset list and `strings` a shipped
    `firmware.bin` for the new version.
-6. Publish the browser flasher from a `starforge-ota` checkout:
+6. Publish the browser flasher from a `starforge-ota` checkout — **a release
+   tag is not finished until the flasher serves it**:
    `./infra/scripts/deploy-flash-site.sh` — it takes the newest published
    release carrying `StarForge-esp32-s3-touch.zip` and uploads the site to
-   https://starforge.racefpv.io/ (CloudFront + S3).
+   https://starforge.racefpv.io/ (CloudFront + S3). Confirm
+   `https://starforge.racefpv.io/versions.json` lists the new tag.
 
 ## Maintenance branches
 

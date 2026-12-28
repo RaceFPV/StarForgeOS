@@ -159,9 +159,10 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
   `promo-site.yml` publishes the static promo page in `promo/` to GitHub Pages.
   The browser flasher itself is published to https://starforge.racefpv.io/
   (CloudFront + S3) from a starforge-ota checkout with
-  `infra/scripts/deploy-flash-site.sh [tag ...]` - run it after a release.
-  Check the asset list and `strings` a shipped `firmware.bin` for the new
-  version.
+  `infra/scripts/deploy-flash-site.sh [tag ...]` - run it after **every**
+  release tag: a tag is not done until the flasher serves it (check
+  `versions.json`). Check the asset list and `strings` a shipped `firmware.bin`
+  for the new version.
 - The flasher is `flash_web/` (esp-web-tools over WebSerial, static, no
   Electron), one page with a Device picker: StarForgeOS host for all seven
   boards (`manifests/<env>/<tag>.json`, `firmware/<env>/<tag>/`, shared
