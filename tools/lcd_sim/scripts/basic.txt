@@ -1,25 +1,28 @@
 # Walk the three pages, the pilot screen and the welcome screen, one BMP each.
+# Boot: 3 pilots -> the timer screen (the default page: timer -> grid -> config).
 # Run from the repo root:  tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/basic.txt
-shot 01_grid
-swipe 160 160 40 160 6 30
+shot 01_timer
+swipe 160 160 60 160 5 30       # timer -> grid
 wait 150
-shot 02_timer
-swipe 160 160 40 160 6 30
+shot 02_grid
+swipe 160 160 60 160 5 30       # grid -> config
 wait 150
 shot 03_config
 # scroll the config page down to the rest of the boxes
 swipe 120 260 120 60 6 30
 wait 150
 shot 04_config_scrolled
-# and back: config -> timer -> grid
-swipe 40 160 160 160 6 30
+# and back: config -> grid -> timer
+swipe 40 160 160 160 5 30
 wait 150
-shot 05_timer_again
-swipe 40 160 160 160 6 30
+shot 05_grid_again
+swipe 40 160 160 160 5 30
 wait 150
-shot 06_grid_again
-# tap pilot 1 tile -> pilot screen
-tap 60 40
+shot 06_timer_again
+# tap pilot 1 tile -> pilot screen (one swipe left reaches the grid)
+swipe 160 160 60 160 5 30
+wait 150
+tap 60 120
 wait 150
 shot 07_pilot
 # welcome screen

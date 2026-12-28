@@ -1,8 +1,9 @@
-# "Ask at boot" toggle on the config page (boot: 3 pilots -> grid)
+# "Ask at boot" toggle on the config page (boot: 3 pilots -> timer; two left
+# swipes reach config: timer -> grid -> config)
 wait 100
-swipe 160 160 60 160 5 30      # grid -> timer
+swipe 160 160 60 160 5 30      # timer -> grid
 wait 100
-swipe 160 160 60 160 5 30      # timer -> config
+swipe 160 160 60 160 5 30      # grid -> config
 wait 100
 shot c01_config_top
 swipe 120 280 120 40 8 30      # scroll to the bottom of the config page

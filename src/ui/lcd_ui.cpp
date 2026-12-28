@@ -169,7 +169,7 @@ void LcdUI::createUI() {
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_scr_load(scr);
     main_screen_ = scr;
-    _page = PAGE_TIMER;   // a single-pilot board stays here; 2+ go to the grid
+    _page = PAGE_TIMER;   // the timer is the default page
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(scr, 0, 0);
     lv_obj_set_scroll_dir(scr, LV_DIR_VER);  // Enable vertical scrolling
@@ -1106,13 +1106,9 @@ bool LcdUI::pilotWelcomeActive() const {
 
 void LcdUI::dismissPilotWelcome() {
     if (!pilotWelcomeActive()) return;
-    // Leave the welcome on whatever the count means: the grid for 2+, the
-    // single-pilot timer screen for one. updateSeats() keeps them in step.
-    if (_seat_count > 1) {
-        showSeatsScreen();
-    } else {
-        showMainScreen();
-    }
+    // The timer is the default page: leave the welcome for it whatever the
+    // count (the grid is one swipe left from there when there are 2+ pilots).
+    showMainScreen();
 }
 
 void LcdUI::welcome_count_event(lv_event_t* e) {
@@ -1602,7 +1598,6 @@ void LcdUI::brightness_slider_event(lv_event_t* e) {
 
 
 void LcdUI::showMainScreen() {
-    seats_forced_main_ = true;
     if (main_screen_) {
         _page = PAGE_TIMER;
         _repaint_pending_ = true;
@@ -1611,7 +1606,6 @@ void LcdUI::showMainScreen() {
 }
 
 void LcdUI::showSeatsScreen() {
-    seats_forced_main_ = false;
     if (!main_screen_) return;
     if (!seats_screen_) createSeatsScreen();
     if (seats_screen_) {
@@ -1628,8 +1622,6 @@ void LcdUI::showConfigScreen() {
     if (!main_screen_) return;
     if (!config_screen_) createConfigScreen();
     if (!config_screen_) return;
-    // Same as the timer page: do not let updateSeats() pull the grid back.
-    seats_forced_main_ = true;
     _page = PAGE_CONFIG;
     _repaint_pending_ = true;
     lv_scr_load(config_screen_);
@@ -1689,11 +1681,16 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     if (ui->_swipe_done_) return;
 
     // A flick fast enough to skip every PRESSING sample still lands here far
-    // from where it started: same swipe, same page change.
+    // from where it started: same swipe, same page change. And a drag that is
+    // neither a page swipe nor a tap (e.g. a mostly-vertical scrub on the
+    // non-scrollable grid) must not open the pilot screen on release.
     if (lv_indev_t* indev = lv_indev_get_act()) {
         lv_point_t p;
         lv_indev_get_point(indev, &p);
         if (ui->pageSwipeCheck(p)) return;
+        const int dx = (int)p.x - (int)ui->_swipe_start_x;
+        const int dy = (int)p.y - (int)ui->_swipe_start_y;
+        if (LV_ABS(dx) >= TAP_SLOP_PX || LV_ABS(dy) >= TAP_SLOP_PX) return;
     }
 
     // A tap opens the pilot. There is no hold gesture: nothing on this panel
@@ -1705,11 +1702,12 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     ui->showPilotScreen(seat);
 }
 
-// Pages run left to right: grid (0) -> timer (1) -> config (2). A finger
-// moving left is "next page", a finger moving right is "previous page", and
-// both stop at the ends - there is no wrap. A swipe that has nowhere to go
-// still marks the press as a swipe, so its release is not taken for a tap on
-// a tile or a click on a button it happens to end over.
+// Pages run left to right in the order the day is used: timer (the default,
+// 0) -> grid (1) -> config (2). A finger moving left is "next page", a finger
+// moving right is "previous page", and both stop at the ends - there is no
+// wrap. With one pilot the grid page is skipped (timer <-> config). A swipe
+// that has nowhere to go still marks the press as a swipe, so its release is
+// not taken for a tap on a tile or a click on a button it happens to end over.
 //
 // Deliberately not LVGL's LV_EVENT_GESTURE: that compares the per-read vector
 // against gesture_min_velocity (3 px) and zeroes its running sum when a read
@@ -1726,16 +1724,22 @@ bool LcdUI::pageSwipeCheck(const lv_point_t& p) {
     if (LV_ABS(dx) < SWIPE_PX || LV_ABS(dx) * 2 < LV_ABS(dy) * 3) return false;
     _swipe_done_ = true;
 
-    static const char* const kNames[] = {"grid", "timer", "config"};
+    static const char* const kNames[] = {"timer", "grid", "config"};
     const char* before = _page < 3 ? kNames[_page] : "other";
     if (dx < 0) {                                   // finger left: next page
-        if (_page == PAGE_GRID) showMainScreen();
-        else if (_page == PAGE_TIMER) showConfigScreen();
+        if (_page == PAGE_TIMER) {
+            if (_seat_count > 1) showSeatsScreen();
+            else showConfigScreen();                // single pilot: no grid page
+        } else if (_page == PAGE_GRID) {
+            showConfigScreen();
+        }
     } else {                                        // finger right: back
-        if (_page == PAGE_CONFIG) showMainScreen();
-        // The grid only exists with more than one pilot; with one, the timer
-        // screen is the first page.
-        else if (_page == PAGE_TIMER && _seat_count > 1) showSeatsScreen();
+        if (_page == PAGE_CONFIG) {
+            if (_seat_count > 1) showSeatsScreen();
+            else showMainScreen();
+        } else if (_page == PAGE_GRID) {
+            showMainScreen();
+        }
     }
     const char* after = _page < 3 ? kNames[_page] : "other";
     log_fmt("LCD: swipe %s (%s -> %s)\n", dx < 0 ? "left" : "right", before, after);
@@ -2028,9 +2032,10 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     // the layout's own record rather than the previous count.
     if (tile_layout_count_ != count) layoutSeatTiles(count);
     if (count <= 1) {
-        seats_forced_main_ = false;
         if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
         if (lbl_edit_) lv_obj_add_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
+        // With one pilot the grid page is skipped: the timer is both the first
+        // and the last stop before config, so leave the grid for the timer.
         if (seats_screen_ && lv_scr_act() == seats_screen_ && main_screen_) {
             _page = PAGE_TIMER;
             _repaint_pending_ = true;
@@ -2057,11 +2062,9 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
     }
 
-    // The grid is the default view when more than one pilot is present; tapping
-    // a tile returns to the timer and selects that pilot.
-    if (!seats_forced_main_ && main_screen_ && lv_scr_act() == main_screen_) {
-        showSeatsScreen();
-    }
+    // The timer is the default page now: no automatic jump to the grid. The
+    // grid is one swipe left away (or the "3P" button) and tapping a tile
+    // selects that pilot and opens its screen.
     if (pilot_screen_ && lv_scr_act() == pilot_screen_) {
         // The pilot screen paints from these caches, and the loop further
         // down only fills them while the grid is on screen - so a band or

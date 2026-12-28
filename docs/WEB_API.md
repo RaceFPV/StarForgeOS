@@ -172,9 +172,9 @@ clears it, and the Configuration checkbox sets it back.
 - `500 {"error":"pilots_not_saved"}` / `{"error":"pilots_ask_not_saved"}` — NVS refused the write
 
 The touchscreen asks the same question at every boot ("How many pilots?" with
-a "don't ask again" toggle), and the touchscreen's config page (swipe left
-past the timer: grid → timer → config) carries the same stepper plus an
-**Ask at boot** ON/OFF toggle for the same `ask` flag.
+a "don't ask again" toggle), and the touchscreen's config page (swipe left:
+timer → grid → config) carries the same stepper plus an **Ask at boot**
+ON/OFF toggle for the same `ask` flag.
 
 ## GET endpoints
 

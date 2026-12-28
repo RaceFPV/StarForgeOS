@@ -46,8 +46,9 @@ public:
     void showMainScreen();
     void showSeatsScreen();
     // Global configuration page (Pilots, threshold, brightness, the selected
-    // pilot's band/channel): one swipe left past the timer. Pages run
-    // grid -> timer -> config; a swipe right walks back and stops at the grid.
+    // pilot's band/channel): the last page of the swipe chain. Pages run
+    // timer (default) -> grid -> config; a swipe right walks back and stops at
+    // the timer.
     void showConfigScreen();
     void showPilotScreen(uint8_t seat);
     void refreshPilotScreen();
@@ -94,9 +95,10 @@ private:
     lv_obj_t* seats_screen_ = nullptr;
     lv_obj_t* config_screen_ = nullptr;
     lv_obj_t* lbl_pilot_cfg_ = nullptr;   // "P<n>" on the config page
-    // Swipe chain position: 0 grid, 1 timer, 2 config; 0xFF anywhere else
-    // (pilot screen, welcome screen) where the swipe tracker is not attached.
-    enum : uint8_t { PAGE_GRID = 0, PAGE_TIMER = 1, PAGE_CONFIG = 2, PAGE_OTHER = 0xFF };
+    // Swipe chain order: timer (the default page) -> grid -> config, 0xFF
+    // anywhere else (pilot screen, welcome screen) where the swipe tracker is
+    // not attached.
+    enum : uint8_t { PAGE_TIMER = 0, PAGE_GRID = 1, PAGE_CONFIG = 2, PAGE_OTHER = 0xFF };
     uint8_t _page = PAGE_OTHER;
     // Set by every screen load; uiTick() re-invalidates the active screen once
     // it is set. The load can come from standalone_mode::process (the other
@@ -163,13 +165,13 @@ private:
     uint8_t seat_channel_ = 0;
     uint8_t _seat_count = 0;
     lv_obj_t* lbl_edit_ = nullptr;
-    bool seats_forced_main_ = false;   // user asked for the main screen
     lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
     static void tileEventCb(lv_event_t* e);
-    // Page swipes: grid -> timer -> config with a left swipe, right to go back,
-    // stopping at the ends. attachPageSwipe() puts the tracker on a screen and
-    // makes every descendant bubble its press events up to it (the brightness
-    // slider excepted - a horizontal drag there is the slider).
+    // Page swipes: timer (default) -> grid -> config with a left swipe, right
+    // to go back, stopping at the ends (grid skipped with one pilot).
+    // attachPageSwipe() puts the tracker on a screen and makes every descendant
+    // bubble its press events up to it (the brightness slider excepted - a
+    // horizontal drag there is the slider).
     void attachPageSwipe(lv_obj_t* scr);
     void bubblePressEvents(lv_obj_t* root);
     static void pageSwipeCb(lv_event_t* e);
@@ -178,6 +180,9 @@ private:
     // panel (a tenth of the width) - short enough for a lazy thumb swipe, long
     // enough that a wobbly tap or a scroll nudge never reaches it.
     static constexpr int SWIPE_PX = 24;
+    // A finger that moved this far on a tile in any direction was dragging,
+    // not tapping: a release is a tap only inside this slack.
+    static constexpr int TAP_SLOP_PX = 16;
     // Pilot screen: one seat, visible controls.
     lv_obj_t* pilot_screen_ = nullptr;
     lv_obj_t* pilot_title_ = nullptr;

@@ -1,0 +1,11 @@
+# One pilot: the grid page is skipped, chain is timer <-> config
+wait 100
+pilots 1
+wait 250
+shot p01_timer_1p
+swipe 160 160 60 160 5 30      # timer -> config (no grid)
+wait 100
+shot p02_config_1p
+swipe 60 160 100 160 3 30      # config -> timer
+wait 100
+shot p03_timer_1p_again

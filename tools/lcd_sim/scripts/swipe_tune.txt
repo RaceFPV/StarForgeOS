@@ -1,34 +1,42 @@
-# Swipe thresholds and tap areas, checked against the real LcdUI:
+# Swipe thresholds, page order (timer -> grid -> config, no wrap) and tap
+# areas, checked against the real LcdUI:
 #   tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/swipe_tune.txt
-# (boot: 3 pilots -> grid)
+# Boot: 3 pilots -> timer (the default page)
 wait 100
-# a tap on the RSSI bar strip inside tile P1 (used to be swallowed by the bar)
+# short 24 px left swipe -> grid
+swipe 140 160 116 160 3 30
+wait 100
+shot s01_grid
+# short right swipe -> timer
+swipe 100 160 124 160 3 30
+wait 100
+shot s02_timer
+# swipe right at the timer (first page) -> stays
+swipe 60 160 100 160 3 30
+wait 100
+shot s03_timer_stays
+# diagonal: 40 px left, 26 px down (1.54:1) -> accepted, grid
+swipe 160 100 120 126 4 30
+wait 100
+shot s04_grid_diag
+# too vertical: 30 px left, 30 px down (1:1) -> rejected, stays on grid
+swipe 160 100 130 130 4 30
+wait 100
+# grid -> config (left), then vertical scroll on the config page: scrolls only
+swipe 160 160 60 160 5 30
+wait 100
+shot s05_config
+swipe 120 260 120 80 6 30
+wait 100
+shot s06_config_scrolled
+# config -> grid (right), then tap the RSSI bar strip inside tile P1: the bar
+# is no longer clickable, so the tile gets the tap and opens the pilot screen
+swipe 60 160 100 160 3 30
+wait 100
 tap 60 42
 wait 200
-shot s01_tap_on_bar
+shot s07_tap_on_bar
 # GRID button on the pilot screen (12..112 x 246..296) -> back to the grid
 tap 60 270
 wait 200
-# short 24 px left swipe -> timer
-swipe 140 160 116 160 3 30
-wait 100
-shot s02_timer
-# short right swipe -> grid
-swipe 100 160 124 160 3 30
-wait 100
-shot s03_grid
-# diagonal: 40 px left, 26 px down (1.54:1) -> accepted, timer
-swipe 160 100 120 126 4 30
-wait 100
-shot s04_timer_diag
-# too vertical: 30 px left, 30 px down (1:1) -> rejected, stays on timer
-swipe 160 100 130 130 4 30
-wait 100
-# vertical scroll on the timer page -> scrolls, no page change
-swipe 120 260 120 80 6 30
-wait 100
-shot s05_timer_scrolled
-# swipe right -> grid
-swipe 60 160 100 160 3 30
-wait 100
-shot s06_grid
+shot s08_grid
