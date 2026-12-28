@@ -1,7 +1,7 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#define SF_FW_VERSION "4.0.0-alpha.5"
+#define SF_FW_VERSION "4.0.0-alpha.6"
 
 // StarForgeOS 4.x is the C5 daughterboard line. Every host board keeps the pin
 // map it had in 3.x minus the RX5808 SPI pins (they are gone with the SPI
