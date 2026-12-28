@@ -173,3 +173,21 @@ void test_web_contract_global_wrappers_exist(void) {
     TEST_ASSERT_TRUE_MESSAGE(page.find(n) != std::string::npos, n);
   }
 }
+
+// The boot "How many pilots?" prompt is the touchscreen welcome's mirror: the
+// same 1-8 buttons, the same "don't ask again" box, raised from the same
+// per-boot flag (/api/status pilots_pending), and it posts ask=0 when the box
+// is ticked. Losing any of these leaves the two UIs asking different things.
+void test_web_contract_boot_prompt_matches_welcome(void) {
+  const std::string html = loadDataFile("index.html");
+  const std::string js = loadDataFile("app.js");
+  TEST_ASSERT_TRUE(html.find("id=\"pilotWelcomeRemember\"") != std::string::npos);
+  TEST_ASSERT_TRUE(html.find("Don't ask again") != std::string::npos);
+  for (int i = 1; i <= 8; ++i) {
+    const std::string b = "onclick=\"setPilots(" + std::to_string(i) + ")\"";
+    TEST_ASSERT_TRUE_MESSAGE(html.find(b) != std::string::npos, b.c_str());
+  }
+  TEST_ASSERT_TRUE(js.find("data.pilots_pending") != std::string::npos);
+  TEST_ASSERT_TRUE(js.find("pilotWelcomeRemember") != std::string::npos);
+  TEST_ASSERT_TRUE(js.find("'&ask=0'") != std::string::npos);
+}

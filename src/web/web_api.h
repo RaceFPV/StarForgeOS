@@ -197,8 +197,8 @@ inline constexpr ActionDef kActions[] = {
      "choose the pilot the settings act on"},
     {"setView", "Pilots/Timer toggle", "view_set", Method::Post, "/api/view",
      "remember the page view"},
-    {"setPilots", "Pilots select / ask at boot / first-run pilot count", "pilots_set", Method::Post,
-     "/api/pilots", "pilots to track (1-8) and whether to ask for them at boot"},
+    {"setPilots", "Pilots select / ask at boot / boot pilot prompt", "pilots_set", Method::Post,
+     "/api/pilots", "pilots to track (1-8), whether to ask at boot, and the prompt's don't-ask-again box"},
     {"setCountdown", "Start countdown select", "countdown_set", Method::Post, "/api/countdown",
      "countdown before a race starts: 5, 10 or 15 seconds"},
     // Reads the page polls as part of its normal refresh.
@@ -301,8 +301,9 @@ class Backend {
   // How many pilots the board tracks (1..8). Persisted; the seat table sent to
   // the daughterboard and the number of tiles both follow it.
   virtual bool setPilotCount(uint8_t count) = 0;
-  // Whether the touchscreen asks "How many pilots?" at every boot
-  // (sfos/pilots_ask); the welcome screen's "don't ask again" clears it.
+  // Whether "How many pilots?" is asked at every boot (sfos/pilots_ask). The
+  // touchscreen welcome and the web page's prompt both ask it; "don't ask
+  // again" on either clears it.
   virtual bool pilotsAsk() const = 0;
   virtual bool setPilotsAsk(bool ask) = 0;
 

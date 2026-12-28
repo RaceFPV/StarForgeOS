@@ -32,7 +32,7 @@ One row per clickable option in the web UI.
 | Pilots / Timer toggle | `setView()` | `view_set` | POST | `/api/view` |
 | Pilots select | `setPilots()` | `pilots_set` | POST | `/api/pilots` |
 | Ask for pilots at boot (checkbox) | `setPilots()` | `pilots_set` | POST | `/api/pilots` |
-| First-run pilot count | `setPilots(n)` | `pilots_set` | POST | `/api/pilots` |
+| Boot "How many pilots?" prompt ("Don't ask again" box) | `setPilots(n)` | `pilots_set` | POST | `/api/pilots` |
 | Start countdown select | `setCountdown()` | `countdown_set` | POST | `/api/countdown` |
 | Configuration header | `toggleConfig()` | `client_only` | – | – |
 | Threshold slider label | `updateThresholdVisual()` | `client_only` | – | – |
@@ -51,8 +51,9 @@ change made on the touchscreen — threshold ±, pilots count, ask at boot, star
 countdown, a retune on the pilot screen, a per-pilot threshold, the selected
 seat, start / stop / clear — shows up on the page without a reload (the
 threshold slider, the band/channel selects for the selected pilot, the Pilots
-select, the ask-at-boot checkbox, the countdown select, the per-pilot threshold
-rows and the seat tiles all follow the status). Device-local only: the
+select, the ask-at-boot checkbox, the boot "How many pilots?" prompt, the
+countdown select, the per-pilot threshold rows and the seat tiles all follow
+the status). Device-local only: the
 touchscreen's brightness slider (panel brightness) — and web-only by nature:
 the noise-floor calibration, the Pilots/Timer view toggle and the audio toggle
 (browser speech; 4.x has no device audio).
@@ -171,16 +172,16 @@ without `ENABLE_AUDIO` (the page still speaks the sample time in the browser).
 
 ### `POST /api/pilots`
 
-How many pilots the board tracks, 1–8, and whether the touchscreen asks for it
+How many pilots the board tracks, 1–8, and whether "How many pilots?" is asked
 at boot. Both fields are optional, but at least one is required (the
-Configuration row posts them together; the first-run buttons post `pilots`
-only). `pilots` is persisted as `sfos/pilots`: the number of tiles,
-`seat_count` and the seat table sent to the daughterboard all follow it. Seats
-past the count are sent to the node as "off" (frequency 0) so it stops hopping
-them, and their lap state is dropped. The first write also sets
-`pilots_chosen`, which is what makes the page's first-run prompt stop asking.
-`ask` is persisted as `sfos/pilots_ask`: true (default) shows the "How many
-pilots?" welcome screen at every boot; the welcome's "don't ask again" toggle
+Configuration row posts them together; the boot prompt's buttons post `pilots`,
+plus `ask=0` when its "Don't ask again" box is ticked). `pilots` is persisted as
+`sfos/pilots`: the number of tiles, `seat_count` and the seat table sent to the
+daughterboard all follow it. Seats past the count are sent to the node as "off"
+(frequency 0) so it stops hopping them, and their lap state is dropped. The
+first write also sets `pilots_chosen`. `ask` is persisted as `sfos/pilots_ask`:
+true (default) shows the "How many pilots?" question at every boot — the
+touchscreen welcome and the web page's prompt; "don't ask again" on either
 clears it, and the Configuration checkbox sets it back.
 
 | Field | Values | Notes |
@@ -197,6 +198,16 @@ The touchscreen asks the same question at every boot ("How many pilots?" with
 a "don't ask again" toggle), and the touchscreen's config page (swipe left:
 timer → grid → config) carries the same stepper plus an **Ask at boot**
 ON/OFF toggle for the same `ask` flag.
+
+The web page asks it too: while `/api/status` reports `pilots_pending:true`
+(the boot question has not been answered since boot) it shows the same
+"How many pilots?" card — 1–8 with the stored count highlighted, plus a
+**Don't ask again** checkbox. Tapping a number posts `pilots=N` (and `ask=0`
+when the box is ticked), the same write the touchscreen welcome makes, so
+answering on either UI clears `pilots_pending` and the other one's prompt goes
+away on its next poll (the touchscreen welcome dismisses, the browser hides the
+card). Nothing on the page waits on the prompt: polling and race state keep
+running while it is up.
 
 ### `POST /api/countdown`
 
@@ -233,7 +244,7 @@ per-seat array.
                   "e":128,"x":122,"o":false}],
  "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
  "battery":{"voltage":4.05,"percentage":87,"charging":false},
- "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"countdown":5,
+ "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"pilots_pending":false,"countdown":5,
  "firmware":"4.0.0-alpha.5"}
 ```
 
@@ -241,13 +252,15 @@ Each `seats_detail[]` entry carries the thresholds that seat actually uses:
 `e` (ENTER) and `x` (EXIT) are its own override when `o` is true (the override
 is one number, EXIT derived 6 below), else the global `enter_rssi`/`exit_rssi`. `seat_count` (and `seats`) is the pilot count the board was set to
 (`POST /api/pilots`); `pilots_chosen` is false until a count has been saved at
-least once, which is when the page shows its first-run "How many pilots?"
-prompt; `pilots_ask` is whether the touchscreen welcome screen is shown at the
-next boot (the Configuration "ask at boot" box mirrors it); `countdown` is the
-start countdown in seconds (`POST /api/countdown`). `receiver`/`seats`/
-`receiver_lost` appear when a receiver router exists; `c5` when a link is
-compiled in; `battery` once a reading has been cached. `audio_enabled`, `view`,
-`pilots_chosen`, `pilots_ask`, `countdown` and `firmware` are always present.
+least once; `pilots_ask` is whether the boot "How many pilots?" question is
+asked (the Configuration "ask at boot" box mirrors it); `pilots_pending` is
+true from boot until that question is answered this boot on either UI — the
+page shows its "How many pilots?" prompt while it is true (see
+`POST /api/pilots`); `countdown` is the start countdown in seconds
+(`POST /api/countdown`). `receiver`/`seats`/`receiver_lost` appear when a
+receiver router exists; `c5` when a link is compiled in; `battery` once a
+reading has been cached. `audio_enabled`, `view`, `pilots_chosen`,
+`pilots_ask`, `pilots_pending`, `countdown` and `firmware` are always present.
 
 ### `GET /api/laps`
 

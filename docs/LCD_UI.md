@@ -74,10 +74,16 @@ Scrollable (`content_height` 536):
 
 ### Welcome ("How many pilots?")
 
-Shown at boot while `sfos/pilots_ask` is set (`showPilotWelcome`): 1–8 buttons
-with the remembered count highlighted, plus a `DON'T ASK AGAIN` toggle. A number
-tap reports the count and leaves for the timer. The config page's **Ask at
-boot** toggle and the web page's checkbox flip the same pref.
+Shown at boot while `sfos/pilots_ask` is set and the question is still pending
+(`user_prefs::pilotsPending()`, `showPilotWelcome`): 1–8 buttons with the
+remembered count highlighted, plus a `DON'T ASK AGAIN` toggle. A number tap
+reports the count and leaves for the timer. The config page's **Ask at boot**
+toggle and the web page's checkbox flip the same pref. The web page asks the
+same question (same card, **Don't ask again** box) while `/api/status` reports
+`pilots_pending:true`; answering on either UI clears it, so the other prompt
+goes away (a count set from the web dismisses this screen). The welcome is a
+normal LVGL screen, not a boot wait — the web server is already up before it is
+shown and keeps answering while it is on screen.
 
 ### Overlays
 

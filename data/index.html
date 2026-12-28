@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=26">
+    <link rel="stylesheet" href="/style.css?v=27">
 </head>
 <body>
     <div class="container">
@@ -28,9 +28,12 @@
             </div>
         </header>
 
-        <!-- First-run pilot count, shown only while /api/status reports
-             pilots_chosen:false (a fresh board, or one with no touchscreen to
-             ask on). One tap saves the count and asks once. -->
+        <!-- The boot "How many pilots?" prompt, the same question the
+             touchscreen welcome asks: shown while /api/status reports
+             pilots_pending:true (the question is unanswered since boot, on
+             either UI). One tap saves the count and answers it; ticking
+             "Don't ask again" is the welcome's DON'T ASK AGAIN toggle. Older
+             firmware has no pilots_pending and falls back to pilots_chosen. -->
         <div class="pilot-welcome" id="pilotWelcome" style="display:none">
             <div class="pilot-welcome-card">
                 <h2>How many pilots?</h2>
@@ -45,6 +48,10 @@
                     <button type="button" class="pilot-count-btn" onclick="setPilots(7)">7</button>
                     <button type="button" class="pilot-count-btn" onclick="setPilots(8)">8</button>
                 </div>
+                <label class="pilot-remember" for="pilotWelcomeRemember">
+                    <input type="checkbox" id="pilotWelcomeRemember">
+                    <span>Don't ask again</span>
+                </label>
             </div>
         </div>
 
@@ -80,13 +87,14 @@
                     </div>
                     <div class="config-item">
                         <label for="pilotAsk">Pilot count at boot:</label>
-                        <!-- Mirrors sfos/pilots_ask: ticked = the touchscreen asks
-                             "How many pilots?" at every boot; unticked = the boot
-                             welcome's "don't ask again" is remembered. Ticking it
-                             clears that remembered answer. -->
+                        <!-- Mirrors sfos/pilots_ask: ticked = the boot "How
+                             many pilots?" question is asked (touchscreen welcome
+                             and this page's prompt); unticked = the prompt's
+                             "Don't ask again" is remembered. Ticking it clears
+                             that remembered answer. -->
                         <label class="check-label" for="pilotAsk">
                             <input type="checkbox" id="pilotAsk" onchange="setPilots()">
-                            <span>Ask "How many pilots?" on the touchscreen at every boot</span>
+                            <span>Ask "How many pilots?" at every boot</span>
                         </label>
                     </div>
                 </div>
@@ -200,7 +208,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=26"></script>
+    <script src="/app.js?v=27"></script>
     <script>
         // One number on screen: the slider is the threshold (ENTER); the exit
         // level the board derives below it is shown read-only.

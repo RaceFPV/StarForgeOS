@@ -1,7 +1,7 @@
 # Test audit — what is covered, what cannot be, and what was fixed
 
 Three automated layers (details in `docs/TESTING.md`): `pio test -e native`
-(113 host cases, under a second, no hardware), the LCD simulator's scripted
+(114 host cases, under a second, no hardware), the LCD simulator's scripted
 checks in `tools/lcd_sim/`, and `tools/build_all_envs.sh` over every firmware
 environment.
 
@@ -25,9 +25,9 @@ environment.
 | `src/web/race_export.h` | `test_race_export.cpp` | JSON + CSV export shape and sizing |
 | `src/hardware/battery_math.h` | `test_battery_math.cpp` | ADC -> tenths of a volt, offset, percentage clamping |
 | `src/settings/wifi_ap.h` | `test_wifi_ap.cpp` | AP SSID (`SFOS-XXXX`) and password rules |
-| `data/index.html`, `data/app.js` | `test_web_contract.cpp` | every inline handler and `/api/` URL against the registry, both ways |
+| `data/index.html`, `data/app.js` | `test_web_contract.cpp` | every inline handler and `/api/` URL against the registry, both ways; the boot "How many pilots?" prompt having the 1–8 buttons, the "don't ask again" box and the `pilots_pending` / `ask=0` wiring |
 
-113 host test cases.
+114 host test cases.
 
 ### LCD simulator checks (`tools/lcd_sim/`)
 

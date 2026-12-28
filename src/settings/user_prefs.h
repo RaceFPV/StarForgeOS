@@ -18,15 +18,19 @@ const char* webView();            // "pilots" | "timer"
 bool setWebView(const char* view);
 
 // How many pilots the board tracks, 1..8 (default 8, the whole board).
-// `pilotCountChosen` is false until the user has picked one at least once - the
-// web page's first-run prompt keys off it. `askPilotsOnBoot` is the
-// touchscreen's "How many pilots?" welcome screen, shown at every boot until
-// the user ticks "don't ask again".
+// `pilotCountChosen` is false until the user has picked one at least once.
+// `askPilotsOnBoot` is the boot-time "How many pilots?" question
+// (sfos/pilots_ask, default on): the touchscreen welcome and the web page's
+// prompt both ask it. `pilotsPending` is true from boot until that question is
+// answered this boot on either UI (any pilot write) - the web page shows its
+// prompt while it is set, and the touchscreen welcome is up for it, so the two
+// cannot ask twice or leave a stale prompt behind.
 uint8_t pilotCount();
 bool pilotCountChosen();
 bool askPilotsOnBoot();
-bool setPilotCount(uint8_t n);          // 1..8; persists and marks it chosen
-bool setAskPilotsOnBoot(bool ask);
+bool pilotsPending();
+bool setPilotCount(uint8_t n);          // 1..8; persists, marks it chosen and answered
+bool setAskPilotsOnBoot(bool ask);      // persists; also counts as answering this boot
 // Bumped by every pilot write, so the LCD welcome can dismiss itself when the
 // web page changes the count while it is on screen.
 uint32_t pilotRevision();

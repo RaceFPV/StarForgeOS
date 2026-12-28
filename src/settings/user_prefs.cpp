@@ -24,6 +24,11 @@ bool g_view_pilots = true;
 uint8_t g_pilots = kDefaultPilots;
 bool g_pilots_chosen = false;
 bool g_pilots_ask = true;
+// True from boot while the "How many pilots?" question is unanswered this
+// boot. Raised by the first load() only: StandaloneMode::begin() re-reads the
+// prefs and must not undo an answer with it.
+bool g_pilots_pending = false;
+bool g_loaded = false;
 uint32_t g_pilots_rev = 0;
 uint8_t g_countdown = kDefaultCountdown;
 bool (*g_audio_hook)() = nullptr;
@@ -48,15 +53,21 @@ namespace user_prefs {
 
 void load() {
     NvsStore prefs;
-    // Read-only: a namespace that does not exist yet is the normal first boot.
-    if (!prefs.open(kNamespace, true)) return;
-    g_audio = prefs.getUChar(kKeyAudio, 1) != 0;
-    g_view_pilots = prefs.getUChar(kKeyView, 1) != 0;
-    g_pilots = clampPilots(prefs.getUChar(kKeyPilots, kDefaultPilots));
-    g_pilots_chosen = prefs.getUChar(kKeyPilotsSet, 0) != 0;
-    g_pilots_ask = prefs.getUChar(kKeyPilotsAsk, 1) != 0;
-    g_countdown = clampCountdown(prefs.getUChar(kKeyCountdown, kDefaultCountdown));
-    prefs.close();
+    // Read-only: a namespace that does not exist yet is the normal first boot
+    // (the defaults below stand, and ask is on, so the question is pending).
+    if (prefs.open(kNamespace, true)) {
+        g_audio = prefs.getUChar(kKeyAudio, 1) != 0;
+        g_view_pilots = prefs.getUChar(kKeyView, 1) != 0;
+        g_pilots = clampPilots(prefs.getUChar(kKeyPilots, kDefaultPilots));
+        g_pilots_chosen = prefs.getUChar(kKeyPilotsSet, 0) != 0;
+        g_pilots_ask = prefs.getUChar(kKeyPilotsAsk, 1) != 0;
+        g_countdown = clampCountdown(prefs.getUChar(kKeyCountdown, kDefaultCountdown));
+        prefs.close();
+    }
+    if (!g_loaded) {
+        g_pilots_pending = g_pilots_ask;
+        g_loaded = true;
+    }
 }
 
 bool audioEnabled() { return g_audio; }
@@ -87,12 +98,14 @@ bool setWebView(const char* view) {
 uint8_t pilotCount() { return g_pilots; }
 bool pilotCountChosen() { return g_pilots_chosen; }
 bool askPilotsOnBoot() { return g_pilots_ask; }
+bool pilotsPending() { return g_pilots_pending; }
 uint32_t pilotRevision() { return g_pilots_rev; }
 
 bool setPilotCount(uint8_t n) {
     if (n < kMinPilots || n > kMaxPilots) return false;
     g_pilots = n;
     g_pilots_chosen = true;
+    g_pilots_pending = false;   // answered the boot question, on either UI
     ++g_pilots_rev;
     NvsStore prefs;
     if (!prefs.open(kNamespace, false)) return false;
@@ -104,6 +117,7 @@ bool setPilotCount(uint8_t n) {
 
 bool setAskPilotsOnBoot(bool ask) {
     g_pilots_ask = ask;
+    g_pilots_pending = false;   // any pilot-setting write resolves this boot's prompt
     ++g_pilots_rev;
     NvsStore prefs;
     if (!prefs.open(kNamespace, false)) return false;

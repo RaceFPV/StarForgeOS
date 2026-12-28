@@ -438,11 +438,17 @@ renderSeats(data) {
         }).catch(function (e) { console.error('Error setting countdown:', e); });
     }
 
-    // First-run welcome button: the count only, never the ask-at-boot flag.
+    // Boot "How many pilots?" prompt button (the same question as the
+    // touchscreen welcome): the count, plus the same "don't ask again" answer
+    // when its box is ticked. Unticked leaves sfos/pilots_ask alone, so the
+    // question is asked again at the next boot.
     setPilotCount(value) {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1 || n > 8) return Promise.resolve(null);
-        return this.postPilots('pilots=' + n);
+        let body = 'pilots=' + n;
+        const remember = document.getElementById('pilotWelcomeRemember');
+        if (remember && remember.checked) body += '&ask=0';
+        return this.postPilots(body);
     }
 
     // The firmware persists the count, sends only that many seats to the
@@ -729,13 +735,31 @@ renderSeats(data) {
         // browser, calibration).
         this.syncThresholdSlider(data);
 
-        // First-run prompt: a board that has never saved a count asks once,
-        // the same question the touchscreen asks at boot. Older firmware does
-        // not report the field, so only an explicit false raises it.
+        // Boot "How many pilots?" prompt: the same question the touchscreen
+        // welcome asks, raised while /api/status reports pilots_pending (not
+        // answered since boot). Answering in either place clears the flag, so
+        // the next poll takes the prompt down; nothing waits on it. Older
+        // firmware has no pilots_pending and falls back to its first-run
+        // pilots_chosen:false rule.
         const pilotWelcome = document.getElementById('pilotWelcome');
         if (pilotWelcome) {
-            if (data.pilots_chosen === false) pilotWelcome.style.display = 'flex';
-            else if (data.pilots_chosen === true) pilotWelcome.style.display = 'none';
+            let pending;
+            if (typeof data.pilots_pending === 'boolean') pending = data.pilots_pending;
+            else if (typeof data.pilots_chosen === 'boolean') pending = !data.pilots_chosen;
+            if (pending === true) {
+                if (pilotWelcome.style.display !== 'flex') {
+                    const remember = document.getElementById('pilotWelcomeRemember');
+                    if (remember) remember.checked = false;
+                    pilotWelcome.style.display = 'flex';
+                }
+                // Highlight the remembered count, like the touchscreen welcome.
+                const current = Number(data.seat_count) || 0;
+                pilotWelcome.querySelectorAll('.pilot-count-btn').forEach(function (b, i) {
+                    b.classList.toggle('current', i + 1 === current);
+                });
+            } else if (pending === false) {
+                pilotWelcome.style.display = 'none';
+            }
         }
 
         // Store RSSI for graphing
@@ -1518,8 +1542,9 @@ function setView(name) {
 }
 
 // Inline handlers in index.html resolve against window, not the class.
-// setPilots(n) from the first-run buttons sets the count only; setPilots()
-// from the Configuration row posts the select + the "ask at boot" box together.
+// setPilots(n) from the boot prompt buttons posts the count (and "don't ask
+// again" when ticked); setPilots() from the Configuration row posts the select
+// + the "ask at boot" box together.
 function setPilots(value) {
     if (!window.raceTimer) return;
     if (value === undefined) window.raceTimer.applyPilotConfig();

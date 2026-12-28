@@ -120,7 +120,7 @@ Still wanted, roughly in value order:
    LVGL host binary today, so the sim scripts are a separate gate. A native test
    (or CI step) that shells out to `build/lcdsim <script>` and asserts exit 0
    for `selfcheck.txt` / `goldens.txt` would put the LCD scripts in the same
-   pass/fail line as the 113 host tests.
+   pass/fail line as the 114 host tests.
 5. **Diff by region.** `diff` reports one number; printing the bounding box of
    the change (or a per-band histogram) would say *where* a layout moved, which
    is the common review question. Also a tolerance argument for 1-2 count

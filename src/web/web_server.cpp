@@ -384,6 +384,7 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
     v.view = user_prefs::webView();
     v.pilots_chosen = user_prefs::pilotCountChosen();
     v.pilots_ask = user_prefs::askPilotsOnBoot();
+    v.pilots_pending = user_prefs::pilotsPending();
     v.countdown = user_prefs::countdownSeconds();
     v.firmware = SF_FW_VERSION;
 

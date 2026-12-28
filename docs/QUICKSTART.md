@@ -29,12 +29,14 @@ flasher: unplug it from the host, connect its own USB-C, Device →
 
 - **How many pilots?** At every boot the touchscreen asks how many pilots you
   are timing — tap 1–8, or tick *don't ask again* to just reuse the stored
-  count. The same choice lives under **Configuration → Pilots** on the web page
-  (tick *Ask "How many pilots?" at the boot* there to clear a remembered
-  *don't ask again*) and as the **Pilots** stepper on the touchscreen's config
-  page, with **Ask at boot** right below it (ON brings the welcome back on the
-  next boot, OFF remembers the count). Pick 1 for a solo pilot: the timer view
-  is the whole UI, and the daughterboard only scans that many seats.
+  count. The web page asks the same question on the next poll until it has
+  been answered (on either screen), with the same *don't ask again* box. The
+  same choice lives under **Configuration → Pilots** on the web page (tick
+  *Ask "How many pilots?" at the boot* there to clear a remembered *don't ask
+  again*) and as the **Pilots** stepper on the touchscreen's config page, with
+  **Ask at boot** right below it (ON brings the welcome back on the next boot,
+  OFF remembers the count). Pick 1 for a solo pilot: the timer view is the
+  whole UI, and the daughterboard only scans that many seats.
 - **Pilots grid**: one tile per pilot. Tap a tile to select it. The touchscreen
   boots to the **timer** screen; **swipe left to move on: timer → grid →
   config** (Pilots count, start countdown 5 / 10 / 15 s, global threshold,

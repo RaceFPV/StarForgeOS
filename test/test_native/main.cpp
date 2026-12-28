@@ -112,6 +112,7 @@ void test_web_contract_paths_match_both_ways(void);
 void test_web_contract_post_actions_have_unique_routes(void);
 void test_web_contract_cache_bust_matches(void);
 void test_web_contract_global_wrappers_exist(void);
+void test_web_contract_boot_prompt_matches_welcome(void);
 
 // sflink framing
 void test_frame_crc16_check_value(void);
@@ -229,6 +230,7 @@ int main(int, char**) {
     RUN_TEST(test_web_contract_post_actions_have_unique_routes);
     RUN_TEST(test_web_contract_cache_bust_matches);
     RUN_TEST(test_web_contract_global_wrappers_exist);
+    RUN_TEST(test_web_contract_boot_prompt_matches_welcome);
     RUN_TEST(test_frame_crc16_check_value);
     RUN_TEST(test_frame_encode_layout);
     RUN_TEST(test_frame_encode_refuses_bad_input);

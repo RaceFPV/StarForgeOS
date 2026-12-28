@@ -1060,9 +1060,10 @@ body.view-pilots .laps-section { display: none; }
 .fw-version.latest { color: #5ad46b; border-color: #24532e; }
 .fw-version.update { color: #ffb347; border-color: #6e4a10; }
 
-/* ---- First-run pilot count prompt ---------------------------------------
-   Shown once, only while /api/status reports pilots_chosen:false. Covers the
-   boards without a touchscreen, which have no other way to be asked. */
+/* ---- Boot "How many pilots?" prompt -------------------------------------
+   The same question the touchscreen welcome asks: shown while /api/status
+   reports pilots_pending:true (unanswered since boot, on either UI). The
+   "Don't ask again" box mirrors the welcome's DON'T ASK AGAIN toggle. */
 .pilot-welcome {
     position: fixed;
     inset: 0;
@@ -1116,6 +1117,34 @@ body.view-pilots .laps-section { display: none; }
     border-color: #ff7b00;
     color: #ff7b00;
     outline: none;
+}
+/* The remembered count, highlighted the way the touchscreen welcome does. */
+.pilot-count-btn.current {
+    border-color: #3fa9f5;
+    color: #3fa9f5;
+}
+.pilot-remember {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #2a3550;
+    font-size: 13px;
+    color: #b8c0d0;
+    cursor: pointer;
+}
+.pilot-remember input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: none;
+    accent-color: #ff7b00;
+    flex: none;
+    cursor: pointer;
 }
 
 /* Configuration checkbox (the "ask at boot" box beside the Pilots select).

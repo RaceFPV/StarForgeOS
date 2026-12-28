@@ -10,7 +10,7 @@ environment. Everything else needs the bench.
 pio test -e native
 ```
 
-Runs in under a second (113 cases). This is the layer that should grow: anything
+Runs in under a second (114 cases). This is the layer that should grow: anything
 that can be expressed without a board belongs here, because it runs on every
 change instead of on the bench.
 

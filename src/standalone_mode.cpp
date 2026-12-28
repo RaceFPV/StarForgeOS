@@ -134,8 +134,12 @@ void StandaloneMode::begin() {
         _lcdUI->updateCountdownSeconds(user_prefs::countdownSeconds());
 
         // "How many pilots?" at every boot, with the stored count already
-        // highlighted, until the user ticks "don't ask again".
-        if (user_prefs::askPilotsOnBoot()) {
+        // highlighted, until the user ticks "don't ask again". pilotsPending()
+        // is the same boot-scoped flag the web page reads (pilots_pending in
+        // /api/status): whichever UI answers first resolves both, and the
+        // web server was already started above, so the prompt never holds a
+        // request up.
+        if (user_prefs::pilotsPending()) {
             Session* sess = session_global::instance();
             _lcdUI->showPilotWelcome(sess ? sess->seatCount() : user_prefs::pilotCount());
             _welcomeRev = user_prefs::pilotRevision();
