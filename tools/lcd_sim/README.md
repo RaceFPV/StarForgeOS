@@ -40,6 +40,14 @@ stderr prefixed `fw|`; the script echo and probe output go to stdout.
 | `paint` | fill the framebuffer white behind LVGL's back (stale-pixel tests) |
 | `racetick` | `showSeatsScreen()` with `rendering_in_progress = 1` (drops the full-screen invalidate, like the cross-task load at boot) |
 | `rssi N V` | set pilot N's RSSI (for the config page threshold graph) |
+| `mhz N MHZ` | set pilot N's frequency (grid tile channel label) |
+| `laps N L [LAST BEST]` | set pilot N's lap count / last / best (ms) |
+| `hist T1 .. T5` | the selected pilot's lap-time list (ms) |
+| `thr V` | the sim's global threshold (exit = enter - 20) |
+| `bat P` | feed a battery reading (percent; 0 shows `---`) |
+
+`scripts/readme_timer.txt`, `readme_grid.txt` and `readme_config.txt` build the
+three screenshots the README shows (`docs/images/screen-*.png`, 2x PNG).
 
 The fake session mirrors what `standalone_mode::process()` feeds the LCD every
 100 ms (3 pilots by default on Raceband R1 / R4 and F2, RSSI 132/96/64).

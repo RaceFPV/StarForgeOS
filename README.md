@@ -11,6 +11,14 @@
 | **Receiver** | ESP32-C5 daughterboard running [starforge-legacy](https://github.com/RaceFPV/starforge-legacy) |
 | **Firmware** | native ESP-IDF · v4.0.0-alpha.3 |
 
+<p align="center">
+  <img src="docs/images/screen-timer.png" width="240" alt="Timer screen: RSSI with live graph, lap count, START / STOP / CLEAR">
+  <img src="docs/images/screen-pilots.png" width="240" alt="8-pilot grid: RSSI and channel per pilot">
+  <img src="docs/images/screen-config.png" width="240" alt="Configuration: threshold with P1 RSSI graph, brightness">
+  <br>
+  <sub>ESP32-S3-Touch-LCD-2 touchscreen — timer · 8-pilot grid · configuration</sub>
+</p>
+
 ## 📋 Supported boards
 
 | Board | Screen |

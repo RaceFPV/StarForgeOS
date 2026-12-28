@@ -71,6 +71,7 @@ static uint8_t sim_threshold = 86;
 // mirrors Session::seatEnterRssi()/seatExitRssi().
 static uint8_t sim_thr_own_e[8] = {0};
 static uint8_t sim_thr_own_x[8] = {0};
+static uint8_t sim_battery_pct = 0;  // 0 = no reading yet ("---")
 static uint8_t sim_rssi[8] = {132, 96, 64, 0, 0, 0, 0, 0};
 static uint16_t sim_laps[8] = {5, 3, 0, 0, 0, 0, 0, 0};
 static uint16_t sim_last_ms[8] = {6234, 6080, 0, 0, 0, 0, 0, 0};
@@ -162,6 +163,7 @@ static void sim_tick() {
                                    own);
     }
     g_ui->updateThresholdGraph(sim_rssi[0]);
+    if (sim_battery_pct) g_ui->updateBattery(3.70f + 0.006f * sim_battery_pct, sim_battery_pct, false);
     g_ui->updateAskPilots(sim_ask);
     g_ui->updateLapTimes(sim_lap_hist, sim_seat == 0 ? sim_lap_hist_n : 0);
 }
@@ -362,6 +364,46 @@ static bool run_script_file(const char* path) {
             if (sscanf(p, "%*s %d %d", &n, &v) == 2 && n >= 0 && n < 8 && v >= 0 && v <= 255) {
                 sim_rssi[n] = (uint8_t)v;
             }
+            pump_ms(100);
+        } else if (!strcmp(cmd, "mhz")) {
+            // mhz <seat> <frequency>: one pilot's channel (README screenshots).
+            int n = -1, v = -1;
+            if (sscanf(p, "%*s %d %d", &n, &v) == 2 && n >= 0 && n < 8 && v >= 5000 && v <= 6000) {
+                sim_mhz[n] = (uint16_t)v;
+            }
+            pump_ms(100);
+        } else if (!strcmp(cmd, "laps")) {
+            // laps <seat> <laps> [last_ms best_ms]
+            int n = -1, l = -1, last = -1, best = -1;
+            const int got = sscanf(p, "%*s %d %d %d %d", &n, &l, &last, &best);
+            if (got >= 2 && n >= 0 && n < 8 && l >= 0 && l <= 65535) {
+                sim_laps[n] = (uint16_t)l;
+                if (got >= 3 && last >= 0) sim_last_ms[n] = (uint16_t)last;
+                if (got >= 4 && best >= 0) sim_best_ms[n] = (uint16_t)best;
+            }
+            pump_ms(100);
+        } else if (!strcmp(cmd, "hist")) {
+            // hist t1 .. t5: the selected pilot's lap-time list (ms).
+            int vals[5] = {0, 0, 0, 0, 0};
+            const int got = sscanf(p, "%*s %d %d %d %d %d", &vals[0], &vals[1], &vals[2], &vals[3], &vals[4]);
+            if (got >= 1) {
+                sim_lap_hist_n = 0;
+                for (int i = 0; i < got && i < 5; ++i) {
+                    if (vals[i] < 0 || vals[i] > 65535) break;
+                    sim_lap_hist[i] = (uint16_t)vals[i];
+                    ++sim_lap_hist_n;
+                }
+            }
+            pump_ms(100);
+        } else if (!strcmp(cmd, "thr")) {
+            // thr <enter>: the sim's global threshold (exit = enter - 20).
+            int v = -1;
+            if (sscanf(p, "%*s %d", &v) == 1 && v >= 1 && v <= 255) sim_threshold = (uint8_t)v;
+            pump_ms(100);
+        } else if (!strcmp(cmd, "bat")) {
+            // bat <percent>: feed a battery reading (0 = none, shows "---").
+            int v = -1;
+            if (sscanf(p, "%*s %d", &v) == 1 && v >= 0 && v <= 100) sim_battery_pct = (uint8_t)v;
             pump_ms(100);
         } else if (!strcmp(cmd, "ask")) {
             // Flip the pref behind the UI's back, like the web checkbox does.
