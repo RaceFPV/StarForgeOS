@@ -156,12 +156,14 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
   Check the asset list and `strings` a shipped `firmware.bin` for the new
   version.
 - The flasher is `flash_web/` (esp-web-tools over WebSerial, static, no
-  Electron), one page with a Device picker for two families: the StarForgeOS
-  host (ESP32-S3, `manifests/<tag>.json`, `firmware/<tag>/`) and
-  starforge-legacy for the C5 daughterboard (ESP32-C5, `legacy/manifests/`,
-  `legacy/firmware/`). `make_manifest.py [--legacy]` builds either;
-  `deploy-flash-site.sh` takes `--host` / `--legacy` tags. It is served from S3
-  behind CloudFront by
+  Electron), one page with a Device picker: StarForgeOS host for all seven
+  boards (`manifests/<env>/<tag>.json`, `firmware/<env>/<tag>/`, shared
+  `versions.json`; per-board chip family and offsets) and starforge-legacy for
+  the C5 daughterboard (ESP32-C5, `legacy/manifests/`, `legacy/firmware/`).
+  `make_manifest.py [--board ENV] [--legacy]` builds them;
+  `deploy-flash-site.sh` publishes every host env zip + legacy (`--host` /
+  `--legacy` tags). *Detect board* reads the boot banner ("Board: ...") or
+  ROM banner over USB to preselect. It is served from S3 behind CloudFront by
   starforge-ota's `infra/modules/flash-site`, which also runs the anonymous
   flash-statistics collector (`POST /e`, `GET /stats`) with WAF rate limits in
   front. Pages (promo page only) must be set to "GitHub Actions" as its source.

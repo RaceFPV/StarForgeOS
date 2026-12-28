@@ -22,7 +22,11 @@
 
 Wire the four link signals plus 5 V and GND. TX and RX are **crossed**. The two control lines are optional for running the link but required to flash the C5 from the host - see [../C5_DAUGHTERBOARD.md](../C5_DAUGHTERBOARD.md).
 
-## Build and flash this board
+## Flash this board
+
+The [browser flasher](https://starforge.racefpv.io/) — Device → **StarForgeOS host — LilyGo T-Energy (ESP32-S3)** (desktop Chrome or Edge; *Detect board* preselects it).
+
+## Build this board (PlatformIO)
 
 ```bash
 pio run -e esp32-s3-t-energy -t upload            # firmware

@@ -30,7 +30,7 @@ RX5808 owners: [v3.2.0](https://github.com/RaceFPV/StarForgeOS/releases/tag/v3.2
 
 ## 🛠️ Quick Start
 
-1. **Flash the host** — [browser flasher](https://starforge.racefpv.io/), Device → **StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2**.
+1. **Flash the host** — [browser flasher](https://starforge.racefpv.io/), Device → **StarForgeOS host — your board** (*Detect board* preselects it; the S3 Touch is the touchscreen build).
 2. **Wire the C5 daughterboard** — [four wires](docs/C5_DAUGHTERBOARD.md), then flash it from the same flasher: Device → **starforge-legacy — C5 daughterboard** (the C5's own USB-C, unplugged from the host).
 3. **Power on** → join `SFOS-XXXX` → open [http://sfos.local](http://sfos.local) → pick a pilot and frequencies → race.
 
@@ -42,10 +42,10 @@ Everything is flashed from the browser at **<https://starforge.racefpv.io/>** �
 
 | Device | In the flasher | USB |
 |---|---|---|
-| StarForgeOS host | Device → *StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2* | the host's USB-C |
+| StarForgeOS host | Device → *StarForgeOS host* — one entry per board (S3 Touch, CYD, S3, T-Energy, ESP32 DevKit, C6, C3) | the host's USB-C |
 | C5 daughterboard (starforge-legacy) | Device → *starforge-legacy — C5 daughterboard* (Seeed XIAO ESP32-C5) | the C5's own USB-C, unplugged from the host |
 
-Pick the version, hit *Connect & flash*, choose the serial port. Other boards in the table above build with PlatformIO — see their board page.
+Pick the version, hit *Connect & flash*, choose the serial port. Not sure which board is plugged in? *Detect board* reads the boot banner (or the chip on a blank board) and preselects it. PlatformIO build steps stay on each board page.
 
 ## 🧪 Testing (for developers)
 
