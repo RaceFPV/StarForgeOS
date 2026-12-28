@@ -1641,7 +1641,10 @@ bool LcdUI::pageSwipeCheck(const lv_point_t& p) {
     if (!_swipe_active_ || _swipe_done_) return false;
     const int dx = (int)p.x - (int)_swipe_start_x;
     const int dy = (int)p.y - (int)_swipe_start_y;
-    if (LV_ABS(dx) < SWIPE_PX || LV_ABS(dx) <= 2 * LV_ABS(dy)) return false;
+    // SWIPE_PX of horizontal travel and at least 1.5:1 against the vertical
+    // drift (2|dx| < 3|dy| rejects): a lazy diagonal thumb swipe still counts,
+    // a vertical scroll drag never does.
+    if (LV_ABS(dx) < SWIPE_PX || LV_ABS(dx) * 2 < LV_ABS(dy) * 3) return false;
     _swipe_done_ = true;
 
     static const char* const kNames[] = {"grid", "timer", "config"};
@@ -1703,6 +1706,9 @@ void LcdUI::pageSwipeCb(lv_event_t* e) {
     } else if (code == LV_EVENT_PRESSING) {
         ui->pageSwipeCheck(p);
     } else if (code == LV_EVENT_RELEASED) {
+        // The finger can lift right after crossing the distance, before the
+        // next PRESSING sample: check the release point too.
+        ui->pageSwipeCheck(p);
         ui->_swipe_active_ = false;
     }
 }
@@ -1907,6 +1913,11 @@ void LcdUI::createSeatsScreen() {
         lv_obj_set_style_bg_color(bar, lv_color_hex(0x35d07f), LV_PART_INDICATOR);
         lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
         lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
+        // A bar is clickable by default: a tap that landed on the 5 px strip
+        // hit the bar, its bubbled event carried target = bar, and
+        // tileEventCb's tiles_[i] == target match found nothing, so the tap
+        // was silently dropped. Let the tile own every touch on its area.
+        lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
         seat_bar_[i] = bar;
 
         lv_obj_t* meta = lv_label_create(tile);

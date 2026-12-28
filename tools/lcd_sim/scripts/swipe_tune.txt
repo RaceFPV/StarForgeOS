@@ -1,0 +1,34 @@
+# Swipe thresholds and tap areas, checked against the real LcdUI:
+#   tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/swipe_tune.txt
+# (boot: 3 pilots -> grid)
+wait 100
+# a tap on the RSSI bar strip inside tile P1 (used to be swallowed by the bar)
+tap 60 42
+wait 200
+shot s01_tap_on_bar
+# GRID button on the pilot screen (12..112 x 246..296) -> back to the grid
+tap 60 270
+wait 200
+# short 24 px left swipe -> timer
+swipe 140 160 116 160 3 30
+wait 100
+shot s02_timer
+# short right swipe -> grid
+swipe 100 160 124 160 3 30
+wait 100
+shot s03_grid
+# diagonal: 40 px left, 26 px down (1.54:1) -> accepted, timer
+swipe 160 100 120 126 4 30
+wait 100
+shot s04_timer_diag
+# too vertical: 30 px left, 30 px down (1:1) -> rejected, stays on timer
+swipe 160 100 130 130 4 30
+wait 100
+# vertical scroll on the timer page -> scrolls, no page change
+swipe 120 260 120 80 6 30
+wait 100
+shot s05_timer_scrolled
+# swipe right -> grid
+swipe 60 160 100 160 3 30
+wait 100
+shot s06_grid

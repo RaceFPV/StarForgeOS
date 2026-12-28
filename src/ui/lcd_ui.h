@@ -150,7 +150,10 @@ private:
     void bubblePressEvents(lv_obj_t* root);
     static void pageSwipeCb(lv_event_t* e);
     bool pageSwipeCheck(const lv_point_t& p);
-    static constexpr int SWIPE_PX = 40;
+    // Travel before a drag counts as a page swipe. 24 px is ~3 mm on the 2"
+    // panel (a tenth of the width) - short enough for a lazy thumb swipe, long
+    // enough that a wobbly tap or a scroll nudge never reaches it.
+    static constexpr int SWIPE_PX = 24;
     // Pilot screen: one seat, visible controls.
     lv_obj_t* pilot_screen_ = nullptr;
     lv_obj_t* pilot_title_ = nullptr;
