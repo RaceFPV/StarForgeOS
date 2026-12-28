@@ -64,6 +64,19 @@ class Session {
   uint8_t enterRssi() const { return enter_; }
   uint8_t exitRssi() const { return exit_; }
 
+  // Per-pilot threshold override. A seat without an override follows the
+  // global pair above (the fallback). seatEnterRssi()/seatExitRssi() always
+  // return what a seat actually uses, and every push to the node goes through
+  // them, so a global edit still reaches the seats that follow global while an
+  // overridden seat keeps its own pair.
+  bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* pushed = nullptr);
+  uint8_t seatEnterRssi(uint8_t seat) const;
+  uint8_t seatExitRssi(uint8_t seat) const;
+  bool seatThresholdOverride(uint8_t seat) const;
+  // Boot: install the NVS overrides without pushing (the connect handler
+  // sends the effective pair for every seat).
+  void restoreSeatThresholds(const uint8_t* enter, const uint8_t* exit);
+
   // Race state. Arming is per-race, not per-seat: the node arms every seat at
   // once, and laps only count while armed.
   void startRace();
@@ -123,6 +136,10 @@ class Session {
   uint32_t race_start_ms_ = 0;
   uint8_t enter_ = ENTER_RSSI;
   uint8_t exit_ = EXIT_RSSI;
+  // Per-pilot override pairs; seat_enter_[i] == 0 means "no override, follow
+  // the global pair".
+  uint8_t seat_enter_[8] = {};
+  uint8_t seat_exit_[8] = {};
 
   RssiSample* hist_ = nullptr;        // RSSI_HISTORY_SIZE entries, heap
   uint32_t hist_head_ = 0;

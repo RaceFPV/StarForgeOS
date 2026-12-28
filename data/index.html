@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=22">
+    <link rel="stylesheet" href="/style.css?v=23">
 </head>
 <body>
     <div class="container">
@@ -135,6 +135,12 @@
                         <small style="color:#7f8691;">Nothing may be transmitting. Takes 2 s.</small>
                     </div>
                 </div>
+                <div class="config-row" id="seatThrRow" style="display: none;">
+                    <div class="config-item">
+                        <label>Per-pilot thresholds <small style="color:#7f8691;">- one pilot's own ENTER/EXIT, overriding the sliders above</small></label>
+                        <div class="seat-thr-grid" id="seatThrList"></div>
+                    </div>
+                </div>
                 <div class="config-row">
                     <div class="config-item" style="opacity: 0.7; font-size: 0.9em;">
                         <label>Note: Enter RSSI should be higher than Exit RSSI</label>
@@ -192,7 +198,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=22"></script>
+    <script src="/app.js?v=23"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

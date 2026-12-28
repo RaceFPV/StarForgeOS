@@ -379,7 +379,7 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_size(config_screen_, 240, 320);
     lv_obj_set_scroll_dir(config_screen_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(config_screen_, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_content_height(config_screen_, 384);
+    lv_obj_set_content_height(config_screen_, 452);
     lv_obj_clear_flag(config_screen_, LV_OBJ_FLAG_SCROLL_ELASTIC);
 
     // Global configuration: the last page of the chain (timer -> grid ->
@@ -390,14 +390,17 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_14, 0);
     lv_obj_set_style_bg_opa(settings_header, LV_OPA_TRANSP, 0);
     lv_obj_set_pos(settings_header, 10, 8);
-    // Threshold adjustment
+    // Threshold adjustment: the stepper edits the GLOBAL pair. Below it, P1's
+    // RSSI trace (green) with P1's effective ENTER threshold as a flat red
+    // line, and an RSSI bar: set the level against a real signal instead of a
+    // bare number. Per-pilot overrides are edited on the pilot screen.
     lv_obj_t *threshold_box = lv_obj_create(config_screen_);
-    lv_obj_set_size(threshold_box, 220, 78);  // Increased height for better button spacing
+    lv_obj_set_size(threshold_box, 220, 146);
     lv_obj_set_pos(threshold_box, 10, 34);
     lv_obj_set_style_bg_color(threshold_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(threshold_box, 1, 0);
     lv_obj_set_style_border_color(threshold_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(threshold_box, 8, 0);  // Increased padding for better spacing
+    lv_obj_set_style_pad_all(threshold_box, 8, 0);
     lv_obj_clear_flag(threshold_box, LV_OBJ_FLAG_SCROLLABLE);
     
     lv_obj_t *threshold_title = lv_label_create(threshold_box);
@@ -405,6 +408,13 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_style_text_color(threshold_title, lv_color_hex(0x888888), 0);
     lv_obj_set_style_text_font(threshold_title, &lv_font_montserrat_14, 0);
     lv_obj_set_pos(threshold_title, 5, 5);
+
+    // P1's effective pair, right of the title: "P1  thr 120/100 [own|global]".
+    thr_caption_ = lv_label_create(threshold_box);
+    lv_label_set_text(thr_caption_, "P1 --");
+    lv_obj_set_style_text_font(thr_caption_, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(thr_caption_, lv_color_hex(0xc8ccd4), 0);
+    lv_obj_align(thr_caption_, LV_ALIGN_TOP_RIGHT, -5, 5);
     
     lv_obj_t *threshold_dec = lv_btn_create(threshold_box);
     lv_obj_set_size(threshold_dec, 40, 35);
@@ -429,11 +439,51 @@ void LcdUI::createConfigScreen() {
     lv_obj_t *threshold_inc_lbl = lv_label_create(threshold_inc);
     lv_label_set_text(threshold_inc_lbl, "+");
     lv_obj_center(threshold_inc_lbl);
+
+    // P1's RSSI graph: 30 points (~6 s at the 200 ms sample rate), 0..255, no
+    // grid lines (same look as the timer's chart), red ENTER line under green
+    // trace. Not clickable: the drag belongs to the page swipe.
+    thr_chart_ = lv_chart_create(threshold_box);
+    lv_obj_set_size(thr_chart_, 190, 48);
+    lv_obj_set_pos(thr_chart_, 10, 66);
+    lv_chart_set_type(thr_chart_, LV_CHART_TYPE_LINE);
+    lv_chart_set_range(thr_chart_, LV_CHART_AXIS_PRIMARY_Y, 0, 255);
+    lv_chart_set_point_count(thr_chart_, 30);
+    lv_chart_set_div_line_count(thr_chart_, 0, 0);
+    lv_obj_set_style_size(thr_chart_, 0, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(thr_chart_, lv_color_hex(0x0a0a0a), 0);
+    lv_obj_set_style_border_width(thr_chart_, 1, 0);
+    lv_obj_set_style_border_color(thr_chart_, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(thr_chart_, 2, 0);
+    lv_obj_clear_flag(thr_chart_, LV_OBJ_FLAG_CLICKABLE);
+    thr_series_line_ = lv_chart_add_series(thr_chart_, lv_color_hex(0xff5555), LV_CHART_AXIS_PRIMARY_Y);
+    thr_series_rssi_ = lv_chart_add_series(thr_chart_, lv_color_hex(0x00ff00), LV_CHART_AXIS_PRIMARY_Y);
+    lv_obj_set_style_line_width(thr_chart_, 2, LV_PART_ITEMS);
+    for (int i = 0; i < 30; ++i) {
+        thr_series_line_->y_points[i] = LV_CHART_POINT_NONE;
+        thr_series_rssi_->y_points[i] = LV_CHART_POINT_NONE;
+    }
+    lv_chart_refresh(thr_chart_);
+
+    // Live P1 RSSI bar; green while P1 is at/above its ENTER threshold.
+    thr_bar_ = lv_bar_create(threshold_box);
+    lv_obj_set_size(thr_bar_, 190, 8);
+    lv_obj_set_pos(thr_bar_, 10, 116);
+    lv_bar_set_range(thr_bar_, 0, 255);
+    lv_bar_set_value(thr_bar_, 0, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(thr_bar_, lv_color_hex(0x333333), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(thr_bar_, lv_color_hex(0x6a6a6a), LV_PART_INDICATOR);
+    lv_obj_clear_flag(thr_bar_, LV_OBJ_FLAG_CLICKABLE);
+
+    // The 100 ms feed ran before this page existed (caption/line only exist
+    // now): draw them from the cached P1 values right away.
+    thr_line_shown_ = -1;
+    refreshThresholdCaption();
     
     // Brightness slider (at bottom of settings)
     lv_obj_t* brightness_box = lv_obj_create(config_screen_);
     lv_obj_set_size(brightness_box, 220, 90);  // Increased height for better spacing
-    lv_obj_set_pos(brightness_box, 10, 118);
+    lv_obj_set_pos(brightness_box, 10, 186);
     lv_obj_set_style_bg_color(brightness_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(brightness_box, 0, 0);
     lv_obj_set_style_radius(brightness_box, 8, 0);
@@ -470,7 +520,7 @@ void LcdUI::createConfigScreen() {
     // so it sits in the row where a thumb already looks for steppers.
     lv_obj_t* pilots_box = lv_obj_create(config_screen_);
     lv_obj_set_size(pilots_box, 220, 78);
-    lv_obj_set_pos(pilots_box, 10, 214);
+    lv_obj_set_pos(pilots_box, 10, 282);
     lv_obj_set_style_bg_color(pilots_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(pilots_box, 1, 0);
     lv_obj_set_style_border_color(pilots_box, lv_color_hex(0x333333), 0);
@@ -513,7 +563,7 @@ void LcdUI::createConfigScreen() {
     // prompt next boot); ON = "How many pilots?" comes back at every boot.
     lv_obj_t* ask_box = lv_obj_create(config_screen_);
     lv_obj_set_size(ask_box, 220, 78);
-    lv_obj_set_pos(ask_box, 10, 298);
+    lv_obj_set_pos(ask_box, 10, 366);
     lv_obj_set_style_bg_color(ask_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(ask_box, 1, 0);
     lv_obj_set_style_border_color(ask_box, lv_color_hex(0x333333), 0);
@@ -674,6 +724,116 @@ void LcdUI::updateThreshold(uint8_t threshold) {
         snprintf(buf, sizeof(buf), "%d", threshold);
         lv_label_set_text(threshold_label, buf);
     }
+}
+
+void LcdUI::setSeatThresholdCallback(void (*cb)(uint8_t, uint8_t, uint8_t)) {
+    _seatThresholdCallback = cb;
+}
+
+// Called from the 100 ms pass with what each seat actually uses: its own
+// override pair, or the global pair when it has none. Only repaints on a
+// change (the pass runs 10x a second and a label rebuild allocates).
+void LcdUI::updateSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool own) {
+    if (seat >= 8) return;
+    if (seat_thr_enter_[seat] == enter && seat_thr_exit_[seat] == exit &&
+        seat_thr_own_[seat] == own) {
+        return;
+    }
+    seat_thr_enter_[seat] = enter;
+    seat_thr_exit_[seat] = exit;
+    seat_thr_own_[seat] = own;
+    if (seat == 0) refreshThresholdCaption();          // the config graph watches P1
+    if (pilot_screen_ && pilot_seat_ == seat) refreshPilotScreen();
+}
+
+// Caption and red threshold line of the config page graph (P1's effective pair).
+void LcdUI::refreshThresholdCaption() {
+    const uint8_t e = seat_thr_enter_[0];
+    const uint8_t x = seat_thr_exit_[0];
+    if (thr_caption_) {
+        char buf[32];
+        if (!e) snprintf(buf, sizeof(buf), "P1 --");
+        else if (seat_thr_own_[0])
+            snprintf(buf, sizeof(buf), "P1 %u/%u own", (unsigned)e, (unsigned)x);
+        else
+            snprintf(buf, sizeof(buf), "P1 %u/%u global", (unsigned)e, (unsigned)x);
+        lv_label_set_text(thr_caption_, buf);
+    }
+    if (thr_chart_ && thr_series_line_ && e && thr_line_shown_ != (int16_t)e) {
+        thr_line_shown_ = (int16_t)e;
+        for (int i = 0; i < 30; ++i) thr_series_line_->y_points[i] = (lv_coord_t)e;
+        lv_chart_refresh(thr_chart_);
+    }
+}
+
+// P1's RSSI for the config page graph and bar. Sampled every THR_GRAPH_MS so
+// the 30 point trace covers ~6 s; the bar itself follows every call.
+void LcdUI::updateThresholdGraph(uint8_t rssi) {
+    const unsigned long now = hal_millis();
+    if (thr_chart_ && thr_series_rssi_ && now - _lastThrGraphUpdate >= THR_GRAPH_MS) {
+        _lastThrGraphUpdate = now;
+        lv_chart_set_next_value(thr_chart_, thr_series_rssi_, rssi);
+        lv_chart_refresh(thr_chart_);
+    }
+    if (thr_bar_) {
+        lv_bar_set_value(thr_bar_, rssi, LV_ANIM_OFF);
+        const uint8_t e = seat_thr_enter_[0];
+        const int8_t pass = (e && rssi >= e) ? 1 : 0;
+        if (pass != thr_bar_pass_) {
+            thr_bar_pass_ = pass;
+            lv_obj_set_style_bg_color(thr_bar_, lv_color_hex(pass ? 0x00ff00 : 0x6a6a6a),
+                                      LV_PART_INDICATOR);
+        }
+    }
+}
+
+// Pilot screen threshold row. One tap moves the pilot's whole ENTER/EXIT pair
+// by THR_STEP so the gap the pair has stays the same; starting from "no
+// override" the pair in effect is the global one, so the first tap turns it
+// into this pilot's own override.
+void LcdUI::pilotThrDecCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (ui) ui->applyPilotThresholdDelta(-1);
+}
+
+void LcdUI::pilotThrIncCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (ui) ui->applyPilotThresholdDelta(+1);
+}
+
+void LcdUI::pilotThrResetCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (ui) ui->clearPilotThreshold();
+}
+
+void LcdUI::applyPilotThresholdDelta(int dir) {
+    if (pilot_seat_ >= 8) return;
+    const uint8_t s = pilot_seat_;
+    if (!seat_thr_enter_[s]) return;   // nothing fed yet
+    const int gap = (int)seat_thr_enter_[s] - (int)seat_thr_exit_[s];
+    int ne = (int)seat_thr_enter_[s] + dir * THR_STEP;
+    const int lo = gap > 1 ? gap : 1;   // keep enter > exit and exit >= 0
+    if (ne < lo) ne = lo;
+    if (ne > 255) ne = 255;
+    const int nx = ne - gap;
+    seat_thr_enter_[s] = (uint8_t)ne;
+    seat_thr_exit_[s] = (uint8_t)nx;
+    seat_thr_own_[s] = true;
+    if (_seatThresholdCallback) _seatThresholdCallback(s, (uint8_t)ne, (uint8_t)nx);
+    log_fmt("LCD: P%u threshold %s %d/%d (own)\n", s + 1, dir > 0 ? "+" : "-", ne, nx);
+    refreshPilotScreen();
+    if (s == 0) refreshThresholdCaption();
+}
+
+void LcdUI::clearPilotThreshold() {
+    if (pilot_seat_ >= 8) return;
+    const uint8_t s = pilot_seat_;
+    if (!seat_thr_own_[s]) return;
+    seat_thr_own_[s] = false;
+    if (_seatThresholdCallback) _seatThresholdCallback(s, 0, 0);
+    log_fmt("LCD: P%u threshold back to global\n", s + 1);
+    refreshPilotScreen();
+    if (s == 0) refreshThresholdCaption();
 }
 
 void LcdUI::updateBattery(float voltage, uint8_t percentage, bool isCharging) {
@@ -1660,6 +1820,20 @@ void LcdUI::showPilotScreen(uint8_t seat) {
             lv_obj_set_user_data(btn, (void*)(uintptr_t)ch);
             pilot_ch_btn_[ch] = btn;
         }
+        // Threshold row: this pilot's own ENTER/EXIT pair. "USE GLOBAL" (only
+        // visible while overridden) drops the override for the global pair.
+        pilotButton(pilot_screen_, "-", 12, 190, 38, 30, pilotThrDecCb, this);
+        pilot_thr_label_ = lv_label_create(pilot_screen_);
+        lv_label_set_text(pilot_thr_label_, "THR --");
+        lv_obj_set_style_text_font(pilot_thr_label_, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(pilot_thr_label_, lv_color_hex(0xffffff), 0);
+        lv_obj_set_pos(pilot_thr_label_, 56, 196);
+        pilotButton(pilot_screen_, "+", 190, 190, 38, 30, pilotThrIncCb, this);
+        pilot_thr_reset_ = pilotButton(pilot_screen_, "USE GLOBAL", 56, 220, 128, 22,
+                                       pilotThrResetCb, this);
+        lv_obj_set_style_text_font(lv_obj_get_child(pilot_thr_reset_, 0),
+                                   &lv_font_montserrat_12, 0);
+        lv_obj_add_flag(pilot_thr_reset_, LV_OBJ_FLAG_HIDDEN);
         pilotButton(pilot_screen_, "GRID", 12, 246, 100, 50, pilotGridCb, this);
         pilotButton(pilot_screen_, "TIMER", 128, 246, 100, 50, pilotTimerCb, this);
     }
@@ -1706,6 +1880,20 @@ void LcdUI::refreshPilotScreen() {
     snprintf(t, sizeof t, "laps   %u\nbest   %s\nlast   %s",
              (unsigned)seat_laps_val_[s], best, last);
     lv_label_set_text(pilot_stats_, t);
+
+    // Threshold row: the pair in effect for this pilot and whether it is the
+    // pilot's own (then "USE GLOBAL" offers the way back).
+    if (pilot_thr_label_) {
+        const uint8_t e = seat_thr_enter_[s], x = seat_thr_exit_[s];
+        if (!e) snprintf(t, sizeof t, "THR --");
+        else if (seat_thr_own_[s]) snprintf(t, sizeof t, "THR %u/%u own", (unsigned)e, (unsigned)x);
+        else snprintf(t, sizeof t, "THR %u/%u", (unsigned)e, (unsigned)x);
+        lv_label_set_text(pilot_thr_label_, t);
+    }
+    if (pilot_thr_reset_) {
+        if (seat_thr_own_[s]) lv_obj_clear_flag(pilot_thr_reset_, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(pilot_thr_reset_, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 void LcdUI::pilotBandCb(lv_event_t* e) {

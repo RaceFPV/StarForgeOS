@@ -186,8 +186,13 @@ void Session::updateFromLink(SfLink* link) {
     // The node restarted its microsecond clock with the connection; without the
     // rebase its first laps would look out-of-order and be dropped.
     for (uint8_t i = 0; i < 8; ++i) lap_[i].rebase();
-    for (uint8_t i = 0; i < 8; ++i) link->setThresholds(i, enter_, exit_);
-    log_fmt("node thresholds pushed: enter=%u exit=%u\n", enter_, exit_);
+    uint8_t own = 0;
+    for (uint8_t i = 0; i < 8; ++i) {
+      link->setThresholds(i, seatEnterRssi(i), seatExitRssi(i));
+      if (seat_enter_[i]) ++own;
+    }
+    log_fmt("node thresholds pushed: enter=%u exit=%u (+%u per-pilot)\n", enter_, exit_,
+            (unsigned)own);
   }
   link_was_connected_ = snap.connected;
 
@@ -260,9 +265,59 @@ bool Session::setThresholds(uint8_t enter, uint8_t exit) {
   SfLink* link = activeLink();
   if (!link) return false;
   bool ok = false;
-  for (uint8_t i = 0; i < 8; ++i) ok = link->setThresholds(i, enter, exit) || ok;
+  // Seats with their own pair keep it; everyone else follows the new global.
+  for (uint8_t i = 0; i < 8; ++i) {
+    ok = link->setThresholds(i, seatEnterRssi(i), seatExitRssi(i)) || ok;
+  }
   log_fmt("node thresholds: enter=%u exit=%u (%s)\n", enter, exit, ok ? "sent" : "busy");
   return ok;
+}
+
+uint8_t Session::seatEnterRssi(uint8_t seat) const {
+  return (seat < 8 && seat_enter_[seat]) ? seat_enter_[seat] : enter_;
+}
+
+uint8_t Session::seatExitRssi(uint8_t seat) const {
+  return (seat < 8 && seat_enter_[seat]) ? seat_exit_[seat] : exit_;
+}
+
+bool Session::seatThresholdOverride(uint8_t seat) const {
+  return seat < 8 && seat_enter_[seat] != 0;
+}
+
+bool Session::setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* pushed) {
+  if (pushed) *pushed = false;
+  if (seat >= seat_count_ || seat >= 8) return false;
+  if (enter == 0) {
+    seat_enter_[seat] = 0;      // clear: the seat follows the global pair again
+    seat_exit_[seat] = 0;
+  } else {
+    if (enter <= exit) return false;
+    seat_enter_[seat] = enter;
+    seat_exit_[seat] = exit;
+  }
+  const uint8_t e = seatEnterRssi(seat);
+  const uint8_t x = seatExitRssi(seat);
+  SfLink* link = activeLink();
+  const bool ok = link && link->setThresholds(seat, e, x);
+  if (pushed) *pushed = ok;
+  log_fmt("seat %u thresholds: %s enter=%u exit=%u (%s)\n", (unsigned)seat,
+          seat_enter_[seat] ? "own" : "global", e, x, ok ? "sent" : "no link");
+  return true;
+}
+
+void Session::restoreSeatThresholds(const uint8_t* enter, const uint8_t* exit) {
+  if (!enter || !exit) return;
+  for (uint8_t i = 0; i < 8; ++i) {
+    // Anything that is not a usable pair is treated as "follow global".
+    if (enter[i] != 0 && enter[i] > exit[i]) {
+      seat_enter_[i] = enter[i];
+      seat_exit_[i] = exit[i];
+    } else {
+      seat_enter_[i] = 0;
+      seat_exit_[i] = 0;
+    }
+  }
 }
 
 bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {

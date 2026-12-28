@@ -39,6 +39,7 @@ stderr prefixed `fw|`; the script echo and probe output go to stdout.
 | `tree` | dump the active screen's object tree (coords, clickable, hidden, bubble) |
 | `paint` | fill the framebuffer white behind LVGL's back (stale-pixel tests) |
 | `racetick` | `showSeatsScreen()` with `rendering_in_progress = 1` (drops the full-screen invalidate, like the cross-task load at boot) |
+| `rssi N V` | set pilot N's RSSI (for the config page threshold graph) |
 
 The fake session mirrors what `standalone_mode::process()` feeds the LCD every
 100 ms (3 pilots by default on Raceband R1 / R4 and F2, RSSI 132/96/64).

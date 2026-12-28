@@ -49,6 +49,18 @@ struct FakeBackend : api::Backend {
     last_exit = exit;
     if (p) *p = pushed;
   }
+  uint8_t seat_thr_enter = 0;
+  uint8_t seat_thr_exit = 0;
+  bool seat_thr_override = false;
+  bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* p) override {
+    if (seat >= seat_count) return false;   // outside the active pilots
+    last_seat = seat;
+    seat_thr_enter = enter;
+    seat_thr_exit = exit;
+    seat_thr_override = enter != 0;
+    if (p) *p = pushed;
+    return true;
+  }
   bool calibrate(uint8_t* f, sf::ThresholdPair* out) override {
     if (!calibrate_ok) return false;
     if (f) *f = floor;
@@ -327,6 +339,66 @@ void test_web_api_set_threshold(void) {
   r = post("/api/set_threshold", "enter_rssi=140&exit_rssi=120", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
   TEST_ASSERT_TRUE(strstr(r.body.c_str(), "\"pushed\":false") != nullptr);
+}
+
+// seat=N on the same endpoint is that pilot's own override; clear=1 drops it
+// so the seat follows the global pair again.
+void test_web_api_set_seat_threshold(void) {
+  FakeBackend b;
+  b.seat_count = 3;
+
+  api::Response r = post("/api/set_threshold", "seat=1&enter_rssi=140&exit_rssi=120", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"seat_threshold_set\",\"seat\":1,\"override\":true,\"enter_rssi\":140,"
+      "\"exit_rssi\":120,\"pushed\":true}",
+      r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(1, b.last_seat);
+  TEST_ASSERT_EQUAL_UINT8(140, b.seat_thr_enter);
+  TEST_ASSERT_EQUAL_UINT8(120, b.seat_thr_exit);
+  TEST_ASSERT_TRUE(b.seat_thr_override);
+
+  // The legacy single value works for an override too (exit = enter - 20).
+  r = post("/api/set_threshold", "seat=0&threshold=130", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"seat_threshold_set\",\"seat\":0,\"override\":true,\"threshold\":130,"
+      "\"enter_rssi\":130,\"exit_rssi\":110,\"pushed\":true}",
+      r.body.c_str());
+
+  r = post("/api/set_threshold", "seat=0&clear=1", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"status\":\"seat_threshold_cleared\",\"seat\":0,\"override\":false,\"pushed\":true}",
+      r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(0, b.seat_thr_enter);
+  TEST_ASSERT_FALSE(b.seat_thr_override);
+
+  // Same validation as the global pair.
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_seat\"}",
+                           post("/api/set_threshold", "seat=8&clear=1", b).body.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_seat\"}",
+                           post("/api/set_threshold", "seat=x&clear=1", b).body.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_threshold\"}",
+                           post("/api/set_threshold", "seat=1&enter_rssi=120&exit_rssi=120", b)
+                               .body.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_threshold\"}",
+                           post("/api/set_threshold", "seat=1", b).body.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_clear\"}",
+                           post("/api/set_threshold", "seat=1&clear=2", b).body.c_str());
+
+  // A seat outside the active count is a 409, not a stored override.
+  r = post("/api/set_threshold", "seat=5&enter_rssi=140&exit_rssi=120", b);
+  TEST_ASSERT_EQUAL_INT(409, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"seat_not_active\"}", r.body.c_str());
+  r = post("/api/set_threshold", "seat=5&clear=1", b);
+  TEST_ASSERT_EQUAL_INT(409, r.status);
+
+  // No seat parameter: still the global pair.
+  b.seat_count = 8;
+  r = post("/api/set_threshold", "enter_rssi=130&exit_rssi=118", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_TRUE(strstr(r.body.c_str(), "\"status\":\"threshold_set\"") != nullptr);
 }
 
 void test_web_api_calibrate(void) {

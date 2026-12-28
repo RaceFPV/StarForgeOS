@@ -1,0 +1,27 @@
+# Threshold graph on the config page + per-pilot override on the pilot screen
+# Boot: 3 pilots -> timer
+wait 300
+swipe 160 160 60 160 5 30       # timer -> grid
+wait 150
+tap 60 120                      # P1 tile -> pilot screen
+wait 200
+shot t01_pilot_global           # THR 86/66 (global), no USE GLOBAL
+tap 209 205                     # +  -> P1 own pair 91/71
+wait 250
+shot t02_pilot_own
+tap 31 205                      # -  -> back to 86/66, still own
+wait 250
+shot t03_pilot_own_back
+tap 120 231                     # USE GLOBAL -> 86/66, fallback again
+wait 250
+shot t04_pilot_reset
+tap 60 270                      # GRID
+wait 200
+swipe 160 160 60 160 5 30       # grid -> config
+wait 1200                       # let P1's trace fill a little
+shot t05_config_graph
+rssi 0 180
+wait 800
+rssi 0 60
+wait 800
+shot t06_config_graph_moved

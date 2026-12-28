@@ -189,7 +189,7 @@ inline constexpr ActionDef kActions[] = {
     {"setFrequency", "Channel select (pilot selected)", "set_seat_frequency", Method::Post, "/api/set_seat_frequency",
      "tune one C5 seat"},
     {"updateThresholdsServer", "Enter/Exit RSSI sliders", "set_threshold", Method::Post, "/api/set_threshold",
-     "apply ENTER/EXIT to the timer and the node"},
+     "apply ENTER/EXIT globally, or with seat=N as that pilot's override (clear=1 drops it)"},
     {"calibrateNow", "Measure noise floor", "calibrate", Method::Post, "/api/calibrate",
      "sample the idle floor and derive thresholds"},
     {"selectSeat", "Pilot tile", "select_seat", Method::Post, "/api/select_seat",
@@ -278,6 +278,12 @@ class Backend {
   // Stores the pair and pushes it to every seat. *pushed reports whether a
   // daughterboard actually received it.
   virtual void setThresholds(uint8_t enter, uint8_t exit, bool* pushed) = 0;
+
+  // One pilot's own ENTER/EXIT override. enter == 0 clears it (the seat follows
+  // the global pair again). False when the seat is outside the active pilot
+  // count (-> 409 seat_not_active); *pushed reports whether the daughterboard
+  // took the pair.
+  virtual bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* pushed) = 0;
 
   // Samples the idle floor for ~2 s (blocking) and applies the derived pair.
   virtual bool calibrate(uint8_t* floor_rssi, sf::ThresholdPair* out) = 0;
@@ -413,6 +419,33 @@ inline Response dispatch(const Request& req, Backend& backend) {
   }
 
   if (!std::strcmp(path, "/api/set_threshold")) {
+    // seat=N makes the request that pilot's own override instead of the
+    // global pair; clear=1 (with seat) drops the override so the seat follows
+    // the global pair again.
+    long seat = -1;
+    if (p.has("seat") && !p.getInt("seat", 0, 7, &seat)) {
+      return detail::errorResponse(400, "invalid_seat");
+    }
+    bool clear = false;
+    if (p.has("clear") && !p.getFlag("clear", &clear)) {
+      return detail::errorResponse(400, "invalid_clear");
+    }
+    if (seat >= 0 && clear) {
+      bool pushed = false;
+      if (!backend.setSeatThresholds(static_cast<uint8_t>(seat), 0, 0, &pushed)) {
+        return detail::errorResponse(409, "seat_not_active");
+      }
+      w.ch('{');
+      w.kv("status", "seat_threshold_cleared");
+      w.ch(',');
+      w.kvInt("seat", seat);
+      w.ch(',');
+      w.kvBool("override", false);
+      w.ch(',');
+      w.kvBool("pushed", pushed);
+      w.ch('}');
+      return detail::okResponse(w);
+    }
     long enter = 0;
     long exit = 0;
     bool legacy = false;
@@ -433,6 +466,30 @@ inline Response dispatch(const Request& req, Backend& backend) {
       return detail::errorResponse(400, "missing_threshold");
     }
     bool pushed = false;
+    if (seat >= 0) {
+      if (!backend.setSeatThresholds(static_cast<uint8_t>(seat), static_cast<uint8_t>(enter),
+                                     static_cast<uint8_t>(exit), &pushed)) {
+        return detail::errorResponse(409, "seat_not_active");
+      }
+      w.ch('{');
+      w.kv("status", "seat_threshold_set");
+      w.ch(',');
+      w.kvInt("seat", seat);
+      w.ch(',');
+      w.kvBool("override", true);
+      if (legacy) {
+        w.ch(',');
+        w.kvInt("threshold", enter);
+      }
+      w.ch(',');
+      w.kvInt("enter_rssi", enter);
+      w.ch(',');
+      w.kvInt("exit_rssi", exit);
+      w.ch(',');
+      w.kvBool("pushed", pushed);
+      w.ch('}');
+      return detail::okResponse(w);
+    }
     backend.setThresholds(static_cast<uint8_t>(enter), static_cast<uint8_t>(exit), &pushed);
     w.ch('{');
     w.kv("status", "threshold_set");

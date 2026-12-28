@@ -1145,3 +1145,44 @@ body.view-pilots .laps-section { display: none; }
     color: #b8c0d0;
     cursor: pointer;
 }
+
+/* Per-pilot thresholds (Configuration -> Per-pilot thresholds) */
+.seat-thr-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.seat-thr-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.seat-thr-name {
+    width: 28px;
+    font-weight: 600;
+}
+.seat-thr-item.seat-thr-own .seat-thr-name {
+    color: #3fa9f5;
+}
+.seat-thr-in {
+    width: 60px;
+    padding: 3px 4px;
+    background: #1a1a1a;
+    color: inherit;
+    border: 1px solid #3a3a46;
+    border-radius: 6px;
+}
+.seat-thr-in.seat-thr-bad {
+    border-color: #e05555;
+}
+.seat-thr-sep {
+    opacity: 0.6;
+}
+.seat-thr-btn {
+    padding: 3px 10px;
+    font-size: 0.85em;
+}
+.seat-thr-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}

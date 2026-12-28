@@ -24,6 +24,12 @@ struct SeatStatus {
   uint16_t mhz = 0;
   uint16_t last_lap_ms = 0;
   uint16_t best_lap_ms = 0;
+  // The pair this seat actually uses (its own override, else the global one)
+  // and whether it is the seat's own. Short keys ("e"/"x"/"o") to keep eight
+  // seats inside the 2 KB status buffer.
+  uint8_t enter_rssi = 0;
+  uint8_t exit_rssi = 0;
+  bool thr_override = false;
 };
 
 struct C5Status {
@@ -118,6 +124,9 @@ inline bool formatStatus(const StatusView& v, Writer& w) {
     if (!w.ch(',') || !w.kvUInt("mhz", s.mhz)) return false;
     if (!w.ch(',') || !w.kvUInt("last_lap_ms", s.last_lap_ms)) return false;
     if (!w.ch(',') || !w.kvUInt("best_lap_ms", s.best_lap_ms)) return false;
+    if (!w.ch(',') || !w.kvUInt("e", s.enter_rssi)) return false;
+    if (!w.ch(',') || !w.kvUInt("x", s.exit_rssi)) return false;
+    if (!w.ch(',') || !w.kvBool("o", s.thr_override)) return false;
     if (!w.ch('}')) return false;
   }
   if (!w.ch(']')) return false;

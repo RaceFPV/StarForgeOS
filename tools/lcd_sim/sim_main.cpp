@@ -67,6 +67,10 @@ static uint8_t sim_seat = 0;
 static bool sim_racing = false;
 static bool sim_ask = true;          // user_prefs::askPilotsOnBoot()
 static uint8_t sim_threshold = 86;
+// Per-pilot threshold overrides (0 = the pilot follows the global pair);
+// mirrors Session::seatEnterRssi()/seatExitRssi().
+static uint8_t sim_thr_own_e[8] = {0};
+static uint8_t sim_thr_own_x[8] = {0};
 static uint8_t sim_rssi[8] = {132, 96, 64, 0, 0, 0, 0, 0};
 static uint16_t sim_laps[8] = {5, 3, 0, 0, 0, 0, 0, 0};
 static uint16_t sim_last_ms[8] = {6234, 6080, 0, 0, 0, 0, 0, 0};
@@ -150,6 +154,14 @@ static void sim_tick() {
     g_ui->updateLapCount(laps[sim_seat < 8 ? sim_seat : 0]);
     g_ui->updateRaceStatus(sim_racing);
     g_ui->updateThreshold(sim_threshold);
+    for (uint8_t i = 0; i < sim_pilots && i < 8; ++i) {
+        const bool own = sim_thr_own_e[i] != 0;
+        g_ui->updateSeatThresholds(i, own ? sim_thr_own_e[i] : sim_threshold,
+                                   own ? sim_thr_own_x[i]
+                                       : (uint8_t)(sim_threshold > 20 ? sim_threshold - 20 : 0),
+                                   own);
+    }
+    g_ui->updateThresholdGraph(sim_rssi[0]);
     g_ui->updateAskPilots(sim_ask);
     g_ui->updateLapTimes(sim_lap_hist, sim_seat == 0 ? sim_lap_hist_n : 0);
 }
@@ -344,6 +356,13 @@ static bool run_script_file(const char* path) {
             char v[16] = {0}; sscanf(p, "%*s %15s", v);
             sim_racing = !strcmp(v, "on");
             pump_ms(100);
+        } else if (!strcmp(cmd, "rssi")) {
+            // rssi <seat> <value>: move one pilot's level (config graph test).
+            int n = -1, v = -1;
+            if (sscanf(p, "%*s %d %d", &n, &v) == 2 && n >= 0 && n < 8 && v >= 0 && v <= 255) {
+                sim_rssi[n] = (uint8_t)v;
+            }
+            pump_ms(100);
         } else if (!strcmp(cmd, "ask")) {
             // Flip the pref behind the UI's back, like the web checkbox does.
             char v[16] = {0}; sscanf(p, "%*s %15s", v);
@@ -382,6 +401,14 @@ int main(int argc, char** argv) {
     ui.setSeatSelectCallback([](uint8_t seat) { sim_seat = seat & 7; });
     ui.setSeatApplyCallback([](uint8_t seat, uint16_t mhz) { if (seat < 8) sim_mhz[seat] = mhz; });
     ui.setSeatBumpCallback([](uint8_t, int) {});
+    ui.setSeatThresholdCallback([](uint8_t seat, uint8_t enter, uint8_t exit) {
+        if (seat < 8) {
+            sim_thr_own_e[seat] = enter;   // (seat, 0, 0) clears the override
+            sim_thr_own_x[seat] = exit;
+        }
+        fprintf(stderr, "sim: seat %u threshold -> %s enter=%u exit=%u\n", seat + 1,
+                enter ? "own" : "global", enter, exit);
+    });
     ui.setPilotCountCallback([](uint8_t n, bool) { if (n >= 1 && n <= 8) sim_pilots = n; });
     ui.setAskPilotsCallback([](bool a) {
         sim_ask = a;

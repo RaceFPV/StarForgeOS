@@ -503,10 +503,142 @@ renderSeats(data) {
         }).catch(function () { panel.style.display = 'none'; });
     }
 
+    // Per-pilot thresholds (Configuration -> Per-pilot thresholds): each seat
+    // has its own ENTER/EXIT pair in seats_detail (e/x/o) that overrides the
+    // global sliders; o says the seat carries its own pair. Hidden with one
+    // pilot, where the global pair is the only pair there is.
+    renderSeatThresholds(data) {
+        const row = document.getElementById('seatThrRow');
+        const list = document.getElementById('seatThrList');
+        if (!row || !list) return;
+        const seats = Array.isArray(data.seats_detail) ? data.seats_detail : null;
+        const n = Number(data.seat_count) || 0;
+        if (!seats || n <= 1) {
+            row.style.display = 'none';
+            return;
+        }
+        row.style.display = '';
+
+        if (list.children.length !== seats.length) {
+            while (list.firstChild) list.removeChild(list.firstChild);
+            seats.forEach(function (s) {
+                const idx = Number(s.s) || 0;
+                const item = document.createElement('div');
+                item.className = 'seat-thr-item';
+                item.id = 'seat-thr-' + idx;
+
+                const name = document.createElement('span');
+                name.className = 'seat-thr-name';
+                name.textContent = 'P' + (idx + 1);
+                item.appendChild(name);
+
+                const enter = document.createElement('input');
+                enter.type = 'number';
+                enter.min = '1';
+                enter.max = '255';
+                enter.step = '5';
+                enter.title = 'ENTER threshold';
+                enter.className = 'seat-thr-in';
+                enter.id = 'seat-thr-e-' + idx;
+                item.appendChild(enter);
+
+                const sep = document.createElement('span');
+                sep.className = 'seat-thr-sep';
+                sep.textContent = '/';
+                item.appendChild(sep);
+
+                const exit = document.createElement('input');
+                exit.type = 'number';
+                exit.min = '0';
+                exit.max = '254';
+                exit.step = '5';
+                exit.title = 'EXIT threshold';
+                exit.className = 'seat-thr-in';
+                exit.id = 'seat-thr-x-' + idx;
+                item.appendChild(exit);
+
+                const set = document.createElement('button');
+                set.className = 'btn btn-info seat-thr-btn';
+                set.id = 'seat-thr-set-' + idx;
+                set.textContent = 'Set';
+                set.addEventListener('click', function () {
+                    if (window.raceTimer) window.raceTimer.applySeatThreshold(idx);
+                });
+                item.appendChild(set);
+
+                const reset = document.createElement('button');
+                reset.className = 'btn btn-secondary seat-thr-btn';
+                reset.id = 'seat-thr-reset-' + idx;
+                reset.textContent = 'Use global';
+                reset.addEventListener('click', function () {
+                    if (window.raceTimer) window.raceTimer.clearSeatThreshold(idx);
+                });
+                item.appendChild(reset);
+
+                list.appendChild(item);
+            });
+        }
+
+        seats.forEach(function (s) {
+            const idx = Number(s.s) || 0;
+            const item = document.getElementById('seat-thr-' + idx);
+            const enter = document.getElementById('seat-thr-e-' + idx);
+            const exit = document.getElementById('seat-thr-x-' + idx);
+            const reset = document.getElementById('seat-thr-reset-' + idx);
+            const own = !!s.o;
+            if (item) item.classList.toggle('seat-thr-own', own);
+            // Never overwrite a field the user is typing into.
+            if (enter && document.activeElement !== enter && typeof s.e === 'number') {
+                enter.value = String(s.e);
+                enter.classList.remove('seat-thr-bad');
+            }
+            if (exit && document.activeElement !== exit && typeof s.x === 'number') {
+                exit.value = String(s.x);
+                exit.classList.remove('seat-thr-bad');
+            }
+            if (reset) reset.disabled = !own;
+        });
+    }
+
+    // POST /api/set_threshold with seat=N stores that pilot's own pair.
+    applySeatThreshold(idx) {
+        const enter = document.getElementById('seat-thr-e-' + idx);
+        const exit = document.getElementById('seat-thr-x-' + idx);
+        if (!enter || !exit) return Promise.resolve(null);
+        const e = Number(enter.value);
+        const x = Number(exit.value);
+        if (!Number.isInteger(e) || !Number.isInteger(x) || e <= x || e > 255 || x < 0) {
+            enter.classList.add('seat-thr-bad');
+            exit.classList.add('seat-thr-bad');
+            return Promise.resolve(null);
+        }
+        enter.classList.remove('seat-thr-bad');
+        exit.classList.remove('seat-thr-bad');
+        return fetch('/api/set_threshold', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'seat=' + idx + '&enter_rssi=' + e + '&exit_rssi=' + x
+        }).then(function (r) { return r.json(); }).catch(function (err) {
+            console.error('Error setting seat threshold:', err);
+        });
+    }
+
+    // clear=1 drops the override: the seat follows the global pair again.
+    clearSeatThreshold(idx) {
+        return fetch('/api/set_threshold', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'seat=' + idx + '&clear=1'
+        }).then(function (r) { return r.json(); }).catch(function (err) {
+            console.error('Error clearing seat threshold:', err);
+        });
+    }
+
     updateStatus(data) {
         this.currentStatus = data;
         updateFirmwareBadge(data.firmware);
         this.renderSeats(data);
+        this.renderSeatThresholds(data);
 
         // Outside renderSeats on purpose: that method returns early in several
         // cases, and these two must run on every poll.

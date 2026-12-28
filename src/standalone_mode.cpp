@@ -74,6 +74,10 @@ void StandaloneMode::begin() {
     _settingsManager->loadThresholds(&enter_rssi, &exit_rssi);
     if (Session* sess = session_global::instance()) {
         sess->setThresholds(enter_rssi, exit_rssi);
+        // Per-pilot overrides (pilot screen / web): installed without a push,
+        // the connect handler sends each seat's effective pair.
+        uint8_t se[8] = {0}, sx[8] = {0};
+        if (_settingsManager->loadSeatThresholds(se, sx)) sess->restoreSeatThresholds(se, sx);
     }
 
 #if ENABLE_LCD_UI
@@ -99,6 +103,17 @@ void StandaloneMode::begin() {
         });
         _lcdUI->setSeatBumpCallback([](uint8_t seat, int dir) {
             if (Session* sess = session_global::instance()) sess->bumpSeatFrequency(seat, dir);
+        });
+        // Pilot screen threshold +/-: that pilot's own ENTER/EXIT override;
+        // (seat, 0, 0) clears it and the pilot follows the global pair again.
+        _lcdUI->setSeatThresholdCallback([](uint8_t seat, uint8_t enter, uint8_t exit) {
+            Session* sess = session_global::instance();
+            if (!sess || !sess->setSeatThresholds(seat, enter, exit)) return;
+            if (_lcdInstance && _lcdInstance->_settingsManager) {
+                _lcdInstance->_settingsManager->saveSeatThreshold(seat, enter, exit);
+            }
+            log_fmt("[LCD] P%u threshold: %s enter=%u exit=%u\n", (unsigned)(seat + 1),
+                    enter ? "own" : "global", (unsigned)enter, (unsigned)exit);
         });
         // The welcome screen and the settings stepper both report here; the
         // stepper passes dont_ask = false, the welcome screen its toggle.
@@ -184,6 +199,14 @@ void StandaloneMode::process() {
                 _lcdUI->updateLapCount(active.laps);
                 _lcdUI->updateRaceStatus(sess->raceActive());
                 _lcdUI->updateThreshold(sess->enterRssi());
+                // Per-pilot thresholds: each seat's effective pair (override,
+                // else global) for the pilot screen, and P1's RSSI for the
+                // config page graph.
+                for (uint8_t i = 0; i < n; ++i) {
+                    _lcdUI->updateSeatThresholds(i, sess->seatEnterRssi(i), sess->seatExitRssi(i),
+                                                 sess->seatThresholdOverride(i));
+                }
+                _lcdUI->updateThresholdGraph(sess->seat(0).rssi);
                 // Keep the config toggle in step with the web page / welcome.
                 _lcdUI->updateAskPilots(user_prefs::askPilotsOnBoot());
 

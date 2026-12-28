@@ -67,6 +67,7 @@ private:
     bool setFrequency(uint16_t mhz) override;
     bool setSeatFrequency(uint8_t seat, uint16_t mhz) override;
     void setThresholds(uint8_t enter, uint8_t exit, bool* pushed) override;
+    bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* pushed) override;
     bool calibrate(uint8_t* floor_rssi, sf::ThresholdPair* out) override;
     bool selectSeat(uint8_t seat) override;
     bool audioEnabled() const override;

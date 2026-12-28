@@ -55,6 +55,16 @@ public:
     void setSeatBumpCallback(void (*cb)(uint8_t, int));
     // Band/channel edits from the pilot screen, applied to that pilot's seat.
     void setSeatApplyCallback(void (*cb)(uint8_t, uint16_t));
+
+    // Per-pilot thresholds (fed from the 100 ms pass). enter/exit are what the
+    // seat actually uses - its own override, else the global pair; own says
+    // which. The pilot screen's threshold row shows the selected pilot; the
+    // config page graph always watches P1 (updateThresholdGraph is P1's RSSI).
+    void updateSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool own);
+    void updateThresholdGraph(uint8_t rssi);
+    // Threshold +/- on the pilot screen: that pilot's own ENTER/EXIT pair
+    // (the global pair is the fallback). (seat, 0, 0) clears the override.
+    void setSeatThresholdCallback(void (*cb)(uint8_t seat, uint8_t enter, uint8_t exit));
     // How many pilots this board tracks. The welcome screen at boot
     // ("How many pilots?") and the Pilots stepper on the config page both
     // report through this callback; the stepper passes
@@ -194,6 +204,35 @@ private:
     static void pilotChannelCb(lv_event_t* e);
     static void pilotGridCb(lv_event_t* e);
     static void pilotTimerCb(lv_event_t* e);
+
+    // Per-pilot threshold override: last values fed from the 100 ms pass
+    // (effective pair per seat + whether it is the seat's own pair).
+    uint8_t seat_thr_enter_[8] = {};
+    uint8_t seat_thr_exit_[8] = {};
+    bool seat_thr_own_[8] = {};
+    void (*_seatThresholdCallback)(uint8_t, uint8_t, uint8_t) = nullptr;
+    // Pilot screen threshold row: THR label, -/+ built with pilotButton(),
+    // and the "USE GLOBAL" reset that only shows while overridden.
+    lv_obj_t* pilot_thr_label_ = nullptr;
+    lv_obj_t* pilot_thr_reset_ = nullptr;
+    static void pilotThrDecCb(lv_event_t* e);
+    static void pilotThrIncCb(lv_event_t* e);
+    static void pilotThrResetCb(lv_event_t* e);
+    void applyPilotThresholdDelta(int dir);
+    void clearPilotThreshold();
+    // Config page threshold graph: P1's RSSI trace (green) + its ENTER
+    // threshold as a flat red line, and an RSSI bar underneath.
+    lv_obj_t* thr_chart_ = nullptr;
+    lv_chart_series_t* thr_series_rssi_ = nullptr;
+    lv_chart_series_t* thr_series_line_ = nullptr;
+    lv_obj_t* thr_bar_ = nullptr;
+    lv_obj_t* thr_caption_ = nullptr;
+    int16_t thr_line_shown_ = -1;    // threshold the red line was drawn at
+    int8_t thr_bar_pass_ = -1;       // -1 unknown, 0 below, 1 at/above ENTER
+    unsigned long _lastThrGraphUpdate = 0;
+    static const unsigned long THR_GRAPH_MS = 200;   // 30 points ~ 6 s of trace
+    void refreshThresholdCaption();
+    static constexpr int THR_STEP = 5;
     
     // LVGL objects
     lv_obj_t* rssi_label;

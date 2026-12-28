@@ -22,6 +22,14 @@ public:
     // Saves the pair plus the legacy v1 byte.
     bool saveThresholds(uint8_t enter, uint8_t exit);
 
+    // Per-pilot overrides: two bytes per seat (enter, exit) under keys "se<N>"
+    // and "sx<N>". A seat with no override has enter == 0 (follow the global
+    // pair). loadSeatThresholds fills two 8-byte arrays (zero = none) and
+    // returns true when the sfos namespace was readable at all.
+    bool loadSeatThresholds(uint8_t* enter, uint8_t* exit);
+    // enter == 0 clears the seat's override.
+    bool saveSeatThreshold(uint8_t seat, uint8_t enter, uint8_t exit);
+
 private:
     static const uint32_t MAGIC_NUMBER = 0x53464F53;  // "SFOS" in hex
 };

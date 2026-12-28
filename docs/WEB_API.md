@@ -26,6 +26,8 @@ One row per clickable option in the web UI.
 | Channel select, pilot selected | `setFrequency()` | `set_seat_frequency` | POST | `/api/set_seat_frequency` |
 | Enter RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
 | Exit RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
+| Per-pilot threshold Set | `applySeatThreshold(i)` | `set_threshold` | POST | `/api/set_threshold` (with `seat`) |
+| Per-pilot threshold Use global | `clearSeatThreshold(i)` | `set_threshold` | POST | `/api/set_threshold` (with `seat` + `clear`) |
 | Measure noise floor | `calibrateNow()` | `calibrate` | POST | `/api/calibrate` |
 | Pilot tile | `raceTimer.selectSeat()` | `select_seat` | POST | `/api/select_seat` |
 | Pilots / Timer toggle | `setView()` | `view_set` | POST | `/api/view` |
@@ -85,17 +87,27 @@ LCD in the racing state.
 
 ### `POST /api/set_threshold`
 
-Either the pair or the legacy single value:
+Either the pair or the legacy single value. Without `seat` it sets the
+**global** pair (the fallback); with `seat` it sets that pilot's own
+override, which wins over the global pair until it is cleared.
 
 | Field | Range | Notes |
 |---|---|---|
-| `enter_rssi`, `exit_rssi` | 0–255, `enter > exit` | applied to the timing core, saved, and pushed to every C5 seat |
+| `enter_rssi`, `exit_rssi` | 0–255, `enter > exit` | global: applied to the timing core, saved, and pushed to every C5 seat (a seat with its own override keeps it); with `seat`: that pilot's override pair |
 | `threshold` | 0–255 | v1 field: `enter = threshold`, `exit = threshold - 20` (or `enter` below 20) |
+| `seat` | 0–7 | optional: act on that pilot's override instead of the global pair |
+| `clear` | `1`/`true`/`0`/`false` | with `seat`: drop the override, the pilot follows the global pair again |
 
 - `200 {"status":"threshold_set","enter_rssi":130,"exit_rssi":118,"pushed":true}`
   (`threshold` is echoed too when the legacy field was used; `pushed` is false
   when no daughterboard link was up to receive it)
+- `200 {"status":"seat_threshold_set","seat":1,"override":true,"enter_rssi":140,"exit_rssi":120,"pushed":true}`
+  (`threshold` echoed too for the legacy field)
+- `200 {"status":"seat_threshold_cleared","seat":1,"override":false,"pushed":true}`
 - `400 {"error":"missing_threshold"}` / `{"error":"invalid_threshold"}`
+- `400 {"error":"invalid_seat"}` / `{"error":"invalid_clear"}`
+- `409 {"error":"seat_not_active"}` — `seat` is past the configured pilot count
+  (`POST /api/pilots`)
 
 ### `POST /api/calibrate`
 
@@ -189,13 +201,16 @@ per-seat array.
  "enter_rssi":128,"exit_rssi":122,"threshold":128,"crossing":false,
  "receiver":"c5","seats":8,"receiver_lost":false,
  "seat_count":8,"race_active":false,"selected_seat":0,
- "seats_detail":[{"s":0,"rssi":118,"laps":0,"peak":0,"mhz":5658,"last_lap_ms":0,"best_lap_ms":0}],
+ "seats_detail":[{"s":0,"rssi":118,"laps":0,"peak":0,"mhz":5658,"last_lap_ms":0,"best_lap_ms":0,
+                  "e":128,"x":122,"o":false}],
  "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
  "battery":{"voltage":4.05,"percentage":87,"charging":false},
  "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"firmware":"3.2.0"}
 ```
 
-`seat_count` (and `seats`) is the pilot count the board was set to
+Each `seats_detail[]` entry carries the thresholds that seat actually uses:
+`e` (ENTER) and `x` (EXIT) are its own override pair when `o` is true, else
+the global `enter_rssi`/`exit_rssi` pair. `seat_count` (and `seats`) is the pilot count the board was set to
 (`POST /api/pilots`); `pilots_chosen` is false until a count has been saved at
 least once, which is when the page shows its first-run "How many pilots?"
 prompt; `pilots_ask` is whether the touchscreen welcome screen is shown at the

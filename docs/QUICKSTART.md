@@ -37,11 +37,18 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   is the whole UI, and the daughterboard only scans that many seats.
 - **Pilots grid**: one tile per pilot. Tap a tile to select it. The touchscreen
   boots to the **timer** screen; **swipe left to move on: timer → grid →
-  config** (Pilots count, threshold, brightness, ask at boot) and **swipe
-  right to walk back**, stopping at the timer. Band and channel are set per
-  pilot on the pilot screen (tap its tile).
+  config** (Pilots count, global threshold, brightness, ask at boot) and
+  **swipe right to walk back**, stopping at the timer. Band, channel and a
+  pilot's own threshold are set on the pilot screen (tap its tile).
+- **Threshold**: the config page shows P1's live RSSI trace against P1's
+  ENTER threshold (red line) plus an RSSI bar, so the level can be set against
+  a real signal. The `-`/`+` there edit the **global** pair; every pilot
+  follows it unless it has its own override.
 - **Pilot screen (touch)**: band row (A B E F R L) over channel row (1-8); each tap
-  sends the frequency to that seat.
+  sends the frequency to that seat. A threshold row (`- THR 120/100 +`) gives
+  that pilot its own ENTER/EXIT pair — the first tap turns the pair in effect
+  into an override — and **USE GLOBAL** drops it again. The same overrides are
+  on the web page under Configuration → Per-pilot thresholds.
 - **Measure noise floor** (web): samples ~2 s of idle RF and sets ENTER/EXIT.
 - **Start Race** arms the node; laps count only while armed. The first crossing
   after the start begins the clock — it is not a lap.

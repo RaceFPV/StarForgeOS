@@ -233,6 +233,19 @@ void WebServerManager::setThresholds(uint8_t enter, uint8_t exit, bool* pushed) 
     log_fmt("Thresholds set: Enter=%u, Exit=%u (saved)\n", enter, exit);
 }
 
+// One pilot's own ENTER/EXIT pair (enter == 0 clears it: the seat follows the
+// global pair again). Persisted next to the global pair in the sfos namespace.
+bool WebServerManager::setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* pushed) {
+    if (pushed) *pushed = false;
+    Session* sess = session();
+    if (!sess) return false;
+    if (!sess->setSeatThresholds(seat, enter, exit, pushed)) return false;
+    if (_settingsManager) _settingsManager->saveSeatThreshold(seat, enter, exit);
+    log_fmt("Seat %u thresholds set: %s Enter=%u, Exit=%u (saved)\n", (unsigned)seat,
+            enter ? "own" : "global", (unsigned)enter, (unsigned)exit);
+    return true;
+}
+
 // Derive ENTER/EXIT from what the seats actually hear when nothing is
 // transmitting. The stock defaults assume a quiet floor; on the C5 daughterboard
 // the idle level sits around 118, so EXIT=100 could never be reached and a pass
@@ -333,6 +346,9 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
             d.mhz = s.mhz;
             d.last_lap_ms = s.last_lap_ms;
             d.best_lap_ms = s.best_lap_ms;
+            d.enter_rssi = sess->seatEnterRssi(i);
+            d.exit_rssi = sess->seatExitRssi(i);
+            d.thr_override = sess->seatThresholdOverride(i);
         }
     }
 

@@ -6,7 +6,7 @@ wait 100
 swipe 160 160 60 160 5 30      # grid -> config
 wait 100
 shot c01_config_top
-swipe 120 280 120 40 8 30      # scroll to the bottom of the config page
+swipe 120 330 120 60 8 30      # scroll to the bottom of the config page
 wait 200
 shot c02_config_bottom
 tap 120 296                    # the Ask at boot button (screen x 61..180, y 279..313 at full scroll)

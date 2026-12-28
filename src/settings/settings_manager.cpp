@@ -1,4 +1,5 @@
 #include "settings_manager.h"
+#include <cstdio>
 #include "config/config.h"
 #include "config/settings_rules.h"
 #include "platform/nvs_store.h"
@@ -81,5 +82,76 @@ bool SettingsManager::saveThresholds(uint8_t enter, uint8_t exit) {
     prefs.close();
 
     log_fmt("Settings saved to flash: Enter RSSI=%d, Exit RSSI=%d\n", enter, exit);
+    return true;
+}
+
+// Per-pilot override keys: "se0".."se7" (enter) and "sx0".."sx7" (exit).
+// Both inside the 15-char NVS key limit, and a missing key reads as 0 = "no
+// override", so a board that has never used overrides needs no migration.
+static void seatThresholdKey(char* out, size_t cap, char prefix, uint8_t seat) {
+    snprintf(out, cap, "%c%c%u", 's', prefix, (unsigned)(seat & 7));
+}
+
+bool SettingsManager::loadSeatThresholds(uint8_t* enter, uint8_t* exit) {
+    if (!enter || !exit) return false;
+    for (uint8_t i = 0; i < 8; ++i) {
+        enter[i] = 0;
+        exit[i] = 0;
+    }
+
+    NvsStore prefs;
+    if (!prefs.open("sfos", true)) return false;
+    if (prefs.getUInt("magic", 0) != MAGIC_NUMBER) {
+        prefs.close();
+        return false;
+    }
+    for (uint8_t i = 0; i < 8; ++i) {
+        char k[8];
+        seatThresholdKey(k, sizeof(k), 'e', i);
+        const uint8_t e = prefs.getUChar(k, 0);
+        seatThresholdKey(k, sizeof(k), 'x', i);
+        const uint8_t x = prefs.getUChar(k, 0);
+        // Only a pair that could actually be used counts as an override.
+        if (e != 0 && e > x) {
+            enter[i] = e;
+            exit[i] = x;
+        }
+    }
+    prefs.close();
+
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < 8; ++i)
+        if (enter[i]) ++n;
+    if (n) log_fmt("Loaded %u per-pilot threshold override(s) from flash\n", (unsigned)n);
+    return true;
+}
+
+bool SettingsManager::saveSeatThreshold(uint8_t seat, uint8_t enter, uint8_t exit) {
+    if (seat >= 8) return false;
+    if (enter != 0 && enter <= exit) return false;
+
+    NvsStore prefs;
+    bool opened = false;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) hal_delay_ms(10);
+        opened = prefs.open("sfos", false);
+        if (opened) break;
+    }
+    if (!opened) {
+        log_line("ERROR: Failed to open preferences for seat threshold write");
+        return false;
+    }
+    if (prefs.getUInt("magic", 0) != MAGIC_NUMBER) prefs.putUInt("magic", MAGIC_NUMBER);
+
+    char k[8];
+    // 0 clears the override (the seat follows the global pair again).
+    seatThresholdKey(k, sizeof(k), 'e', seat);
+    prefs.putUChar(k, enter);
+    seatThresholdKey(k, sizeof(k), 'x', seat);
+    prefs.putUChar(k, enter ? exit : 0);
+    prefs.close();
+
+    if (enter == 0) log_fmt("Seat %u threshold override cleared\n", (unsigned)seat);
+    else log_fmt("Seat %u threshold override saved: enter=%u exit=%u\n", (unsigned)seat, enter, exit);
     return true;
 }

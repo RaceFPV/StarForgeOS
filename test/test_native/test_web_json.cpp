@@ -34,6 +34,9 @@ api::StatusView fullStatus(void) {
     v.seat_detail[i].mhz = 5917;
     v.seat_detail[i].last_lap_ms = 65535;
     v.seat_detail[i].best_lap_ms = 65535;
+    v.seat_detail[i].enter_rssi = 128;
+    v.seat_detail[i].exit_rssi = 122;
+    v.seat_detail[i].thr_override = (i == 3);   // one pilot on its own pair
   }
   v.has_c5 = true;
   v.c5.connected = true;
@@ -93,7 +96,8 @@ void test_status_full_fits_two_kilobytes(void) {
   TEST_ASSERT_NOT_NULL(strstr(buf, "\"seat_count\":8,\"race_active\":true,\"selected_seat\":3"));
   TEST_ASSERT_NOT_NULL(strstr(buf, "\"seats_detail\":["));
   TEST_ASSERT_NOT_NULL(strstr(buf, "{\"s\":7,\"rssi\":107,\"laps\":65535,\"peak\":193,"
-                                   "\"mhz\":5917,\"last_lap_ms\":65535,\"best_lap_ms\":65535}]"));
+                                   "\"mhz\":5917,\"last_lap_ms\":65535,\"best_lap_ms\":65535,"
+                                   "\"e\":128,\"x\":122,\"o\":false}]"));
   TEST_ASSERT_NOT_NULL(strstr(buf,
       "\"c5\":{\"connected\":true,\"fw\":\"1.3.0\",\"seats_max\":8,\"seats_active\":8,"
       "\"link_pair\":1,\"frames_ok\":4294967295,\"proto\":\"c5mk\"}"));
@@ -127,7 +131,28 @@ void test_status_caps_seat_detail_at_eight(void) {
   TEST_ASSERT_NOT_NULL(strstr(buf, "{\"s\":7,"));
   TEST_ASSERT_NULL(strstr(buf, "{\"s\":8,"));
   // The array still closes exactly once.
-  TEST_ASSERT_NOT_NULL(strstr(buf, "\"best_lap_ms\":0}]"));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"best_lap_ms\":0,\"e\":0,\"x\":0,\"o\":false}]"));
+}
+
+// Per-seat thresholds ride in seats_detail as e/x/o: effective pair (override
+// else global) plus the override flag.
+void test_status_seat_threshold_fields(void) {
+  api::StatusView v;
+  v.seat_count = 2;
+  v.seat_detail_count = 2;
+  v.seat_detail[0].index = 0;
+  v.seat_detail[0].enter_rssi = 120;
+  v.seat_detail[0].exit_rssi = 100;
+  v.seat_detail[0].thr_override = false;
+  v.seat_detail[1].index = 1;
+  v.seat_detail[1].enter_rssi = 140;
+  v.seat_detail[1].exit_rssi = 118;
+  v.seat_detail[1].thr_override = true;
+  char buf[kStatusBuffer];
+  api::Writer w(buf, sizeof(buf));
+  TEST_ASSERT_TRUE(api::formatStatus(v, w));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"e\":120,\"x\":100,\"o\":false},{\"s\":1,"));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"e\":140,\"x\":118,\"o\":true}]"));
 }
 
 void test_status_c5_proto_names(void) {
