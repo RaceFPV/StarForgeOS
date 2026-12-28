@@ -103,6 +103,14 @@ private:
 
     void createSeatsScreen();
     void createConfigScreen();
+    // Header strip at the very top of every screen: the StarForgeOS wordmark on
+    // the left, the firmware version and the battery % on the right (battery in
+    // the far corner). One copy per screen; updateBattery paints them all.
+    void addHeader(lv_obj_t* scr);
+    static constexpr uint8_t kHeaderMax = 6;
+    lv_obj_t* hdr_batt_label_[kHeaderMax] = {};
+    lv_obj_t* hdr_batt_icon_[kHeaderMax] = {};
+    uint8_t hdr_batt_count_ = 0;
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;
     lv_obj_t* config_screen_ = nullptr;
@@ -252,8 +260,6 @@ private:
     lv_chart_series_t* rssi_series;  // RSSI data series
     lv_obj_t* lap_count_label;
     lv_obj_t* status_label;  // Shows "READY", "RACING", "STOPPED"
-    lv_obj_t* battery_label;  // Shows battery percentage
-    lv_obj_t* battery_icon;   // Battery icon visualization
     lv_obj_t* start_btn;
     lv_obj_t* stop_btn;
     lv_obj_t* clear_btn;

@@ -33,7 +33,6 @@ lv_indev_drv_t LcdUI::indev_drv;
 LcdUI::LcdUI() : touch(nullptr),
                  rssi_label(nullptr), rssi_chart(nullptr), rssi_series(nullptr),
                  lap_count_label(nullptr), status_label(nullptr),
-                 battery_label(nullptr), battery_icon(nullptr),
                  start_btn(nullptr), stop_btn(nullptr), clear_btn(nullptr),
                  threshold_label(nullptr),
                  brightness_slider(nullptr), brightness_label(nullptr),
@@ -165,6 +164,75 @@ bool LcdUI::begin() {
     return true;
 }
 
+// Header strip at the very top of every screen: "StarForgeOS" on the left, the
+// firmware version right-aligned, and the battery % in the far right corner
+// (20x12 icon + "NN%" label). A black bar behind it plus LV_OBJ_FLAG_FLOATING
+// keeps the strip pinned when a scrollable page (timer, config) scrolls under
+// it - the strip is built LAST on each screen, before attachPageSwipe(), so it
+// is topmost in z-order and still bubbles presses to the page swipe tracker.
+// Label-only widgets: taps and swipes reach the screen underneath. Battery
+// widgets are recorded so updateBattery() can paint every screen's copy.
+void LcdUI::addHeader(lv_obj_t* scr) {
+    if (!scr) return;
+
+    lv_obj_t* bar = lv_obj_create(scr);
+    lv_obj_set_size(bar, 240, 17);
+    lv_obj_set_pos(bar, 0, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(bar, 0, 0);
+    lv_obj_set_style_radius(bar, 0, 0);
+    lv_obj_set_style_pad_all(bar, 0, 0);
+    lv_obj_set_style_shadow_width(bar, 0, 0);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_FLOATING);
+
+    lv_obj_t* brand = lv_label_create(scr);
+    lv_label_set_text(brand, "StarForgeOS");
+    lv_obj_set_style_text_font(brand, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(brand, lv_color_hex(0x6b7280), 0);
+    lv_obj_align(brand, LV_ALIGN_TOP_LEFT, 4, 1);
+    lv_obj_add_flag(brand, LV_OBJ_FLAG_FLOATING);
+
+    lv_obj_t* ver = lv_label_create(scr);
+    lv_label_set_text(ver, SF_FW_VERSION);
+    lv_obj_set_style_text_font(ver, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(ver, lv_color_hex(0x6b7280), 0);
+    lv_obj_add_flag(ver, LV_OBJ_FLAG_FLOATING);
+#if ENABLE_BATTERY_MONITOR
+    // Right edge sits just left of the battery block (icon 20 + gap 4 + % 40 + 4).
+    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -72, 1);
+
+    if (hdr_batt_count_ < kHeaderMax) {
+        lv_obj_t* ic = lv_obj_create(scr);
+        lv_obj_set_size(ic, 20, 12);
+        lv_obj_set_style_bg_color(ic, lv_color_hex(0x888888), 0);
+        lv_obj_set_style_border_width(ic, 1, 0);
+        lv_obj_set_style_border_color(ic, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_radius(ic, 2, 0);
+        lv_obj_set_style_pad_all(ic, 1, 0);
+        lv_obj_clear_flag(ic, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(ic, LV_ALIGN_TOP_RIGHT, -48, 2);
+        lv_obj_add_flag(ic, LV_OBJ_FLAG_FLOATING);
+
+        lv_obj_t* lab = lv_label_create(scr);
+        lv_label_set_text(lab, "---");
+        lv_obj_set_style_text_font(lab, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(lab, lv_color_hex(0x888888), 0);
+        lv_obj_set_style_bg_opa(lab, LV_OPA_TRANSP, 0);
+        lv_obj_set_width(lab, 40);   // fixed: the % text never moves the icon
+        lv_obj_set_style_text_align(lab, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(lab, LV_ALIGN_TOP_RIGHT, -4, 1);
+        lv_obj_add_flag(lab, LV_OBJ_FLAG_FLOATING);
+        hdr_batt_icon_[hdr_batt_count_] = ic;
+        hdr_batt_label_[hdr_batt_count_] = lab;
+        hdr_batt_count_++;
+    }
+#else
+    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -4, 1);
+#endif
+}
+
 void LcdUI::createUI() {
     // Create a scrollable screen with dark background
     lv_obj_t *scr = lv_obj_create(NULL);
@@ -180,7 +248,7 @@ void LcdUI::createUI() {
     
     // Disable elastic/bounce effect at top and bottom of scroll
     lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    
+
     // === RSSI DISPLAY (Big box at top) ===
     lv_obj_t *rssi_box = lv_obj_create(scr);
     lv_obj_set_size(rssi_box, 220, 80);
@@ -231,28 +299,8 @@ void LcdUI::createUI() {
     }
     lv_chart_refresh(rssi_chart);
     
-#if ENABLE_BATTERY_MONITOR
-    // Compact battery indicator (top-right corner, single line with icon + percentage)
-    // Battery icon (small rectangle)
-    battery_icon = lv_obj_create(rssi_box);
-    lv_obj_set_size(battery_icon, 20, 12);
-    lv_obj_set_pos(battery_icon, 145, 1);
-    lv_obj_set_style_bg_color(battery_icon, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_border_width(battery_icon, 1, 0);
-    lv_obj_set_style_border_color(battery_icon, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_radius(battery_icon, 2, 0);
-    lv_obj_set_style_pad_all(battery_icon, 1, 0);
-    lv_obj_clear_flag(battery_icon, LV_OBJ_FLAG_SCROLLABLE);
-    
-    // Battery percentage text (right next to icon, with gap for spacing)
-    battery_label = lv_label_create(rssi_box);
-    lv_label_set_text(battery_label, "---");  // Unknown initially
-    lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(battery_label, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_bg_opa(battery_label, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(battery_label, 182, 1);  // 145 + 20 (icon width) + 7 (spacing gap)
-#endif
-    
+    // (battery moved into the per-screen header: see addHeader)
+
     // === LAP COUNT (Below RSSI) ===
     lv_obj_t *lap_box = lv_obj_create(scr);
     lv_obj_set_size(lap_box, 220, 70);
@@ -362,6 +410,18 @@ void LcdUI::createUI() {
         lv_obj_set_pos(lap_times_labels[i], 5, 18 + (i * 14));  // Start at 18px, 14px spacing
     }
     
+    // "P<n>" badge next to the RSSI title, shown when more than one pilot is
+    // tracked. Created before the header so the pinned strip covers it when
+    // the page scrolls up under the strip.
+    lbl_edit_ = lv_label_create(scr);
+    lv_obj_set_style_text_font(lbl_edit_, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(lbl_edit_, lv_color_hex(0x3fa9f5), 0);
+    lv_obj_align(lbl_edit_, LV_ALIGN_TOP_LEFT, 58, 27);
+    lv_obj_add_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
+
+    // Header last (it sits above everything and stays put when the page scrolls).
+    addHeader(scr);
+
     // timer -> grid -> config swipes (the settings live on the config page).
     attachPageSwipe(scr);
 
@@ -388,9 +448,9 @@ void LcdUI::createConfigScreen() {
     lv_obj_t *settings_header = lv_label_create(config_screen_);
     lv_label_set_text(settings_header, "CONFIG");
     lv_obj_set_style_text_color(settings_header, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_12, 0);
     lv_obj_set_style_bg_opa(settings_header, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(settings_header, 10, 8);
+    lv_obj_set_pos(settings_header, 10, 17);   // under the header strip
     // Threshold adjustment: the stepper edits the GLOBAL pair. Below it, P1's
     // RSSI trace (green) with P1's effective ENTER threshold as a flat red
     // line, and an RSSI bar: set the level against a real signal instead of a
@@ -626,6 +686,7 @@ void LcdUI::createConfigScreen() {
     _countdown_shown_ = 0;
     updateCountdownSeconds(_countdownSeconds);
 
+    addHeader(config_screen_);
     attachPageSwipe(config_screen_);
 }
 
@@ -906,49 +967,33 @@ void LcdUI::clearPilotThreshold() {
 }
 
 void LcdUI::updateBattery(float voltage, uint8_t percentage, bool isCharging) {
-    // Update percentage text with charging indicator
-    if (battery_label) {
-        char buf[12];
-        if (isCharging) {
-            snprintf(buf, sizeof(buf), "%d%%+", percentage);  // + symbol for charging
-        } else {
-            snprintf(buf, sizeof(buf), "%d%%", percentage);
-        }
-        lv_label_set_text(battery_label, buf);
-        
-        // Color code based on battery level (cyan when charging)
-        uint32_t color;
-        if (isCharging) {
-            color = 0x00ffff;  // Cyan (charging)
-        } else if (percentage > 60) {
-            color = 0x00ff00;  // Green (good)
-        } else if (percentage > 20) {
-            color = 0xffaa00;  // Orange (warning)
-        } else {
-            color = 0xff0000;  // Red (critical)
-        }
-        lv_obj_set_style_text_color(battery_label, lv_color_hex(color), 0);
+    (void)voltage;
+    // Percentage text with charging indicator; colour-coded by level.
+    char buf[12];
+    if (isCharging) {
+        snprintf(buf, sizeof(buf), "%u%%+", (unsigned)percentage);  // + for charging
+    } else {
+        snprintf(buf, sizeof(buf), "%u%%", (unsigned)percentage);
     }
-    
-    // Update battery icon fill level and color
-    if (battery_icon) {
-        // Resize icon width based on percentage (max 30px)
-        uint16_t width = (percentage * 30) / 100;
-        if (width < 3) width = 3;  // Minimum visible width
-        lv_obj_set_width(battery_icon, width);
-        
-        // Color code the icon (cyan when charging)
-        uint32_t color;
-        if (isCharging) {
-            color = 0x00ffff;  // Cyan (charging)
-        } else if (percentage > 60) {
-            color = 0x00ff00;  // Green
-        } else if (percentage > 20) {
-            color = 0xffaa00;  // Orange
-        } else {
-            color = 0xff0000;  // Red
+    uint32_t color;
+    if (isCharging) {
+        color = 0x00ffff;  // Cyan (charging)
+    } else if (percentage > 60) {
+        color = 0x00ff00;  // Green (good)
+    } else if (percentage > 20) {
+        color = 0xffaa00;  // Orange (warning)
+    } else {
+        color = 0xff0000;  // Red (critical)
+    }
+    // Every screen has its own copy in the header (addHeader); paint them all.
+    for (uint8_t i = 0; i < hdr_batt_count_; ++i) {
+        if (hdr_batt_label_[i]) {
+            lv_label_set_text(hdr_batt_label_[i], buf);
+            lv_obj_set_style_text_color(hdr_batt_label_[i], lv_color_hex(color), 0);
         }
-        lv_obj_set_style_bg_color(battery_icon, lv_color_hex(color), 0);
+        if (hdr_batt_icon_[i]) {
+            lv_obj_set_style_bg_color(hdr_batt_icon_[i], lv_color_hex(color), 0);
+        }
     }
 }
 
@@ -1057,12 +1102,13 @@ void LcdUI::createPilotWelcome() {
     lv_obj_set_style_bg_color(welcome_screen_, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(welcome_screen_, 0, 0);
     lv_obj_clear_flag(welcome_screen_, LV_OBJ_FLAG_SCROLLABLE);
+    addHeader(welcome_screen_);
 
     lv_obj_t* title = lv_label_create(welcome_screen_);
     lv_label_set_text(title, "How many pilots?");
     lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 18);   // below the header strip
 
     for (int i = 0; i < 8; ++i) {
         const int col = i % 4;
@@ -1103,6 +1149,7 @@ void LcdUI::createPilotWelcome() {
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x7f8691), 0);
     lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 256);
+    addHeader(welcome_screen_);
 }
 
 void LcdUI::updatePilotWelcomeButtons() {
@@ -1177,9 +1224,12 @@ void LcdUI::layoutSeatTiles(uint8_t count) {
     if (count > 8) count = 8;
     tile_layout_count_ = count;
     const uint8_t rows = (count + 1) / 2;  // 1..4
-    uint16_t h = (uint16_t)((320 - 4 - (rows - 1) * 4) / rows);
+    // Reserve the header strip at the top (addHeader): the grid fills the rest.
+    const int top = 18;
+    const int area = 320 - 2 - top;
+    uint16_t h = (uint16_t)((area - (rows - 1) * 4) / rows);
     if (h > 150) h = 150;
-    const int y0 = (int)((320 - (rows * h + (rows - 1) * 4)) / 2);
+    const int y0 = top + (int)((area - (rows * h + (rows - 1) * 4)) / 2);
     for (uint8_t i = 0; i < 8; ++i) {
         if (!tiles_[i]) continue;
         seat_paint_valid_[i] = false;
@@ -1854,11 +1904,12 @@ void LcdUI::showPilotScreen(uint8_t seat) {
         lv_obj_set_style_bg_color(pilot_screen_, lv_color_hex(0x000000), 0);
         lv_obj_set_style_pad_all(pilot_screen_, 0, 0);
         lv_obj_clear_flag(pilot_screen_, LV_OBJ_FLAG_SCROLLABLE);
+        addHeader(pilot_screen_);
 
         pilot_title_ = lv_label_create(pilot_screen_);
         lv_obj_set_style_text_font(pilot_title_, &lv_font_montserrat_16, 0);
         lv_obj_set_style_text_color(pilot_title_, lv_color_hex(0xffffff), 0);
-        lv_obj_set_pos(pilot_title_, 12, 12);
+        lv_obj_set_pos(pilot_title_, 12, 20);   // below the header strip
 
         pilot_stats_ = lv_label_create(pilot_screen_);
         lv_obj_set_style_text_font(pilot_stats_, &lv_font_montserrat_16, 0);
@@ -1900,6 +1951,7 @@ void LcdUI::showPilotScreen(uint8_t seat) {
         lv_obj_add_flag(pilot_thr_reset_, LV_OBJ_FLAG_HIDDEN);
         pilotButton(pilot_screen_, "GRID", 12, 246, 100, 50, pilotGridCb, this);
         pilotButton(pilot_screen_, "TIMER", 128, 246, 100, 50, pilotTimerCb, this);
+        addHeader(pilot_screen_);
     }
     refreshPilotScreen();
     lv_obj_invalidate(pilot_screen_);
@@ -2019,7 +2071,7 @@ void LcdUI::createSeatsScreen() {
 
         lv_obj_t* tile = lv_obj_create(seats_screen_);
         lv_obj_set_size(tile, 112, 72);
-        lv_obj_set_pos(tile, 4 + col * 116, 4 + row * 76);
+        lv_obj_set_pos(tile, 4 + col * 116, 18 + row * 76);   // below the header
         lv_obj_set_style_bg_color(tile, lv_color_hex(0x16161c), 0);
         lv_obj_set_style_border_width(tile, 1, 0);
         lv_obj_set_style_border_color(tile, lv_color_hex(0x2c2c36), 0);
@@ -2063,6 +2115,7 @@ void LcdUI::createSeatsScreen() {
         lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 7, -5);
         seat_laps_[i] = meta;
     }
+    addHeader(seats_screen_);
     // After the tiles exist: the tracker flags every child it has to bubble.
     attachPageSwipe(seats_screen_);
     layoutSeatTiles(_seat_count);
@@ -2095,13 +2148,9 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     }
 
     // Which pilot the settings screens act on. Without this the timer screen
-    // gives no clue, and an edit on the wrong pilot is silent.
-    if (!lbl_edit_ && main_screen_) {
-        lbl_edit_ = lv_label_create(main_screen_);
-        lv_obj_set_style_text_font(lbl_edit_, &lv_font_montserrat_14, 0);
-        lv_obj_set_style_text_color(lbl_edit_, lv_color_hex(0x3fa9f5), 0);
-        lv_obj_align(lbl_edit_, LV_ALIGN_TOP_RIGHT, -10, 9);
-    }
+    // gives no clue, and an edit on the wrong pilot is silent. The label is
+    // created in createUI() (below the header in z-order); here it is just
+    // made visible with the current pilot.
     if (lbl_edit_) {
         lv_obj_clear_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
