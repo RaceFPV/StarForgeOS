@@ -1,6 +1,5 @@
 #include "standalone_mode.h"
 #include "session/session.h"
-#include "config/bands.h"
 #include "config/config_globals.h"
 #include "settings/settings_manager.h"
 #include "settings/user_prefs.h"
@@ -111,8 +110,6 @@ void StandaloneMode::begin() {
         // page's "Ask how many pilots?" checkbox.
         _lcdUI->setAskPilotsCallback([](bool ask) { user_prefs::setAskPilotsOnBoot(ask); });
 
-        _lcdUI->updateBandChannel(0, 0);
-        _lcdUI->updateFrequency(0);
         _lcdUI->updateThreshold(enter_rssi);
         _lcdUI->updateAskPilots(user_prefs::askPilotsOnBoot());
 
@@ -183,10 +180,6 @@ void StandaloneMode::process() {
 
                 // The timer screen follows the selected pilot.
                 const SeatSnapshot active = sess->seat(sel);
-                uint8_t band = 0, channel = 0;
-                sf::mhzToBandChannel(active.mhz ? active.mhz : sf::kBandTable[sf::kBandR][0], band, channel);
-                _lcdUI->updateBandChannel(band, channel);
-                _lcdUI->updateFrequency(active.mhz);
                 _lcdUI->updateRSSI(active.rssi);
                 _lcdUI->updateLapCount(active.laps);
                 _lcdUI->updateRaceStatus(sess->raceActive());

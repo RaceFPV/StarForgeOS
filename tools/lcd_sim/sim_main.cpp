@@ -146,12 +146,6 @@ static void sim_tick() {
     }
     g_ui->setSelectedSeat(sim_seat);
     g_ui->updateSeats(rssi, laps, mhz, last, best, sim_pilots);
-
-    uint8_t band = 0, channel = 0;
-    const uint16_t f = sim_mhz[sim_seat < 8 ? sim_seat : 0];
-    sf::mhzToBandChannel(f ? f : sf::kBandTable[sf::kBandR][0], band, channel);
-    g_ui->updateBandChannel(band, channel);
-    g_ui->updateFrequency(f);
     g_ui->updateRSSI(rssi[sim_seat < 8 ? sim_seat : 0]);
     g_ui->updateLapCount(laps[sim_seat < 8 ? sim_seat : 0]);
     g_ui->updateRaceStatus(sim_racing);

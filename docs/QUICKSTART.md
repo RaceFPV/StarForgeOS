@@ -37,9 +37,9 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   is the whole UI, and the daughterboard only scans that many seats.
 - **Pilots grid**: one tile per pilot. Tap a tile to select it. The touchscreen
   boots to the **timer** screen; **swipe left to move on: timer → grid →
-  config** (Pilots count, threshold, brightness, the selected pilot's
-  band/channel) and **swipe right to walk back**, stopping at the timer. The
-  `3P` button on the timer screen is a shortcut to the grid.
+  config** (Pilots count, threshold, brightness, ask at boot) and **swipe
+  right to walk back**, stopping at the timer. Band and channel are set per
+  pilot on the pilot screen (tap its tile).
 - **Pilot screen (touch)**: band row (A B E F R L) over channel row (1-8); each tap
   sends the frequency to that seat.
 - **Measure noise floor** (web): samples ~2 s of idle RF and sets ENTER/EXIT.

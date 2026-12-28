@@ -34,7 +34,7 @@ LcdUI::LcdUI() : touch(nullptr),
                  lap_count_label(nullptr), status_label(nullptr),
                  battery_label(nullptr), battery_icon(nullptr),
                  start_btn(nullptr), stop_btn(nullptr), clear_btn(nullptr),
-                 band_label(nullptr), channel_label(nullptr), freq_label(nullptr), threshold_label(nullptr),
+                 threshold_label(nullptr),
                  brightness_slider(nullptr), brightness_label(nullptr),
                  lap_times_box(nullptr), lap_times_labels{nullptr, nullptr, nullptr, nullptr, nullptr},
                  countdown_overlay(nullptr), countdown_label(nullptr),
@@ -361,35 +361,16 @@ void LcdUI::createUI() {
         lv_obj_set_pos(lap_times_labels[i], 5, 18 + (i * 14));  // Start at 18px, 14px spacing
     }
     
-    // "8P": reach the pilot grid from the single-pilot screen. Only meaningful
-    // when a daughterboard reports more than one seat; tapping a tile there
-    // comes back here, so the settings and start/stop stay reachable.
-    btn_seats_ = lv_btn_create(scr);
-    lv_obj_set_size(btn_seats_, 42, 26);
-    lv_obj_align(btn_seats_, LV_ALIGN_TOP_RIGHT, -6, 6);
-    lv_obj_set_style_bg_color(btn_seats_, lv_color_hex(0x1f2a33), 0);
-    lv_obj_set_style_border_width(btn_seats_, 1, 0);
-    lv_obj_set_style_border_color(btn_seats_, lv_color_hex(0x35424d), 0);
-    btn_seats_label_ = lv_label_create(btn_seats_);
-    lv_label_set_text(btn_seats_label_, "8P");
-    lv_obj_set_style_text_font(btn_seats_label_, &lv_font_montserrat_12, 0);
-    lv_obj_center(btn_seats_label_);
-    lv_obj_add_event_cb(btn_seats_, [](lv_event_t* e) {
-        LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
-        // A swipe that happened to end on this button is not a tap on it.
-        if (ui && !ui->_swipe_done_) ui->showSeatsScreen();
-    }, LV_EVENT_CLICKED, this);
-
-    // Grid -> timer -> config swipes (the settings live on the config page now).
+    // timer -> grid -> config swipes (the settings live on the config page).
     attachPageSwipe(scr);
 
     log_line("LCD: UI created successfully");
 }
 
-// Global configuration page: Pilots count, threshold, brightness and the
-// selected pilot's band/channel. Scrolling down is still needed (the boxes did
-// not shrink), but the page is reached with a swipe instead of a long scroll
-// under the timer.
+// Global configuration page: threshold, brightness, Pilots count and the
+// "Ask at boot" toggle. Band and channel are per-pilot now and live on the
+// pilot screen (tap a tile on the grid), so they are not repeated here; the
+// page still scrolls a little (384 px of boxes on a 320 px panel).
 void LcdUI::createConfigScreen() {
     if (config_screen_) return;
     config_screen_ = lv_obj_create(NULL);
@@ -398,131 +379,21 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_size(config_screen_, 240, 320);
     lv_obj_set_scroll_dir(config_screen_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(config_screen_, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_content_height(config_screen_, 616);
+    lv_obj_set_content_height(config_screen_, 384);
     lv_obj_clear_flag(config_screen_, LV_OBJ_FLAG_SCROLL_ELASTIC);
 
-    // Global configuration: every setting lives on this page, one swipe
-    // past the timer (grid -> timer -> config; swipe right to walk back).
-    // Section header
+    // Global configuration: the last page of the chain (timer -> grid ->
+    // config; swipe right to walk back).
     lv_obj_t *settings_header = lv_label_create(config_screen_);
     lv_label_set_text(settings_header, "CONFIG");
     lv_obj_set_style_text_color(settings_header, lv_color_hex(0x888888), 0);
     lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_14, 0);
     lv_obj_set_style_bg_opa(settings_header, LV_OPA_TRANSP, 0);
     lv_obj_set_pos(settings_header, 10, 8);
-    // Band/channel edits act on the selected pilot; name it here.
-    lbl_pilot_cfg_ = lv_label_create(config_screen_);
-    lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
-    lv_obj_set_style_text_font(lbl_pilot_cfg_, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(lbl_pilot_cfg_, lv_color_hex(0x3fa9f5), 0);
-    lv_obj_align(lbl_pilot_cfg_, LV_ALIGN_TOP_RIGHT, -10, 9);
-    
-    // Band selector (A/B/E/F/R/L)
-    lv_obj_t *band_box = lv_obj_create(config_screen_);
-    lv_obj_set_size(band_box, 220, 78);  // Increased height for better button spacing
-    lv_obj_set_pos(band_box, 10, 34);
-    lv_obj_set_style_bg_color(band_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(band_box, 1, 0);
-    lv_obj_set_style_border_color(band_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(band_box, 8, 0);  // Increased padding for better spacing
-    lv_obj_clear_flag(band_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *band_title = lv_label_create(band_box);
-    lv_label_set_text(band_title, "Band");
-    lv_obj_set_style_text_color(band_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(band_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(band_title, 5, 5);
-    
-    lv_obj_t *band_prev = lv_btn_create(band_box);
-    lv_obj_set_size(band_prev, 40, 35);
-    lv_obj_set_pos(band_prev, 10, 28);
-    lv_obj_set_style_bg_color(band_prev, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(band_prev, band_prev_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *band_prev_lbl = lv_label_create(band_prev);
-    lv_label_set_text(band_prev_lbl, "<");
-    lv_obj_center(band_prev_lbl);
-    
-    band_label = lv_label_create(band_box);
-    lv_label_set_text(band_label, "A");
-    lv_obj_set_style_text_font(band_label, &lv_font_montserrat_32, 0);
-    lv_obj_set_style_text_color(band_label, lv_color_hex(0x00aaff), 0);
-    lv_obj_set_pos(band_label, 90, 25);
-    
-    lv_obj_t *band_next = lv_btn_create(band_box);
-    lv_obj_set_size(band_next, 40, 35);
-    lv_obj_set_pos(band_next, 160, 28);
-    lv_obj_set_style_bg_color(band_next, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(band_next, band_next_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *band_next_lbl = lv_label_create(band_next);
-    lv_label_set_text(band_next_lbl, ">");
-    lv_obj_center(band_next_lbl);
-    
-    // Channel selector (1-8)
-    lv_obj_t *channel_box = lv_obj_create(config_screen_);
-    lv_obj_set_size(channel_box, 220, 78);  // Increased height for better button spacing
-    lv_obj_set_pos(channel_box, 10, 118);
-    lv_obj_set_style_bg_color(channel_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(channel_box, 1, 0);
-    lv_obj_set_style_border_color(channel_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(channel_box, 8, 0);  // Increased padding for better spacing
-    lv_obj_clear_flag(channel_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *channel_title = lv_label_create(channel_box);
-    lv_label_set_text(channel_title, "Channel");
-    lv_obj_set_style_text_color(channel_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(channel_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(channel_title, 5, 5);
-    
-    lv_obj_t *channel_prev = lv_btn_create(channel_box);
-    lv_obj_set_size(channel_prev, 40, 35);
-    lv_obj_set_pos(channel_prev, 10, 28);
-    lv_obj_set_style_bg_color(channel_prev, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(channel_prev, channel_prev_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *channel_prev_lbl = lv_label_create(channel_prev);
-    lv_label_set_text(channel_prev_lbl, "<");
-    lv_obj_center(channel_prev_lbl);
-    
-    channel_label = lv_label_create(channel_box);
-    lv_label_set_text(channel_label, "1");
-    lv_obj_set_style_text_font(channel_label, &lv_font_montserrat_32, 0);
-    lv_obj_set_style_text_color(channel_label, lv_color_hex(0x00aaff), 0);
-    lv_obj_set_pos(channel_label, 90, 25);
-    
-    lv_obj_t *channel_next = lv_btn_create(channel_box);
-    lv_obj_set_size(channel_next, 40, 35);
-    lv_obj_set_pos(channel_next, 160, 28);
-    lv_obj_set_style_bg_color(channel_next, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(channel_next, channel_next_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *channel_next_lbl = lv_label_create(channel_next);
-    lv_label_set_text(channel_next_lbl, ">");
-    lv_obj_center(channel_next_lbl);
-    
-    // Frequency display (read-only, updates based on band/channel)
-    lv_obj_t *freq_box = lv_obj_create(config_screen_);
-    lv_obj_set_size(freq_box, 220, 55);  // Increased height for better spacing
-    lv_obj_set_pos(freq_box, 10, 202);
-    lv_obj_set_style_bg_color(freq_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(freq_box, 1, 0);
-    lv_obj_set_style_border_color(freq_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(freq_box, 8, 0);  // Added padding for consistency
-    lv_obj_clear_flag(freq_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *freq_title = lv_label_create(freq_box);
-    lv_label_set_text(freq_title, "Frequency:");
-    lv_obj_set_style_text_color(freq_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(freq_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(freq_title, 10, 5);
-    
-    freq_label = lv_label_create(freq_box);
-    lv_label_set_text(freq_label, "5865 MHz");
-    lv_obj_set_style_text_font(freq_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(freq_label, lv_color_hex(0xffaa00), 0);
-    lv_obj_set_pos(freq_label, 100, 14);
-    
     // Threshold adjustment
     lv_obj_t *threshold_box = lv_obj_create(config_screen_);
     lv_obj_set_size(threshold_box, 220, 78);  // Increased height for better button spacing
-    lv_obj_set_pos(threshold_box, 10, 263);
+    lv_obj_set_pos(threshold_box, 10, 34);
     lv_obj_set_style_bg_color(threshold_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(threshold_box, 1, 0);
     lv_obj_set_style_border_color(threshold_box, lv_color_hex(0x333333), 0);
@@ -562,7 +433,7 @@ void LcdUI::createConfigScreen() {
     // Brightness slider (at bottom of settings)
     lv_obj_t* brightness_box = lv_obj_create(config_screen_);
     lv_obj_set_size(brightness_box, 220, 90);  // Increased height for better spacing
-    lv_obj_set_pos(brightness_box, 10, 347);
+    lv_obj_set_pos(brightness_box, 10, 118);
     lv_obj_set_style_bg_color(brightness_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(brightness_box, 0, 0);
     lv_obj_set_style_radius(brightness_box, 8, 0);
@@ -599,7 +470,7 @@ void LcdUI::createConfigScreen() {
     // so it sits in the row where a thumb already looks for steppers.
     lv_obj_t* pilots_box = lv_obj_create(config_screen_);
     lv_obj_set_size(pilots_box, 220, 78);
-    lv_obj_set_pos(pilots_box, 10, 443);
+    lv_obj_set_pos(pilots_box, 10, 214);
     lv_obj_set_style_bg_color(pilots_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(pilots_box, 1, 0);
     lv_obj_set_style_border_color(pilots_box, lv_color_hex(0x333333), 0);
@@ -642,7 +513,7 @@ void LcdUI::createConfigScreen() {
     // prompt next boot); ON = "How many pilots?" comes back at every boot.
     lv_obj_t* ask_box = lv_obj_create(config_screen_);
     lv_obj_set_size(ask_box, 220, 78);
-    lv_obj_set_pos(ask_box, 10, 527);
+    lv_obj_set_pos(ask_box, 10, 298);
     lv_obj_set_style_bg_color(ask_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(ask_box, 1, 0);
     lv_obj_set_style_border_color(ask_box, lv_color_hex(0x333333), 0);
@@ -796,30 +667,6 @@ void LcdUI::ask_pilots_event(lv_event_t* e) {
     log_fmt("LCD: ask pilots at boot %s\n", ask ? "ON" : "OFF");
 }
 
-// Settings update functions
-void LcdUI::updateBandChannel(uint8_t band, uint8_t channel) {
-    if (band_label) {
-        // sf::bandName is the only copy of the band labels (it used to be a
-        // second hard-coded array here, which silently hid any new band).
-        if (band < sf::kBandCount) {
-            lv_label_set_text(band_label, sf::bandName(band));
-        }
-    }
-    if (channel_label) {
-        char buf[4];
-        snprintf(buf, sizeof(buf), "%d", channel + 1);  // Display as 1-8 instead of 0-7
-        lv_label_set_text(channel_label, buf);
-    }
-}
-
-void LcdUI::updateFrequency(uint16_t freq_mhz) {
-    if (freq_label) {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d MHz", freq_mhz);
-        lv_label_set_text(freq_label, buf);
-    }
-}
-
 void LcdUI::updateThreshold(uint8_t threshold) {
     _threshold_value = threshold;
     if (threshold_label) {
@@ -925,52 +772,7 @@ void LcdUI::clear_btn_event(lv_event_t* e) {
 }
 
 
-// Standard FPV band/channel table, indexed [band][channel]:
-// 0 A, 1 B, 2 E, 3 F, 4 Raceband, 5 LowRace.
-// Shared with the rest of the firmware; see config/bands.h.
-using sf::kBandTable;
-
 void LcdUI::setSeatApplyCallback(void (*cb)(uint8_t, uint16_t)) { _seatApplyCallback = cb; }
-
-// On a C5 link the band/channel buttons edit the selected pilot, not the (idle)
-// seat link. Returns false when there is no apply callback or only one seat.
-bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
-    if (!_seatApplyCallback || _seat_count <= 1) return false;
-    int b = (int)seat_band_ + dband;
-    if (b < 0) b = sf::kBandCount - 1; else if (b >= sf::kBandCount) b = 0;
-    int c = (int)seat_channel_ + dchannel;
-    if (c < 0) c = 7; else if (c > 7) c = 0;
-    seat_band_ = (uint8_t)b;
-    seat_channel_ = (uint8_t)c;
-    const uint16_t mhz = kBandTable[b][c];
-    _seatApplyCallback(seat_selected_, mhz);
-    updateBandChannel(seat_band_, seat_channel_);
-    updateFrequency(mhz);
-    log_fmt("LCD: P%u -> %u MHz\n", seat_selected_ + 1, mhz);
-    return true;
-}
-
-// Settings button event handlers. Band/channel edits act on the selected
-// pilot: there is no local tuner any more, every change goes to its seat.
-void LcdUI::band_prev_event(lv_event_t* e) {
-    LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(-1, 0);
-}
-
-void LcdUI::band_next_event(lv_event_t* e) {
-    LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(1, 0);
-}
-
-void LcdUI::channel_prev_event(lv_event_t* e) {
-    LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(0, -1);
-}
-
-void LcdUI::channel_next_event(lv_event_t* e) {
-    LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(0, 1);
-}
 
 // Threshold +/- moves the ENTER threshold in steps of 5; the host keeps the
 // ENTER-EXIT gap and persists the pair.
@@ -1005,7 +807,6 @@ void LcdUI::applyPilotCount(uint8_t n, bool dont_ask) {
     if (pilot_count_label_ && pilot_label_shown_ != n) {
         pilot_label_shown_ = n;
         lv_label_set_text_fmt(pilot_count_label_, "%u", (unsigned)n);
-        if (btn_seats_label_) lv_label_set_text_fmt(btn_seats_label_, "%uP", (unsigned)n);
     }
     if (_pilotCountCallback) _pilotCountCallback(n, dont_ask);
 }
@@ -1634,7 +1435,6 @@ void LcdUI::setSeatSelectCallback(void (*cb)(uint8_t)) { _seatSelectCallback = c
 void LcdUI::setSelectedSeat(uint8_t seat) {
     seat_selected_ = seat < 8 ? seat : 0;
     if (lbl_edit_) lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
-    if (lbl_pilot_cfg_) lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
     if (!tiles_[0]) return;
     for (uint8_t i = 0; i < 8; ++i) {
         if (!tiles_[i]) continue;
@@ -2025,14 +1825,12 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     if (pilot_count_label_ && pilot_label_shown_ != count) {
         pilot_label_shown_ = count;
         lv_label_set_text_fmt(pilot_count_label_, "%u", (unsigned)count);
-        if (btn_seats_label_) lv_label_set_text_fmt(btn_seats_label_, "%uP", (unsigned)count);
     }
     // Reflow the tiles whenever the count differs from what is laid out: a
     // stepper tap moves _seat_count ahead of this pass, so compare against
     // the layout's own record rather than the previous count.
     if (tile_layout_count_ != count) layoutSeatTiles(count);
     if (count <= 1) {
-        if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
         if (lbl_edit_) lv_obj_add_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         // With one pilot the grid page is skipped: the timer is both the first
         // and the last stop before config, so leave the grid for the timer.
@@ -2043,7 +1841,6 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         }
         return;
     }
-    if (btn_seats_) lv_obj_clear_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
 
     // Which pilot the settings screens act on. Without this the timer screen
     // gives no clue, and an edit on the wrong pilot is silent.
@@ -2051,17 +1848,12 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         lbl_edit_ = lv_label_create(main_screen_);
         lv_obj_set_style_text_font(lbl_edit_, &lv_font_montserrat_14, 0);
         lv_obj_set_style_text_color(lbl_edit_, lv_color_hex(0x3fa9f5), 0);
-        lv_obj_align(lbl_edit_, LV_ALIGN_TOP_RIGHT, -46, 9);
+        lv_obj_align(lbl_edit_, LV_ALIGN_TOP_RIGHT, -10, 9);
     }
     if (lbl_edit_) {
         lv_obj_clear_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
     }
-    // The config page names the pilot its band/channel steppers act on.
-    if (lbl_pilot_cfg_) {
-        lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
-    }
-
     // The timer is the default page now: no automatic jump to the grid. The
     // grid is one swipe left away (or the "3P" button) and tapping a tile
     // selects that pilot and opens its screen.
@@ -2089,21 +1881,6 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     const uint32_t now = hal_millis();
     if (_lastSeatsUpdate && now - _lastSeatsUpdate < 250) return;
     _lastSeatsUpdate = now;
-
-    // sync the band/channel display to the selected pilot, so the settings
-    // screen never claims a frequency the pilot is not on.
-    if (mhz && seat_selected_ < count && mhz[seat_selected_]) {
-        const uint16_t f = mhz[seat_selected_];
-        for (uint8_t b = 0; b < sf::kBandCount; ++b) {
-            for (uint8_t ch = 0; ch < sf::kChannelsPerBand; ++ch) {
-                if (kBandTable[b][ch] == f && (b != seat_band_ || ch != seat_channel_)) {
-                    seat_band_ = b;
-                    seat_channel_ = ch;
-                    updateBandChannel(b, ch);
-                }
-            }
-        }
-    }
 
     for (uint8_t i = 0; i < count && i < 8; ++i) {
         if (!seat_rssi_[i]) continue;

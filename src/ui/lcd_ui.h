@@ -24,8 +24,6 @@ public:
     void updateRSSI(uint8_t rssi);
     void updateLapCount(uint16_t laps);
     void updateRaceStatus(bool racing);
-    void updateBandChannel(uint8_t band, uint8_t channel);
-    void updateFrequency(uint16_t freq_mhz);
     void updateThreshold(uint8_t threshold);
     // "Ask how many pilots? at boot" (user_prefs::askPilotsOnBoot()): the
     // config page toggle mirrors it. updateAskPilots keeps the button in step
@@ -45,10 +43,9 @@ public:
     // this panel and users do not expect one.
     void showMainScreen();
     void showSeatsScreen();
-    // Global configuration page (Pilots, threshold, brightness, the selected
-    // pilot's band/channel): the last page of the swipe chain. Pages run
-    // timer (default) -> grid -> config; a swipe right walks back and stops at
-    // the timer.
+    // Global configuration page (threshold, brightness, Pilots, Ask at boot):
+    // the last page of the swipe chain. Pages run timer (default) -> grid ->
+    // config; a swipe right walks back and stops at the timer.
     void showConfigScreen();
     void showPilotScreen(uint8_t seat);
     void refreshPilotScreen();
@@ -56,11 +53,11 @@ public:
     void setSeatSelectCallback(void (*cb)(uint8_t));
     // Step a pilot's channel from the pilot screen. dir = +1 or -1.
     void setSeatBumpCallback(void (*cb)(uint8_t, int));
-    // Band/channel edits, applied to the selected pilot on a C5 link.
+    // Band/channel edits from the pilot screen, applied to that pilot's seat.
     void setSeatApplyCallback(void (*cb)(uint8_t, uint16_t));
     // How many pilots this board tracks. The welcome screen at boot
-    // ("How many pilots?") and the Pilots stepper in the timer screen's
-    // settings both report through this callback; the stepper passes
+    // ("How many pilots?") and the Pilots stepper on the config page both
+    // report through this callback; the stepper passes
     // dont_ask = false, the welcome screen passes the "don't ask again" box.
     void setPilotCountCallback(void (*cb)(uint8_t count, bool dont_ask));
     // Full-screen first-run prompt shown at boot while the user still wants
@@ -94,7 +91,6 @@ private:
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;
     lv_obj_t* config_screen_ = nullptr;
-    lv_obj_t* lbl_pilot_cfg_ = nullptr;   // "P<n>" on the config page
     // Swipe chain order: timer (the default page) -> grid -> config, 0xFF
     // anywhere else (pilot screen, welcome screen) where the swipe tracker is
     // not attached.
@@ -153,19 +149,14 @@ private:
     int8_t _ask_pilots_shown_ = -1;   // -1 unknown, 0 off, 1 on
     void (*_askPilotsCallback)(bool) = nullptr;
     static void ask_pilots_event(lv_event_t* e);
-    lv_obj_t* btn_seats_label_ = nullptr;
     uint8_t pilot_label_shown_ = 0;
     uint8_t tile_layout_count_ = 0;
     void createPilotWelcome();
     void updatePilotWelcomeButtons();
     void layoutSeatTiles(uint8_t count);
     void applyPilotCount(uint8_t n, bool dont_ask);
-    bool applySeatBandDelta(int dband, int dchannel);
-    uint8_t seat_band_ = 4;   // Raceband
-    uint8_t seat_channel_ = 0;
     uint8_t _seat_count = 0;
-    lv_obj_t* lbl_edit_ = nullptr;
-    lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
+    lv_obj_t* lbl_edit_ = nullptr;     // "P<n>" on the timer screen
     static void tileEventCb(lv_event_t* e);
     // Page swipes: timer (default) -> grid -> config with a left swipe, right
     // to go back, stopping at the ends (grid skipped with one pilot).
@@ -216,10 +207,7 @@ private:
     lv_obj_t* stop_btn;
     lv_obj_t* clear_btn;
     
-    // Settings UI elements (scrollable section)
-    lv_obj_t* band_label;
-    lv_obj_t* channel_label;
-    lv_obj_t* freq_label;
+    // Config page UI elements (threshold, brightness, Pilots, Ask at boot)
     lv_obj_t* threshold_label;
     lv_obj_t* brightness_slider;
     lv_obj_t* brightness_label;
@@ -303,10 +291,6 @@ private:
     static void start_btn_event(lv_event_t* e);
     static void stop_btn_event(lv_event_t* e);
     static void clear_btn_event(lv_event_t* e);
-    static void band_prev_event(lv_event_t* e);
-    static void band_next_event(lv_event_t* e);
-    static void channel_prev_event(lv_event_t* e);
-    static void channel_next_event(lv_event_t* e);
     static void threshold_dec_event(lv_event_t* e);
     static void threshold_inc_event(lv_event_t* e);
     static void brightness_slider_event(lv_event_t* e);
