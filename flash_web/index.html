@@ -108,6 +108,28 @@
     letter-spacing: 1px;
     margin-bottom: 8px;
   }
+  .label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .label-row label { margin-bottom: 0; }
+  .btn-detect {
+    padding: 5px 11px;
+    font: 700 12px 'Courier New', monospace;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #8b9dc3;
+    background: linear-gradient(145deg, #2a3550 0%, #1f2535 100%);
+    border: 2px solid #3a4560;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+  .btn-detect:hover:not(:disabled) { color: #aabbdd; transform: translateY(-1px); }
+  .btn-detect:disabled { opacity: .5; cursor: default; transform: none; }
   select {
     width: 100%;
     padding: 12px 15px;
@@ -121,11 +143,14 @@
     transition: all 0.3s;
   }
   select:focus { outline: none; border-color: #ff7b00; box-shadow: 0 0 10px rgba(255, 123, 0, 0.3); }
-  select option { background: #1a1f35; color: #e0e6ed; }
+  select option, select optgroup { background: #1a1f35; color: #e0e6ed; }
   select:disabled { opacity: .6; }
 
   .blurb { color: #8b9dc3; font-size: 14px; line-height: 1.6; margin: 0 0 20px; min-height: 3.2em; }
   .blurb b { color: #e0e6ed; }
+  .detect-msg { font-size: 13px; line-height: 1.5; margin: -6px 0 14px; color: #00ff88; }
+  .detect-msg.warn { color: #ffaa00; }
+  .detect-msg.err { color: #ff5555; }
 
   esp-web-install-button { display: block; }
   esp-web-install-button button {
@@ -191,11 +216,12 @@
   <p class="sub">Flash the <b>StarForgeOS host</b> or the <b>starforge-legacy C5 daughterboard</b> straight from your browser — nothing to install, no Electron.</p>
 
   <section class="panel">
-    <label for="device">Device</label>
-    <select id="device">
-      <option value="host">StarForgeOS host — Waveshare ESP32-S3-Touch-LCD-2</option>
-      <option value="legacy">starforge-legacy — C5 daughterboard (Seeed XIAO ESP32-C5)</option>
-    </select>
+    <div class="label-row">
+      <label for="device">Device</label>
+      <button type="button" id="detectBtn" class="btn-detect" title="Reset the board over USB and read its boot banner to preselect the board">Detect board</button>
+    </div>
+    <select id="device"></select>
+    <p class="detect-msg" id="detectMsg" hidden></p>
     <p class="blurb" id="deviceDesc"></p>
 
     <label for="version">Firmware version</label>
@@ -214,7 +240,8 @@
     <ul>
       <li>Desktop <b>Chrome or Edge</b> only — WebSerial is not available in Firefox or Safari.</li>
       <li>The installer offers to <b>erase the device</b> first: accept it when moving between major versions (3.x → 4.x changes the partition use).</li>
-      <li>Flashing one board leaves the other alone — pick whichever board is plugged into USB right now.</li>
+      <li>Not sure which board is plugged in? Hit <b>Detect board</b> — it reads the board name from the boot banner (or the chip from the ROM banner on a blank board) and preselects it. The dropdown always wins if the guess is off.</li>
+      <li>Flashing one board leaves the other alone; the C5 daughterboard is always flashed over its own USB-C, unplugged from the host.</li>
       <li>Linux users may need to be in the <code>dialout</code> group (or add a udev rule) to see the port.</li>
     </ul>
   </section>
@@ -224,48 +251,68 @@
 
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
 <script>
-  // Two firmware families share this page: the StarForgeOS host (ESP32-S3,
-  // manifests/<tag>.json) and starforge-legacy for the C5 daughterboard
-  // (ESP32-C5, legacy/manifests/<tag>.json). Each has its own versions.json.
-  const FAMS = {
-    host: {
-      list: 'versions.json',
-      prefix: 'manifests/',
-      chip: 'ESP32-S3',
-      blurb: "<b>StarForgeOS host</b> — the ESP32-S3 timing board (Waveshare ESP32-S3-Touch-LCD-2): race timer, touchscreen and web UI. Flashed over the host's own USB-C; it gets its radio from the C5 daughterboard.",
-    },
-    legacy: {
-      list: 'legacy/versions.json',
-      prefix: 'legacy/manifests/',
-      chip: 'ESP32-C5',
-      blurb: "<b>starforge-legacy</b> — the C5 daughterboard firmware (Seeed XIAO ESP32-C5): 5.8 GHz radio and the eight timing seats for the host. Flashed over the C5's own USB-C, unplugged from the host.",
-    },
+  // One page, two firmware families: StarForgeOS host boards (ESP32-S3 / ESP32
+  // / ESP32-C3 / ESP32-C6, manifests/<env>/<tag>.json, shared versions.json)
+  // and starforge-legacy for the C5 daughterboard (ESP32-C5,
+  // legacy/manifests/<tag>.json, legacy/versions.json).
+  const HOST_BOARDS = [
+    { env: 'esp32-s3-touch', label: 'Waveshare ESP32-S3-Touch-LCD-2 (2.0" touchscreen)', chip: 'ESP32-S3',
+      blurb: "<b>StarForgeOS host · Waveshare ESP32-S3-Touch-LCD-2</b> — the 2.0\" touchscreen board: race timer, touchscreen and web UI. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+    { env: 'jc2432w328c', label: 'JC2432W328C (CYD, 2.8" touchscreen)', chip: 'ESP32',
+      blurb: "<b>StarForgeOS host · JC2432W328C (CYD)</b> — the 2.8\" ESP32 touchscreen board: race timer, touchscreen and web UI. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+    { env: 'esp32-s3', label: 'ESP32-S3-DevKitC-1', chip: 'ESP32-S3',
+      blurb: "<b>StarForgeOS host · ESP32-S3-DevKitC-1</b> — no screen: race timer and web UI only. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+    { env: 'esp32-s3-t-energy', label: 'LilyGo T-Energy (ESP32-S3)', chip: 'ESP32-S3',
+      blurb: "<b>StarForgeOS host · LilyGo T-Energy (ESP32-S3)</b> — no screen: race timer, web UI, battery monitor and power button. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+    { env: 'esp32dev', label: 'ESP32 DevKit (ESP32-WROOM-32)', chip: 'ESP32',
+      blurb: "<b>StarForgeOS host · ESP32 DevKit (ESP32-WROOM-32)</b> — no screen: race timer and web UI only. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+    { env: 'esp32-c6', label: 'ESP32-C6', chip: 'ESP32-C6',
+      blurb: "<b>StarForgeOS host · ESP32-C6</b> — no screen: race timer and web UI only. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+    { env: 'esp32-c3', label: 'ESP32-C3 (SuperMini / DevKit)', chip: 'ESP32-C3',
+      blurb: "<b>StarForgeOS host · ESP32-C3 (SuperMini / DevKit)</b> — no screen: race timer and web UI only. Flashed over its USB-C; the radio comes from the C5 daughterboard." },
+  ];
+  const LEGACY = {
+    label: 'starforge-legacy — C5 daughterboard (Seeed XIAO ESP32-C5)',
+    chip: 'ESP32-C5',
+    blurb: "<b>starforge-legacy</b> — the C5 daughterboard firmware (Seeed XIAO ESP32-C5): 5.8 GHz radio and the eight timing seats for the host. Flashed over the C5's own USB-C, unplugged from the host.",
   };
+
   const deviceSelect = document.getElementById('device');
   const versionSelect = document.getElementById('version');
   const installer = document.getElementById('installer');
   const tag = document.getElementById('tag');
   const deviceDesc = document.getElementById('deviceDesc');
+  const detectBtn = document.getElementById('detectBtn');
+  const detectMsg = document.getElementById('detectMsg');
 
-  let currentFamily = 'host';
+  let current = { family: 'host', env: 'esp32-s3-touch', chip: 'ESP32-S3' };
   let currentVersion = '';
-  let currentChip = 'ESP32-S3';
+
+  function buildDeviceOptions() {
+    let html = '<optgroup label="StarForgeOS host">';
+    for (const b of HOST_BOARDS) {
+      html += '<option value="host:' + b.env + '">StarForgeOS host — ' + b.label + '</option>';
+    }
+    html += '</optgroup><optgroup label="starforge-legacy">';
+    html += '<option value="legacy">' + LEGACY.label + '</option></optgroup>';
+    deviceSelect.innerHTML = html;
+    deviceSelect.value = 'host:esp32-s3-touch';
+  }
 
   function pick(v) {
-    const f = FAMS[currentFamily];
     currentVersion = v;
-    currentChip = f.chip;
-    installer.setAttribute('manifest', f.prefix + v + '.json');
+    const prefix = current.family === 'legacy' ? 'legacy/manifests/' : 'manifests/' + current.env + '/';
+    installer.setAttribute('manifest', prefix + v + '.json');
     tag.textContent = v;
   }
 
   async function loadVersions() {
-    const f = FAMS[currentFamily];
+    const list = current.family === 'legacy' ? 'legacy/versions.json' : 'versions.json';
     versionSelect.disabled = true;
     versionSelect.innerHTML = '<option>loading…</option>';
     let versions = [];
     try {
-      const r = await fetch(f.list, { cache: 'no-store' });
+      const r = await fetch(list, { cache: 'no-store' });
       versions = (await r.json()).versions || [];
     } catch (e) { /* no builds yet */ }
     if (!versions.length) {
@@ -279,16 +326,132 @@
     pick(versions[0]);
   }
 
-  function setFamily(fam) {
-    currentFamily = fam;
-    // FAMS.*.blurb are static strings declared above (no user input)
-    deviceDesc.innerHTML = FAMS[fam].blurb;
+  function applyDevice(value) {
+    if (value === 'legacy') {
+      current = { family: 'legacy', env: null, chip: LEGACY.chip };
+      // static string declared above (no user input)
+      deviceDesc.innerHTML = LEGACY.blurb;
+    } else {
+      const env = value.indexOf('host:') === 0 ? value.slice(5) : value;
+      const b = HOST_BOARDS.find(x => x.env === env) || HOST_BOARDS[0];
+      current = { family: 'host', env: b.env, chip: b.chip };
+      // static string declared above (no user input)
+      deviceDesc.innerHTML = b.blurb;
+    }
+    currentVersion = '';
     loadVersions();
   }
 
-  deviceSelect.addEventListener('change', () => setFamily(deviceSelect.value));
+  deviceSelect.addEventListener('change', () => applyDevice(deviceSelect.value));
   versionSelect.addEventListener('change', () => pick(versionSelect.value));
-  setFamily('host');
+
+  // ---- best-guess board detection -----------------------------------------
+  // WebSerial cannot name the exact board inside a chip family (three boards
+  // share ESP32-S3, two share ESP32), but a running StarForgeOS prints
+  // "Board: ..." on its boot banner at 115200. "Detect board" opens the picked
+  // port, pulses DTR/RTS to reset the chip and reads ~2.5 s of output: the app
+  // banner picks the exact board; with none (blank/other firmware) the ROM
+  // banner ("ESP-ROM:esp32s3-...") gives the chip family and we pick that
+  // family's default board. It only preselects the dropdown.
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const BANNER_BOARDS = [
+    [/Waveshare ESP32-S3-Touch-LCD-2/i, 'esp32-s3-touch'],
+    [/JC2432W328C/i, 'jc2432w328c'],
+    [/T-Energy/i, 'esp32-s3-t-energy'],
+    [/ESP32-C6/i, 'esp32-c6'],
+    [/ESP32-C3/i, 'esp32-c3'],
+    [/Generic ESP32/i, 'esp32dev'],
+  ];
+  const ROM_GUESS = {
+    esp32s3: 'esp32-s3-touch',
+    esp32: 'esp32dev',
+    esp32c3: 'esp32-c3',
+    esp32c6: 'esp32-c6',
+  };
+
+  function showDetect(text, kind) {
+    detectMsg.hidden = false;
+    detectMsg.textContent = text;
+    detectMsg.className = 'detect-msg' + (kind ? ' ' + kind : '');
+  }
+
+  function selectDetected(value, text, kind) {
+    deviceSelect.value = value;
+    applyDevice(value);
+    showDetect(text, kind);
+  }
+
+  async function detectBoard() {
+    if (!('serial' in navigator)) { showDetect('This browser has no WebSerial — pick the board above.', 'err'); return; }
+    detectBtn.disabled = true;
+    showDetect('Pick the board\'s serial port…', 'warn');
+    let port = null;
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      try {
+        // esptool-style hard reset via DTR/RTS
+        await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+        await sleep(120);
+        await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+        await sleep(120);
+        await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+      } catch (e) { /* port without signal support: still listen */ }
+      showDetect('Reading the boot banner…', 'warn');
+      const decoder = new TextDecoder();
+      let text = '';
+      const reader = port.readable.getReader();
+      const pump = reader.read().then(function step(res) {
+        if (res.done) return;
+        text += decoder.decode(res.value, { stream: true });
+        return reader.read().then(step);
+      }).catch(() => {});
+      await sleep(2500);
+      try { await reader.cancel(); } catch (e) {}
+      await pump;
+      try { reader.releaseLock(); } catch (e) {}
+      await port.close();
+      port = null;
+
+      const m = text.match(/Board:\s*([^\r\n]+)/);
+      if (m) {
+        const name = m[1].trim();
+        for (const [re, env] of BANNER_BOARDS) {
+          if (re.test(name)) {
+            const b = HOST_BOARDS.find(x => x.env === env);
+            selectDetected('host:' + env, 'Detected ' + name + ' → StarForgeOS host · ' + b.label + '.', '');
+            return;
+          }
+        }
+        showDetect('Saw "' + name + '" — pick the matching board above.', 'warn');
+        return;
+      }
+      const rom = text.match(/ESP-ROM:\s*(esp32[a-z0-9]*)/i);
+      const chip = rom ? rom[1].toLowerCase() : '';
+      if (chip === 'esp32c5') {
+        selectDetected('legacy', 'Detected an ESP32-C5 (ROM banner) → starforge-legacy — C5 daughterboard.', '');
+        return;
+      }
+      if (ROM_GUESS[chip]) {
+        const env = ROM_GUESS[chip];
+        const b = HOST_BOARDS.find(x => x.env === env);
+        const extra = env === 'esp32-s3-touch' ? ' (ESP32-S3 covers three boards — defaulted to the Touch)' : '';
+        selectDetected('host:' + env, 'Detected chip ' + chip.toUpperCase() + extra + ' → guessed ' + b.label + '.', 'warn');
+        return;
+      }
+      showDetect('No boot banner seen — the board may be blank or running other firmware. Pick the board above.', 'warn');
+    } catch (e) {
+      if (port) { try { await port.close(); } catch (_) {} }
+      if (e && e.name === 'NotFoundError') showDetect('No port picked.', 'warn');
+      else showDetect('Detect failed: ' + (e && e.message ? e.message : e) + ' — pick the board above.', 'err');
+    } finally {
+      detectBtn.disabled = false;
+    }
+  }
+  detectBtn.addEventListener('click', detectBoard);
+
+  buildDeviceOptions();
+  applyDevice(deviceSelect.value);
 </script>
 <script>
   // Anonymous flash statistics. esp-web-tools v10 does not emit a DOM
@@ -321,7 +484,7 @@
       sent = true;
       const body = {
         version: version || currentVersion || '',
-        chip: chip || currentChip || 'ESP32-S3',
+        chip: chip || current.chip || 'ESP32-S3',
         outcome: outcome,
         error: error || '',
         ms: started ? Date.now() - started : 0,
@@ -345,7 +508,7 @@
       if (st.state === 'finished' || st.state === 'error') {
         const manifest = st.manifest || dlg._manifest || null;
         const version = (manifest && manifest.version) || currentVersion || '';
-        const chip = st.chipFamily || (st.build && st.build.chipFamily) || currentChip || 'ESP32-S3';
+        const chip = st.chipFamily || (st.build && st.build.chipFamily) || current.chip || 'ESP32-S3';
         const err = st.state === 'error' && st.details && st.details.error ? st.details.error : '';
         sendEvent(version, chip, st.state === 'finished' ? 'finished' : 'error', err);
       }
