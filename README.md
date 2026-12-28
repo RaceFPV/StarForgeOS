@@ -9,7 +9,7 @@
 | **Screens** | touchscreen on S3 Touch and CYD · every board has the web UI |
 | **Lap calls** | browser speech — no app, no speaker wiring |
 | **Receiver** | ESP32-C5 daughterboard running [starforge-legacy](https://github.com/RaceFPV/starforge-legacy) |
-| **Firmware** | native ESP-IDF · v4.0.0-alpha.2 |
+| **Firmware** | native ESP-IDF · v4.0.0-alpha.3 |
 
 ## 📋 Supported boards
 
