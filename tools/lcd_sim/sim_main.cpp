@@ -71,7 +71,7 @@ static uint8_t sim_threshold = 86;
 // mirrors Session::seatEnterRssi()/seatExitRssi().
 static uint8_t sim_thr_own_e[8] = {0};
 static uint8_t sim_thr_own_x[8] = {0};
-static uint8_t sim_battery_pct = 0;  // 0 = no reading yet ("---")
+static uint8_t sim_battery_pct = 0;  // 0 = no battery (grey "0%" in the header)
 static uint8_t sim_countdown = 5;    // user_prefs::countdownSeconds()
 static uint8_t sim_rssi[8] = {132, 96, 64, 0, 0, 0, 0, 0};
 static uint16_t sim_laps[8] = {5, 3, 0, 0, 0, 0, 0, 0};
@@ -164,7 +164,13 @@ static void sim_tick() {
                                    own);
     }
     g_ui->updateThresholdGraph(sim_rssi[0]);
-    if (sim_battery_pct) g_ui->updateBattery(3.70f + 0.006f * sim_battery_pct, sim_battery_pct, false);
+    // Battery: only send on change. 0 = no battery -> voltage 0 -> grey "0%".
+    static int sim_batt_sent = -1;
+    if ((int)sim_battery_pct != sim_batt_sent) {
+        sim_batt_sent = (int)sim_battery_pct;
+        g_ui->updateBattery(sim_battery_pct ? (3.70f + 0.006f * sim_battery_pct) : 0.0f,
+                            sim_battery_pct, false);
+    }
     g_ui->updateAskPilots(sim_ask);
     g_ui->updateCountdownSeconds(sim_countdown);
     g_ui->updateLapTimes(sim_lap_hist, sim_seat == 0 ? sim_lap_hist_n : 0);

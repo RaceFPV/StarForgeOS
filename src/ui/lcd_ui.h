@@ -108,8 +108,7 @@ private:
     // the far corner). One copy per screen; updateBattery paints them all.
     void addHeader(lv_obj_t* scr);
     static constexpr uint8_t kHeaderMax = 6;
-    lv_obj_t* hdr_batt_label_[kHeaderMax] = {};
-    lv_obj_t* hdr_batt_icon_[kHeaderMax] = {};
+    lv_obj_t* hdr_batt_label_[kHeaderMax] = {};   // "NN%" per screen (no icon)
     uint8_t hdr_batt_count_ = 0;
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;

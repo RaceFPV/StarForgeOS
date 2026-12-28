@@ -165,13 +165,14 @@ bool LcdUI::begin() {
 }
 
 // Header strip at the very top of every screen: "StarForgeOS" on the left, the
-// firmware version right-aligned, and the battery % in the far right corner
-// (20x12 icon + "NN%" label). A black bar behind it plus LV_OBJ_FLAG_FLOATING
-// keeps the strip pinned when a scrollable page (timer, config) scrolls under
-// it - the strip is built LAST on each screen, before attachPageSwipe(), so it
-// is topmost in z-order and still bubbles presses to the page swipe tracker.
-// Label-only widgets: taps and swipes reach the screen underneath. Battery
-// widgets are recorded so updateBattery() can paint every screen's copy.
+// firmware version right-aligned, and the battery percentage alone ("NN%", no
+// icon) in the far right corner - grey "0%" until a reading arrives or when no
+// battery is attached. A black bar behind it plus LV_OBJ_FLAG_FLOATING keeps
+// the strip pinned when a scrollable page (timer, config) scrolls under it -
+// the strip is built LAST on each screen, before attachPageSwipe(), so it is
+// topmost in z-order and still bubbles presses to the page swipe tracker.
+// Label-only widgets: taps and swipes reach the screen underneath. The battery
+// labels are recorded so updateBattery() can paint every screen's copy.
 void LcdUI::addHeader(lv_obj_t* scr) {
     if (!scr) return;
 
@@ -198,39 +199,24 @@ void LcdUI::addHeader(lv_obj_t* scr) {
     lv_label_set_text(ver, SF_FW_VERSION);
     lv_obj_set_style_text_font(ver, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(ver, lv_color_hex(0x6b7280), 0);
+    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -50, 1);   // just left of "NN%" (40 + gap 6)
     lv_obj_add_flag(ver, LV_OBJ_FLAG_FLOATING);
-#if ENABLE_BATTERY_MONITOR
-    // Right edge sits just left of the battery block (icon 20 + gap 4 + % 40 + 4).
-    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -72, 1);
 
+    // Battery percentage only, in the far right corner: "NN%" (grey "0%" with
+    // no reading / no battery). Shown on every board, monitor or not.
     if (hdr_batt_count_ < kHeaderMax) {
-        lv_obj_t* ic = lv_obj_create(scr);
-        lv_obj_set_size(ic, 20, 12);
-        lv_obj_set_style_bg_color(ic, lv_color_hex(0x888888), 0);
-        lv_obj_set_style_border_width(ic, 1, 0);
-        lv_obj_set_style_border_color(ic, lv_color_hex(0xffffff), 0);
-        lv_obj_set_style_radius(ic, 2, 0);
-        lv_obj_set_style_pad_all(ic, 1, 0);
-        lv_obj_clear_flag(ic, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_align(ic, LV_ALIGN_TOP_RIGHT, -48, 2);
-        lv_obj_add_flag(ic, LV_OBJ_FLAG_FLOATING);
-
         lv_obj_t* lab = lv_label_create(scr);
-        lv_label_set_text(lab, "---");
+        lv_label_set_text(lab, "0%");
         lv_obj_set_style_text_font(lab, &lv_font_montserrat_12, 0);
         lv_obj_set_style_text_color(lab, lv_color_hex(0x888888), 0);
         lv_obj_set_style_bg_opa(lab, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(lab, 40);   // fixed: the % text never moves the icon
+        lv_obj_set_width(lab, 40);   // fixed: the version label never moves
         lv_obj_set_style_text_align(lab, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_align(lab, LV_ALIGN_TOP_RIGHT, -4, 1);
         lv_obj_add_flag(lab, LV_OBJ_FLAG_FLOATING);
-        hdr_batt_icon_[hdr_batt_count_] = ic;
         hdr_batt_label_[hdr_batt_count_] = lab;
         hdr_batt_count_++;
     }
-#else
-    lv_obj_align(ver, LV_ALIGN_TOP_RIGHT, -4, 1);
-#endif
 }
 
 void LcdUI::createUI() {
@@ -967,16 +953,21 @@ void LcdUI::clearPilotThreshold() {
 }
 
 void LcdUI::updateBattery(float voltage, uint8_t percentage, bool isCharging) {
-    (void)voltage;
-    // Percentage text with charging indicator; colour-coded by level.
+    // The header shows the percentage only. A voltage at the floor means no
+    // battery is attached (USB only): grey "0%", not a red empty-battery alarm.
+    const bool present = voltage >= 1.0f;
     char buf[12];
-    if (isCharging) {
+    if (!present) {
+        snprintf(buf, sizeof(buf), "0%%");
+    } else if (isCharging) {
         snprintf(buf, sizeof(buf), "%u%%+", (unsigned)percentage);  // + for charging
     } else {
         snprintf(buf, sizeof(buf), "%u%%", (unsigned)percentage);
     }
     uint32_t color;
-    if (isCharging) {
+    if (!present) {
+        color = 0x888888;  // Grey: no battery
+    } else if (isCharging) {
         color = 0x00ffff;  // Cyan (charging)
     } else if (percentage > 60) {
         color = 0x00ff00;  // Green (good)
@@ -990,9 +981,6 @@ void LcdUI::updateBattery(float voltage, uint8_t percentage, bool isCharging) {
         if (hdr_batt_label_[i]) {
             lv_label_set_text(hdr_batt_label_[i], buf);
             lv_obj_set_style_text_color(hdr_batt_label_[i], lv_color_hex(color), 0);
-        }
-        if (hdr_batt_icon_[i]) {
-            lv_obj_set_style_bg_color(hdr_batt_icon_[i], lv_color_hex(color), 0);
         }
     }
 }
