@@ -43,7 +43,7 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 | `src/main.cpp`, `src/standalone_mode.cpp` | wiring and orchestration; `StandaloneMode` owns the LCD |
 | `src/session/session.*`, `lap_timer.h` | **the** state model: seats, pilot count (1-8, `user_prefs::pilotCount()`), race arm, thresholds, laps, RSSI trace |
 | `src/link/sf_link.*`, `frame.h`, `c5mk_proto.h`, `seat_health.h` | C5 link: framing, two wire protocols (sflink / C5MK), seat health |
-| `src/ui/lcd_ui.*` | LVGL touch UI: pilot grid, pilot screen, timer screen (selected pilot), settings |
+| `src/ui/lcd_ui.*` | LVGL touch UI: pilot grid, pilot screen, timer screen, config screen (global settings); left/right swipe chain grid -> timer -> config (no wrap) |
 | `src/web/web_server.*`, `web_api.h`, `web_json.h`, `race_export.h`, `json_writer.h`, `calibration.h` | HTTP server; the control API and its registry; response formatters |
 | `src/config/bands.h` | the only band/channel table (`A B E F R L`) |
 | `src/hardware/`, `src/settings/`, `src/platform/` | board peripherals, NVS settings/prefs, HAL/SPIFFS/httpd wrappers |

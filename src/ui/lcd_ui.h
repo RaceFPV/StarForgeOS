@@ -40,6 +40,10 @@ public:
     // this panel and users do not expect one.
     void showMainScreen();
     void showSeatsScreen();
+    // Global configuration page (Pilots, threshold, brightness, the selected
+    // pilot's band/channel): one swipe left past the timer. Pages run
+    // grid -> timer -> config; a swipe right walks back and stops at the grid.
+    void showConfigScreen();
     void showPilotScreen(uint8_t seat);
     void refreshPilotScreen();
     // Which pilot the settings screens act on. 0 = P1.
@@ -75,21 +79,28 @@ private:
     CST820* touch;
 
     void createSeatsScreen();
+    void createConfigScreen();
     lv_obj_t* main_screen_ = nullptr;
     lv_obj_t* seats_screen_ = nullptr;
+    lv_obj_t* config_screen_ = nullptr;
+    lv_obj_t* lbl_pilot_cfg_ = nullptr;   // "P<n>" on the config page
+    // Swipe chain position: 0 grid, 1 timer, 2 config; 0xFF anywhere else
+    // (pilot screen, welcome screen) where the swipe tracker is not attached.
+    enum : uint8_t { PAGE_GRID = 0, PAGE_TIMER = 1, PAGE_CONFIG = 2, PAGE_OTHER = 0xFF };
+    uint8_t _page = PAGE_OTHER;
     lv_obj_t* tiles_[8] = {};
     uint32_t _tile_press_ms = 0;
     uint8_t _tile_press_seat = 0xFF;
-    // Grid swipe state. Finger travel is measured from where the press landed
+    // Page swipe state. Finger travel is measured from where the press landed
     // (not LVGL's LV_EVENT_GESTURE: it zeroes its running sum whenever a
     // single 30 ms read moves under 3 px, so a pause or a repeated touch
     // sample kills it and the swipe never fires on this panel).
     int16_t _swipe_start_x = 0;
     int16_t _swipe_start_y = 0;
     bool _swipe_active_ = false;
-    // Set once the swipe has switched screens: the release that ends the drag
-    // is not a tile tap (it would open the pilot screen on top of the timer).
-    bool _grid_swiped_ = false;
+    // Set once a horizontal swipe was recognised in this press: the release
+    // that ends the drag is not a tile tap or a button click.
+    bool _swipe_done_ = false;
     lv_obj_t* seat_rssi_[8] = {};
     lv_obj_t* seat_bar_[8] = {};
     lv_obj_t* seat_laps_[8] = {};
@@ -131,13 +142,15 @@ private:
     bool seats_forced_main_ = false;   // user asked for the main screen
     lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
     static void tileEventCb(lv_event_t* e);
-    // Horizontal swipe on the pilot grid: leaves for the timer screen (where
-    // the settings live) without going through a tile and the TIMER button.
-    // Registered for PRESSED/PRESSING/RELEASED on the grid screen; the tiles
-    // carry LV_OBJ_FLAG_EVENT_BUBBLE so a drag that starts on one arrives here.
-    static void seatsSwipeCb(lv_event_t* e);
-    bool gridSwipeCheck(const lv_point_t& p);
-    static constexpr int GRID_SWIPE_PX = 40;
+    // Page swipes: grid -> timer -> config with a left swipe, right to go back,
+    // stopping at the ends. attachPageSwipe() puts the tracker on a screen and
+    // makes every descendant bubble its press events up to it (the brightness
+    // slider excepted - a horizontal drag there is the slider).
+    void attachPageSwipe(lv_obj_t* scr);
+    void bubblePressEvents(lv_obj_t* root);
+    static void pageSwipeCb(lv_event_t* e);
+    bool pageSwipeCheck(const lv_point_t& p);
+    static constexpr int SWIPE_PX = 40;
     // Pilot screen: one seat, visible controls.
     lv_obj_t* pilot_screen_ = nullptr;
     lv_obj_t* pilot_title_ = nullptr;

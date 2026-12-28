@@ -31,13 +31,13 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   are timing — tap 1–8, or tick *don't ask again* to just reuse the stored
   count. The same choice lives under **Configuration → Pilots** on the web page
   (tick *Ask "How many pilots?" at the boot* there to clear a remembered
-  *don't ask again*) and as the **Pilots** stepper on the timer screen. Pick 1
-  for a solo pilot: the timer view is the whole UI, and the daughterboard only
-  scans that many seats.
-- **Pilots grid**: one tile per pilot. Tap a tile to select it; **swipe left or
-  right to go straight to the timer screen** (settings: Pilots, threshold,
-  band/channel, brightness). The `NP` button on the timer screen returns to the
-  grid.
+  *don't ask again*) and as the **Pilots** stepper on the touchscreen's config
+  page. Pick 1 for a solo pilot: the timer view is the whole UI, and the
+  daughterboard only scans that many seats.
+- **Pilots grid**: one tile per pilot. Tap a tile to select it. **Swipe left to
+  move on: grid → timer → config** (Pilots count, threshold, brightness, the
+  selected pilot's band/channel); **swipe right to walk back**, stopping at the
+  grid. The `3P` button on the timer screen is a shortcut to the grid.
 - **Pilot screen (touch)**: band row (A B E F R L) over channel row (1-8); each tap
   sends the frequency to that seat.
 - **Measure noise floor** (web): samples ~2 s of idle RF and sets ENTER/EXIT.

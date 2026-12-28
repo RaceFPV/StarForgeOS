@@ -169,12 +169,13 @@ void LcdUI::createUI() {
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_scr_load(scr);
     main_screen_ = scr;
+    _page = PAGE_TIMER;   // a single-pilot board stays here; 2+ go to the grid
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(scr, 0, 0);
     lv_obj_set_scroll_dir(scr, LV_DIR_VER);  // Enable vertical scrolling
     lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_size(scr, 240, 320);  // Physical screen size
-    lv_obj_set_content_height(scr, 975);  // Increased for lap times display
+    lv_obj_set_content_height(scr, 440);  // timer + the lap-times box below CLEAR
     
     // Disable elastic/bounce effect at top and bottom of scroll
     lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLL_ELASTIC);
@@ -332,239 +333,10 @@ void LcdUI::createUI() {
     lv_obj_set_style_bg_opa(clear_label, LV_OPA_TRANSP, 0);
     lv_obj_center(clear_label);
     
-    // === SETTINGS SECTION (Scroll down to see) ===
-    // Section header
-    lv_obj_t *settings_header = lv_label_create(scr);
-    lv_label_set_text(settings_header, "--- SETTINGS ---");
-    lv_obj_set_style_text_color(settings_header, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_bg_opa(settings_header, LV_OPA_TRANSP, 0);
-    lv_obj_set_pos(settings_header, 60, 340);
-    
-    // Band selector (A/B/E/F/R/L)
-    lv_obj_t *band_box = lv_obj_create(scr);
-    lv_obj_set_size(band_box, 220, 78);  // Increased height for better button spacing
-    lv_obj_set_pos(band_box, 10, 375);
-    lv_obj_set_style_bg_color(band_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(band_box, 1, 0);
-    lv_obj_set_style_border_color(band_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(band_box, 8, 0);  // Increased padding for better spacing
-    lv_obj_clear_flag(band_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *band_title = lv_label_create(band_box);
-    lv_label_set_text(band_title, "Band");
-    lv_obj_set_style_text_color(band_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(band_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(band_title, 5, 5);
-    
-    lv_obj_t *band_prev = lv_btn_create(band_box);
-    lv_obj_set_size(band_prev, 40, 35);
-    lv_obj_set_pos(band_prev, 10, 28);
-    lv_obj_set_style_bg_color(band_prev, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(band_prev, band_prev_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *band_prev_lbl = lv_label_create(band_prev);
-    lv_label_set_text(band_prev_lbl, "<");
-    lv_obj_center(band_prev_lbl);
-    
-    band_label = lv_label_create(band_box);
-    lv_label_set_text(band_label, "A");
-    lv_obj_set_style_text_font(band_label, &lv_font_montserrat_32, 0);
-    lv_obj_set_style_text_color(band_label, lv_color_hex(0x00aaff), 0);
-    lv_obj_set_pos(band_label, 90, 25);
-    
-    lv_obj_t *band_next = lv_btn_create(band_box);
-    lv_obj_set_size(band_next, 40, 35);
-    lv_obj_set_pos(band_next, 160, 28);
-    lv_obj_set_style_bg_color(band_next, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(band_next, band_next_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *band_next_lbl = lv_label_create(band_next);
-    lv_label_set_text(band_next_lbl, ">");
-    lv_obj_center(band_next_lbl);
-    
-    // Channel selector (1-8)
-    lv_obj_t *channel_box = lv_obj_create(scr);
-    lv_obj_set_size(channel_box, 220, 78);  // Increased height for better button spacing
-    lv_obj_set_pos(channel_box, 10, 463);
-    lv_obj_set_style_bg_color(channel_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(channel_box, 1, 0);
-    lv_obj_set_style_border_color(channel_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(channel_box, 8, 0);  // Increased padding for better spacing
-    lv_obj_clear_flag(channel_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *channel_title = lv_label_create(channel_box);
-    lv_label_set_text(channel_title, "Channel");
-    lv_obj_set_style_text_color(channel_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(channel_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(channel_title, 5, 5);
-    
-    lv_obj_t *channel_prev = lv_btn_create(channel_box);
-    lv_obj_set_size(channel_prev, 40, 35);
-    lv_obj_set_pos(channel_prev, 10, 28);
-    lv_obj_set_style_bg_color(channel_prev, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(channel_prev, channel_prev_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *channel_prev_lbl = lv_label_create(channel_prev);
-    lv_label_set_text(channel_prev_lbl, "<");
-    lv_obj_center(channel_prev_lbl);
-    
-    channel_label = lv_label_create(channel_box);
-    lv_label_set_text(channel_label, "1");
-    lv_obj_set_style_text_font(channel_label, &lv_font_montserrat_32, 0);
-    lv_obj_set_style_text_color(channel_label, lv_color_hex(0x00aaff), 0);
-    lv_obj_set_pos(channel_label, 90, 25);
-    
-    lv_obj_t *channel_next = lv_btn_create(channel_box);
-    lv_obj_set_size(channel_next, 40, 35);
-    lv_obj_set_pos(channel_next, 160, 28);
-    lv_obj_set_style_bg_color(channel_next, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(channel_next, channel_next_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *channel_next_lbl = lv_label_create(channel_next);
-    lv_label_set_text(channel_next_lbl, ">");
-    lv_obj_center(channel_next_lbl);
-    
-    // Frequency display (read-only, updates based on band/channel)
-    lv_obj_t *freq_box = lv_obj_create(scr);
-    lv_obj_set_size(freq_box, 220, 55);  // Increased height for better spacing
-    lv_obj_set_pos(freq_box, 10, 551);
-    lv_obj_set_style_bg_color(freq_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(freq_box, 1, 0);
-    lv_obj_set_style_border_color(freq_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(freq_box, 8, 0);  // Added padding for consistency
-    lv_obj_clear_flag(freq_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *freq_title = lv_label_create(freq_box);
-    lv_label_set_text(freq_title, "Frequency:");
-    lv_obj_set_style_text_color(freq_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(freq_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(freq_title, 10, 5);
-    
-    freq_label = lv_label_create(freq_box);
-    lv_label_set_text(freq_label, "5865 MHz");
-    lv_obj_set_style_text_font(freq_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(freq_label, lv_color_hex(0xffaa00), 0);
-    lv_obj_set_pos(freq_label, 100, 14);
-    
-    // Threshold adjustment
-    lv_obj_t *threshold_box = lv_obj_create(scr);
-    lv_obj_set_size(threshold_box, 220, 78);  // Increased height for better button spacing
-    lv_obj_set_pos(threshold_box, 10, 616);
-    lv_obj_set_style_bg_color(threshold_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(threshold_box, 1, 0);
-    lv_obj_set_style_border_color(threshold_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(threshold_box, 8, 0);  // Increased padding for better spacing
-    lv_obj_clear_flag(threshold_box, LV_OBJ_FLAG_SCROLLABLE);
-    
-    lv_obj_t *threshold_title = lv_label_create(threshold_box);
-    lv_label_set_text(threshold_title, "Threshold");
-    lv_obj_set_style_text_color(threshold_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(threshold_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(threshold_title, 5, 5);
-    
-    lv_obj_t *threshold_dec = lv_btn_create(threshold_box);
-    lv_obj_set_size(threshold_dec, 40, 35);
-    lv_obj_set_pos(threshold_dec, 10, 28);
-    lv_obj_set_style_bg_color(threshold_dec, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(threshold_dec, threshold_dec_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *threshold_dec_lbl = lv_label_create(threshold_dec);
-    lv_label_set_text(threshold_dec_lbl, "-");
-    lv_obj_center(threshold_dec_lbl);
-    
-    threshold_label = lv_label_create(threshold_box);
-    lv_label_set_text(threshold_label, "96");
-    lv_obj_set_style_text_font(threshold_label, &lv_font_montserrat_32, 0);
-    lv_obj_set_style_text_color(threshold_label, lv_color_hex(0xff00ff), 0);
-    lv_obj_set_pos(threshold_label, 80, 25);
-    
-    lv_obj_t *threshold_inc = lv_btn_create(threshold_box);
-    lv_obj_set_size(threshold_inc, 40, 35);
-    lv_obj_set_pos(threshold_inc, 160, 28);
-    lv_obj_set_style_bg_color(threshold_inc, lv_color_hex(0x444444), (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
-    lv_obj_add_event_cb(threshold_inc, threshold_inc_event, LV_EVENT_CLICKED, this);
-    lv_obj_t *threshold_inc_lbl = lv_label_create(threshold_inc);
-    lv_label_set_text(threshold_inc_lbl, "+");
-    lv_obj_center(threshold_inc_lbl);
-    
-    // Brightness slider (at bottom of settings)
-    lv_obj_t* brightness_box = lv_obj_create(scr);
-    lv_obj_set_size(brightness_box, 220, 90);  // Increased height for better spacing
-    lv_obj_set_pos(brightness_box, 10, 704);
-    lv_obj_set_style_bg_color(brightness_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(brightness_box, 0, 0);
-    lv_obj_set_style_radius(brightness_box, 8, 0);
-    lv_obj_set_style_pad_all(brightness_box, 8, 0);  // Added padding for consistency
-    lv_obj_clear_flag(brightness_box, LV_OBJ_FLAG_SCROLLABLE);  // Disable scrollbars on container
-    
-    lv_obj_t* brightness_title = lv_label_create(brightness_box);
-    lv_label_set_text(brightness_title, "BRIGHTNESS");
-    lv_obj_set_style_text_color(brightness_title, lv_color_hex(0xaaaaaa), 0);
-    lv_obj_set_pos(brightness_title, 10, 5);
-    
-    brightness_label = lv_label_create(brightness_box);
-    char brightness_buf[8];
-    snprintf(brightness_buf, sizeof(brightness_buf), "%d%%", _userBrightness);
-    lv_label_set_text(brightness_label, brightness_buf);
-    lv_obj_set_style_text_font(brightness_label, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(brightness_label, lv_color_hex(0xffaa00), 0);
-    lv_obj_set_pos(brightness_label, 175, 48);
-    
-    brightness_slider = lv_slider_create(brightness_box);
-    lv_obj_set_size(brightness_slider, 155, 10);
-    lv_obj_set_pos(brightness_slider, 10, 50);
-    lv_slider_set_range(brightness_slider, 10, 100);  // 10-100%
-    lv_slider_set_value(brightness_slider, _userBrightness, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x333333), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0xffaa00), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0xffcc00), LV_PART_KNOB);
-    lv_obj_add_flag(brightness_slider, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // Disable horizontal scrolling
-    lv_obj_clear_flag(brightness_slider, LV_OBJ_FLAG_SCROLLABLE);     // Not scrollable
-    lv_obj_add_event_cb(brightness_slider, brightness_slider_event, LV_EVENT_VALUE_CHANGED, this);
-    
-    // Pilot count: how many tiles the grid and the web show, and how many
-    // seats the daughterboard is told to scan. Same shape as the Threshold box
-    // so it sits in the row where a thumb already looks for steppers.
-    lv_obj_t* pilots_box = lv_obj_create(scr);
-    lv_obj_set_size(pilots_box, 220, 78);
-    lv_obj_set_pos(pilots_box, 10, 804);
-    lv_obj_set_style_bg_color(pilots_box, lv_color_hex(0x1a1a1a), 0);
-    lv_obj_set_style_border_width(pilots_box, 1, 0);
-    lv_obj_set_style_border_color(pilots_box, lv_color_hex(0x333333), 0);
-    lv_obj_set_style_pad_all(pilots_box, 8, 0);
-    lv_obj_clear_flag(pilots_box, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t* pilots_title = lv_label_create(pilots_box);
-    lv_label_set_text(pilots_title, "Pilots");
-    lv_obj_set_style_text_color(pilots_title, lv_color_hex(0x888888), 0);
-    lv_obj_set_style_text_font(pilots_title, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(pilots_title, 5, 5);
-
-    lv_obj_t* pilot_dec = lv_btn_create(pilots_box);
-    lv_obj_set_size(pilot_dec, 40, 35);
-    lv_obj_set_pos(pilot_dec, 10, 28);
-    lv_obj_set_style_bg_color(pilot_dec, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(pilot_dec, pilot_dec_event, LV_EVENT_CLICKED, this);
-    lv_obj_t* pilot_dec_lbl = lv_label_create(pilot_dec);
-    lv_label_set_text(pilot_dec_lbl, "-");
-    lv_obj_center(pilot_dec_lbl);
-
-    pilot_count_label_ = lv_label_create(pilots_box);
-    lv_label_set_text(pilot_count_label_, "8");
-    lv_obj_set_style_text_font(pilot_count_label_, &lv_font_montserrat_32, 0);
-    lv_obj_set_style_text_color(pilot_count_label_, lv_color_hex(0x00aaff), 0);
-    lv_obj_set_pos(pilot_count_label_, 80, 25);
-
-    lv_obj_t* pilot_inc = lv_btn_create(pilots_box);
-    lv_obj_set_size(pilot_inc, 40, 35);
-    lv_obj_set_pos(pilot_inc, 160, 28);
-    lv_obj_set_style_bg_color(pilot_inc, lv_color_hex(0x444444),
-                              (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
-    lv_obj_add_event_cb(pilot_inc, pilot_inc_event, LV_EVENT_CLICKED, this);
-    lv_obj_t* pilot_inc_lbl = lv_label_create(pilot_inc);
-    lv_label_set_text(pilot_inc_lbl, "+");
-    lv_obj_center(pilot_inc_lbl);
-
-    // Lap times display (at bottom of screen)
+    // Lap times display: below CLEAR, one short scroll down from the timer.
     lap_times_box = lv_obj_create(scr);
     lv_obj_set_size(lap_times_box, 220, 95);  // Height for 5 lap time entries
-    lv_obj_set_pos(lap_times_box, 10, 892);
+    lv_obj_set_pos(lap_times_box, 10, 334);
     lv_obj_set_style_bg_color(lap_times_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(lap_times_box, 1, 0);
     lv_obj_set_style_border_color(lap_times_box, lv_color_hex(0x333333), 0);
@@ -604,10 +376,269 @@ void LcdUI::createUI() {
     lv_obj_center(btn_seats_label_);
     lv_obj_add_event_cb(btn_seats_, [](lv_event_t* e) {
         LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
-        if (ui) ui->showSeatsScreen();
+        // A swipe that happened to end on this button is not a tap on it.
+        if (ui && !ui->_swipe_done_) ui->showSeatsScreen();
     }, LV_EVENT_CLICKED, this);
 
+    // Grid -> timer -> config swipes (the settings live on the config page now).
+    attachPageSwipe(scr);
+
     log_line("LCD: UI created successfully");
+}
+
+// Global configuration page: Pilots count, threshold, brightness and the
+// selected pilot's band/channel. Scrolling down is still needed (the boxes did
+// not shrink), but the page is reached with a swipe instead of a long scroll
+// under the timer.
+void LcdUI::createConfigScreen() {
+    if (config_screen_) return;
+    config_screen_ = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(config_screen_, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_pad_all(config_screen_, 0, 0);
+    lv_obj_set_size(config_screen_, 240, 320);
+    lv_obj_set_scroll_dir(config_screen_, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(config_screen_, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_content_height(config_screen_, 532);
+    lv_obj_clear_flag(config_screen_, LV_OBJ_FLAG_SCROLL_ELASTIC);
+
+    // Global configuration: every setting lives on this page, one swipe
+    // past the timer (grid -> timer -> config; swipe right to walk back).
+    // Section header
+    lv_obj_t *settings_header = lv_label_create(config_screen_);
+    lv_label_set_text(settings_header, "CONFIG");
+    lv_obj_set_style_text_color(settings_header, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_bg_opa(settings_header, LV_OPA_TRANSP, 0);
+    lv_obj_set_pos(settings_header, 10, 8);
+    // Band/channel edits act on the selected pilot; name it here.
+    lbl_pilot_cfg_ = lv_label_create(config_screen_);
+    lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
+    lv_obj_set_style_text_font(lbl_pilot_cfg_, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(lbl_pilot_cfg_, lv_color_hex(0x3fa9f5), 0);
+    lv_obj_align(lbl_pilot_cfg_, LV_ALIGN_TOP_RIGHT, -10, 9);
+    
+    // Band selector (A/B/E/F/R/L)
+    lv_obj_t *band_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(band_box, 220, 78);  // Increased height for better button spacing
+    lv_obj_set_pos(band_box, 10, 34);
+    lv_obj_set_style_bg_color(band_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(band_box, 1, 0);
+    lv_obj_set_style_border_color(band_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(band_box, 8, 0);  // Increased padding for better spacing
+    lv_obj_clear_flag(band_box, LV_OBJ_FLAG_SCROLLABLE);
+    
+    lv_obj_t *band_title = lv_label_create(band_box);
+    lv_label_set_text(band_title, "Band");
+    lv_obj_set_style_text_color(band_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(band_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(band_title, 5, 5);
+    
+    lv_obj_t *band_prev = lv_btn_create(band_box);
+    lv_obj_set_size(band_prev, 40, 35);
+    lv_obj_set_pos(band_prev, 10, 28);
+    lv_obj_set_style_bg_color(band_prev, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(band_prev, band_prev_event, LV_EVENT_CLICKED, this);
+    lv_obj_t *band_prev_lbl = lv_label_create(band_prev);
+    lv_label_set_text(band_prev_lbl, "<");
+    lv_obj_center(band_prev_lbl);
+    
+    band_label = lv_label_create(band_box);
+    lv_label_set_text(band_label, "A");
+    lv_obj_set_style_text_font(band_label, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(band_label, lv_color_hex(0x00aaff), 0);
+    lv_obj_set_pos(band_label, 90, 25);
+    
+    lv_obj_t *band_next = lv_btn_create(band_box);
+    lv_obj_set_size(band_next, 40, 35);
+    lv_obj_set_pos(band_next, 160, 28);
+    lv_obj_set_style_bg_color(band_next, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(band_next, band_next_event, LV_EVENT_CLICKED, this);
+    lv_obj_t *band_next_lbl = lv_label_create(band_next);
+    lv_label_set_text(band_next_lbl, ">");
+    lv_obj_center(band_next_lbl);
+    
+    // Channel selector (1-8)
+    lv_obj_t *channel_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(channel_box, 220, 78);  // Increased height for better button spacing
+    lv_obj_set_pos(channel_box, 10, 118);
+    lv_obj_set_style_bg_color(channel_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(channel_box, 1, 0);
+    lv_obj_set_style_border_color(channel_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(channel_box, 8, 0);  // Increased padding for better spacing
+    lv_obj_clear_flag(channel_box, LV_OBJ_FLAG_SCROLLABLE);
+    
+    lv_obj_t *channel_title = lv_label_create(channel_box);
+    lv_label_set_text(channel_title, "Channel");
+    lv_obj_set_style_text_color(channel_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(channel_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(channel_title, 5, 5);
+    
+    lv_obj_t *channel_prev = lv_btn_create(channel_box);
+    lv_obj_set_size(channel_prev, 40, 35);
+    lv_obj_set_pos(channel_prev, 10, 28);
+    lv_obj_set_style_bg_color(channel_prev, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(channel_prev, channel_prev_event, LV_EVENT_CLICKED, this);
+    lv_obj_t *channel_prev_lbl = lv_label_create(channel_prev);
+    lv_label_set_text(channel_prev_lbl, "<");
+    lv_obj_center(channel_prev_lbl);
+    
+    channel_label = lv_label_create(channel_box);
+    lv_label_set_text(channel_label, "1");
+    lv_obj_set_style_text_font(channel_label, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(channel_label, lv_color_hex(0x00aaff), 0);
+    lv_obj_set_pos(channel_label, 90, 25);
+    
+    lv_obj_t *channel_next = lv_btn_create(channel_box);
+    lv_obj_set_size(channel_next, 40, 35);
+    lv_obj_set_pos(channel_next, 160, 28);
+    lv_obj_set_style_bg_color(channel_next, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(channel_next, channel_next_event, LV_EVENT_CLICKED, this);
+    lv_obj_t *channel_next_lbl = lv_label_create(channel_next);
+    lv_label_set_text(channel_next_lbl, ">");
+    lv_obj_center(channel_next_lbl);
+    
+    // Frequency display (read-only, updates based on band/channel)
+    lv_obj_t *freq_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(freq_box, 220, 55);  // Increased height for better spacing
+    lv_obj_set_pos(freq_box, 10, 202);
+    lv_obj_set_style_bg_color(freq_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(freq_box, 1, 0);
+    lv_obj_set_style_border_color(freq_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(freq_box, 8, 0);  // Added padding for consistency
+    lv_obj_clear_flag(freq_box, LV_OBJ_FLAG_SCROLLABLE);
+    
+    lv_obj_t *freq_title = lv_label_create(freq_box);
+    lv_label_set_text(freq_title, "Frequency:");
+    lv_obj_set_style_text_color(freq_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(freq_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(freq_title, 10, 5);
+    
+    freq_label = lv_label_create(freq_box);
+    lv_label_set_text(freq_label, "5865 MHz");
+    lv_obj_set_style_text_font(freq_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(freq_label, lv_color_hex(0xffaa00), 0);
+    lv_obj_set_pos(freq_label, 100, 14);
+    
+    // Threshold adjustment
+    lv_obj_t *threshold_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(threshold_box, 220, 78);  // Increased height for better button spacing
+    lv_obj_set_pos(threshold_box, 10, 263);
+    lv_obj_set_style_bg_color(threshold_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(threshold_box, 1, 0);
+    lv_obj_set_style_border_color(threshold_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(threshold_box, 8, 0);  // Increased padding for better spacing
+    lv_obj_clear_flag(threshold_box, LV_OBJ_FLAG_SCROLLABLE);
+    
+    lv_obj_t *threshold_title = lv_label_create(threshold_box);
+    lv_label_set_text(threshold_title, "Threshold");
+    lv_obj_set_style_text_color(threshold_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(threshold_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(threshold_title, 5, 5);
+    
+    lv_obj_t *threshold_dec = lv_btn_create(threshold_box);
+    lv_obj_set_size(threshold_dec, 40, 35);
+    lv_obj_set_pos(threshold_dec, 10, 28);
+    lv_obj_set_style_bg_color(threshold_dec, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(threshold_dec, threshold_dec_event, LV_EVENT_CLICKED, this);
+    lv_obj_t *threshold_dec_lbl = lv_label_create(threshold_dec);
+    lv_label_set_text(threshold_dec_lbl, "-");
+    lv_obj_center(threshold_dec_lbl);
+    
+    threshold_label = lv_label_create(threshold_box);
+    lv_label_set_text(threshold_label, "96");
+    lv_obj_set_style_text_font(threshold_label, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(threshold_label, lv_color_hex(0xff00ff), 0);
+    lv_obj_set_pos(threshold_label, 80, 25);
+    
+    lv_obj_t *threshold_inc = lv_btn_create(threshold_box);
+    lv_obj_set_size(threshold_inc, 40, 35);
+    lv_obj_set_pos(threshold_inc, 160, 28);
+    lv_obj_set_style_bg_color(threshold_inc, lv_color_hex(0x444444), (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
+    lv_obj_add_event_cb(threshold_inc, threshold_inc_event, LV_EVENT_CLICKED, this);
+    lv_obj_t *threshold_inc_lbl = lv_label_create(threshold_inc);
+    lv_label_set_text(threshold_inc_lbl, "+");
+    lv_obj_center(threshold_inc_lbl);
+    
+    // Brightness slider (at bottom of settings)
+    lv_obj_t* brightness_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(brightness_box, 220, 90);  // Increased height for better spacing
+    lv_obj_set_pos(brightness_box, 10, 347);
+    lv_obj_set_style_bg_color(brightness_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(brightness_box, 0, 0);
+    lv_obj_set_style_radius(brightness_box, 8, 0);
+    lv_obj_set_style_pad_all(brightness_box, 8, 0);  // Added padding for consistency
+    lv_obj_clear_flag(brightness_box, LV_OBJ_FLAG_SCROLLABLE);  // Disable scrollbars on container
+    
+    lv_obj_t* brightness_title = lv_label_create(brightness_box);
+    lv_label_set_text(brightness_title, "BRIGHTNESS");
+    lv_obj_set_style_text_color(brightness_title, lv_color_hex(0xaaaaaa), 0);
+    lv_obj_set_pos(brightness_title, 10, 5);
+    
+    brightness_label = lv_label_create(brightness_box);
+    char brightness_buf[8];
+    snprintf(brightness_buf, sizeof(brightness_buf), "%d%%", _userBrightness);
+    lv_label_set_text(brightness_label, brightness_buf);
+    lv_obj_set_style_text_font(brightness_label, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(brightness_label, lv_color_hex(0xffaa00), 0);
+    lv_obj_set_pos(brightness_label, 175, 48);
+    
+    brightness_slider = lv_slider_create(brightness_box);
+    lv_obj_set_size(brightness_slider, 155, 10);
+    lv_obj_set_pos(brightness_slider, 10, 50);
+    lv_slider_set_range(brightness_slider, 10, 100);  // 10-100%
+    lv_slider_set_value(brightness_slider, _userBrightness, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x333333), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0xffaa00), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0xffcc00), LV_PART_KNOB);
+    lv_obj_add_flag(brightness_slider, LV_OBJ_FLAG_SCROLL_ON_FOCUS);  // Disable horizontal scrolling
+    lv_obj_clear_flag(brightness_slider, LV_OBJ_FLAG_SCROLLABLE);     // Not scrollable
+    lv_obj_add_event_cb(brightness_slider, brightness_slider_event, LV_EVENT_VALUE_CHANGED, this);
+    
+    // Pilot count: how many tiles the grid and the web show, and how many
+    // seats the daughterboard is told to scan. Same shape as the Threshold box
+    // so it sits in the row where a thumb already looks for steppers.
+    lv_obj_t* pilots_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(pilots_box, 220, 78);
+    lv_obj_set_pos(pilots_box, 10, 443);
+    lv_obj_set_style_bg_color(pilots_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(pilots_box, 1, 0);
+    lv_obj_set_style_border_color(pilots_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(pilots_box, 8, 0);
+    lv_obj_clear_flag(pilots_box, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* pilots_title = lv_label_create(pilots_box);
+    lv_label_set_text(pilots_title, "Pilots");
+    lv_obj_set_style_text_color(pilots_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(pilots_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(pilots_title, 5, 5);
+
+    lv_obj_t* pilot_dec = lv_btn_create(pilots_box);
+    lv_obj_set_size(pilot_dec, 40, 35);
+    lv_obj_set_pos(pilot_dec, 10, 28);
+    lv_obj_set_style_bg_color(pilot_dec, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(pilot_dec, pilot_dec_event, LV_EVENT_CLICKED, this);
+    lv_obj_t* pilot_dec_lbl = lv_label_create(pilot_dec);
+    lv_label_set_text(pilot_dec_lbl, "-");
+    lv_obj_center(pilot_dec_lbl);
+
+    pilot_count_label_ = lv_label_create(pilots_box);
+    lv_label_set_text(pilot_count_label_, "8");
+    lv_obj_set_style_text_font(pilot_count_label_, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(pilot_count_label_, lv_color_hex(0x00aaff), 0);
+    lv_obj_set_pos(pilot_count_label_, 80, 25);
+
+    lv_obj_t* pilot_inc = lv_btn_create(pilots_box);
+    lv_obj_set_size(pilot_inc, 40, 35);
+    lv_obj_set_pos(pilot_inc, 160, 28);
+    lv_obj_set_style_bg_color(pilot_inc, lv_color_hex(0x444444),
+                              (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
+    lv_obj_add_event_cb(pilot_inc, pilot_inc_event, LV_EVENT_CLICKED, this);
+    lv_obj_t* pilot_inc_lbl = lv_label_create(pilot_inc);
+    lv_label_set_text(pilot_inc_lbl, "+");
+    lv_obj_center(pilot_inc_lbl);
+
+
+    attachPageSwipe(config_screen_);
 }
 
 // Update functions (called from standalone mode)
@@ -789,8 +820,12 @@ void LcdUI::updateBattery(float voltage, uint8_t percentage, bool isCharging) {
 
 
 // Button event handlers (LVGL callbacks)
+// Button clicks are suppressed when the press they belong to was a page swipe:
+// LVGL still sends CLICKED on release even though the drag already moved the
+// finger far past the swipe distance (and may have changed page).
 void LcdUI::start_btn_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->_swipe_done_) return;
     if (ui && ui->_startCallback && !ui->_countdownActive) {
         log_line("LCD: START button pressed - beginning countdown");
         // Disable start button during countdown
@@ -803,6 +838,7 @@ void LcdUI::start_btn_event(lv_event_t* e) {
 
 void LcdUI::stop_btn_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->_swipe_done_) return;
     // Cancel countdown if active
     if (ui && ui->_countdownActive) {
         log_line("LCD: STOP button pressed - cancelling countdown");
@@ -822,6 +858,7 @@ void LcdUI::stop_btn_event(lv_event_t* e) {
 
 void LcdUI::clear_btn_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
+    if (ui && ui->_swipe_done_) return;
     if (ui && ui->_clearCallback) {
         log_line("LCD: CLEAR button pressed");
         ui->_clearCallback();
@@ -858,29 +895,29 @@ bool LcdUI::applySeatBandDelta(int dband, int dchannel) {
 // pilot: there is no local tuner any more, every change goes to its seat.
 void LcdUI::band_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui) ui->applySeatBandDelta(-1, 0);
+    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(-1, 0);
 }
 
 void LcdUI::band_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui) ui->applySeatBandDelta(1, 0);
+    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(1, 0);
 }
 
 void LcdUI::channel_prev_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui) ui->applySeatBandDelta(0, -1);
+    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(0, -1);
 }
 
 void LcdUI::channel_next_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (ui) ui->applySeatBandDelta(0, 1);
+    if (ui && !ui->_swipe_done_) ui->applySeatBandDelta(0, 1);
 }
 
 // Threshold +/- moves the ENTER threshold in steps of 5; the host keeps the
 // ENTER-EXIT gap and persists the pair.
 void LcdUI::threshold_dec_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (!ui) return;
+    if (!ui || ui->_swipe_done_) return;
     uint8_t threshold = ui->_threshold_value;
     if (threshold > 15) threshold -= 5;
     ui->updateThreshold(threshold);
@@ -889,7 +926,7 @@ void LcdUI::threshold_dec_event(lv_event_t* e) {
 
 void LcdUI::threshold_inc_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (!ui) return;
+    if (!ui || ui->_swipe_done_) return;
     uint8_t threshold = ui->_threshold_value;
     if (threshold < 245) threshold += 5;
     ui->updateThreshold(threshold);
@@ -916,13 +953,13 @@ void LcdUI::applyPilotCount(uint8_t n, bool dont_ask) {
 
 void LcdUI::pilot_dec_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (!ui || ui->_seat_count <= 1) return;
+    if (!ui || ui->_swipe_done_ || ui->_seat_count <= 1) return;
     ui->applyPilotCount(ui->_seat_count - 1, false);
 }
 
 void LcdUI::pilot_inc_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
-    if (!ui || ui->_seat_count >= 8) return;
+    if (!ui || ui->_swipe_done_ || ui->_seat_count >= 8) return;
     ui->applyPilotCount(ui->_seat_count + 1, false);
 }
 
@@ -997,6 +1034,7 @@ void LcdUI::showPilotWelcome(uint8_t current_count) {
         lv_label_set_text(welcome_remember_label_, "DON'T ASK AGAIN: OFF");
     }
     updatePilotWelcomeButtons();
+    _page = PAGE_OTHER;
     lv_scr_load(welcome_screen_);
     lv_obj_invalidate(welcome_screen_);
     log_fmt("LCD: pilot welcome (current %u)\n", (unsigned)current_count);
@@ -1489,7 +1527,10 @@ void LcdUI::brightness_slider_event(lv_event_t* e) {
 
 void LcdUI::showMainScreen() {
     seats_forced_main_ = true;
-    if (main_screen_) lv_scr_load(main_screen_);
+    if (main_screen_) {
+        _page = PAGE_TIMER;
+        lv_scr_load(main_screen_);
+    }
 }
 
 void LcdUI::showSeatsScreen() {
@@ -1498,10 +1539,23 @@ void LcdUI::showSeatsScreen() {
     if (!seats_screen_) createSeatsScreen();
     if (seats_screen_) {
         _lastSeatsUpdate = 0;
+        _page = PAGE_GRID;
         lv_scr_load(seats_screen_);
         lv_obj_invalidate(seats_screen_);
         log_line("LCD: seats grid shown\n");
     }
+}
+
+void LcdUI::showConfigScreen() {
+    if (!main_screen_) return;
+    if (!config_screen_) createConfigScreen();
+    if (!config_screen_) return;
+    // Same as the timer page: do not let updateSeats() pull the grid back.
+    seats_forced_main_ = true;
+    _page = PAGE_CONFIG;
+    lv_scr_load(config_screen_);
+    lv_obj_invalidate(config_screen_);
+    log_line("LCD: config screen shown\n");
 }
 
 void LcdUI::setSeatSelectCallback(void (*cb)(uint8_t)) { _seatSelectCallback = cb; }
@@ -1509,6 +1563,7 @@ void LcdUI::setSeatSelectCallback(void (*cb)(uint8_t)) { _seatSelectCallback = c
 void LcdUI::setSelectedSeat(uint8_t seat) {
     seat_selected_ = seat < 8 ? seat : 0;
     if (lbl_edit_) lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
+    if (lbl_pilot_cfg_) lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
     if (!tiles_[0]) return;
     for (uint8_t i = 0; i < 8; ++i) {
         if (!tiles_[i]) continue;
@@ -1536,7 +1591,7 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     if (code == LV_EVENT_PRESSED) {
         ui->_tile_press_ms = hal_millis();
         ui->_tile_press_seat = seat;
-        ui->_grid_swiped_ = false;
+        ui->_swipe_done_ = false;
         return;
     }
 
@@ -1550,16 +1605,16 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     }
     ui->_tile_press_seat = 0xFF;
 
-    // A drag that became a grid swipe also ends with a RELEASED on the tile it
+    // A drag that became a page swipe also ends with a RELEASED on the tile it
     // started on: that is the swipe, not a tap.
-    if (ui->_grid_swiped_) return;
+    if (ui->_swipe_done_) return;
 
     // A flick fast enough to skip every PRESSING sample still lands here far
-    // from where it started: same swipe, same screen change.
+    // from where it started: same swipe, same page change.
     if (lv_indev_t* indev = lv_indev_get_act()) {
         lv_point_t p;
         lv_indev_get_point(indev, &p);
-        if (ui->gridSwipeCheck(p)) return;
+        if (ui->pageSwipeCheck(p)) return;
     }
 
     // A tap opens the pilot. There is no hold gesture: nothing on this panel
@@ -1571,29 +1626,64 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     ui->showPilotScreen(seat);
 }
 
-// Grid swipe: once the finger has travelled GRID_SWIPE_PX from where it landed
-// and is clearly moving horizontally, leave the pilot grid for the timer
-// screen - the settings (Pilots stepper, threshold, band/channel, brightness)
-// are one swipe away instead of tile -> pilot screen -> TIMER. The NP button on
-// the timer screen and tapping a tile still go back / open a pilot.
+// Pages run left to right: grid (0) -> timer (1) -> config (2). A finger
+// moving left is "next page", a finger moving right is "previous page", and
+// both stop at the ends - there is no wrap. A swipe that has nowhere to go
+// still marks the press as a swipe, so its release is not taken for a tap on
+// a tile or a click on a button it happens to end over.
 //
-// This is deliberately not LVGL's LV_EVENT_GESTURE: that compares the per-read
-// vector against gesture_min_velocity (3 px) and zeroes its running sum when a
-// read moves less, so a finger that pauses, or a touch controller that repeats
-// a sample, resets it and the swipe never reaches gesture_limit. Total travel
+// Deliberately not LVGL's LV_EVENT_GESTURE: that compares the per-read vector
+// against gesture_min_velocity (3 px) and zeroes its running sum when a read
+// moves less, so a finger that pauses, or a touch controller that repeats a
+// sample, resets it and the swipe never reaches gesture_limit. Total travel
 // from the press point has no such reset.
-bool LcdUI::gridSwipeCheck(const lv_point_t& p) {
-    if (!_swipe_active_ || _grid_swiped_) return false;
+bool LcdUI::pageSwipeCheck(const lv_point_t& p) {
+    if (!_swipe_active_ || _swipe_done_) return false;
     const int dx = (int)p.x - (int)_swipe_start_x;
     const int dy = (int)p.y - (int)_swipe_start_y;
-    if (LV_ABS(dx) < GRID_SWIPE_PX || LV_ABS(dx) <= 2 * LV_ABS(dy)) return false;
-    _grid_swiped_ = true;
-    log_fmt("LCD: grid swipe %s -> timer\n", dx < 0 ? "left" : "right");
-    showMainScreen();
+    if (LV_ABS(dx) < SWIPE_PX || LV_ABS(dx) <= 2 * LV_ABS(dy)) return false;
+    _swipe_done_ = true;
+
+    static const char* const kNames[] = {"grid", "timer", "config"};
+    const char* before = _page < 3 ? kNames[_page] : "other";
+    if (dx < 0) {                                   // finger left: next page
+        if (_page == PAGE_GRID) showMainScreen();
+        else if (_page == PAGE_TIMER) showConfigScreen();
+    } else {                                        // finger right: back
+        if (_page == PAGE_CONFIG) showMainScreen();
+        // The grid only exists with more than one pilot; with one, the timer
+        // screen is the first page.
+        else if (_page == PAGE_TIMER && _seat_count > 1) showSeatsScreen();
+    }
+    const char* after = _page < 3 ? kNames[_page] : "other";
+    log_fmt("LCD: swipe %s (%s -> %s)\n", dx < 0 ? "left" : "right", before, after);
     return true;
 }
 
-void LcdUI::seatsSwipeCb(lv_event_t* e) {
+// Every descendant of the page bubbles its press events up to the screen, so a
+// drag that starts on any box, label or button reaches the tracker. The
+// brightness slider is the exception: a horizontal drag on it is the slider
+// itself, not a page swipe.
+void LcdUI::bubblePressEvents(lv_obj_t* root) {
+    if (!root) return;
+    const uint32_t n = lv_obj_get_child_cnt(root);
+    for (uint32_t i = 0; i < n; ++i) {
+        lv_obj_t* ch = lv_obj_get_child(root, i);
+        if (ch == brightness_slider) continue;
+        lv_obj_add_flag(ch, LV_OBJ_FLAG_EVENT_BUBBLE);
+        bubblePressEvents(ch);
+    }
+}
+
+void LcdUI::attachPageSwipe(lv_obj_t* scr) {
+    if (!scr) return;
+    lv_obj_add_event_cb(scr, pageSwipeCb, LV_EVENT_PRESSED, this);
+    lv_obj_add_event_cb(scr, pageSwipeCb, LV_EVENT_PRESSING, this);
+    lv_obj_add_event_cb(scr, pageSwipeCb, LV_EVENT_RELEASED, this);
+    bubblePressEvents(scr);
+}
+
+void LcdUI::pageSwipeCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
     if (!ui) return;
     lv_indev_t* indev = lv_indev_get_act();
@@ -1603,15 +1693,15 @@ void LcdUI::seatsSwipeCb(lv_event_t* e) {
     const lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
         // A press that started on the screen itself re-enters here when the
-        // drag crosses onto a tile: keep the original start point.
+        // drag crosses onto a child: keep the original start point.
         if (!ui->_swipe_active_) {
             ui->_swipe_active_ = true;
-            ui->_grid_swiped_ = false;
+            ui->_swipe_done_ = false;
             ui->_swipe_start_x = p.x;
             ui->_swipe_start_y = p.y;
         }
     } else if (code == LV_EVENT_PRESSING) {
-        ui->gridSwipeCheck(p);
+        ui->pageSwipeCheck(p);
     } else if (code == LV_EVENT_RELEASED) {
         ui->_swipe_active_ = false;
     }
@@ -1686,6 +1776,7 @@ void LcdUI::showPilotScreen(uint8_t seat) {
     }
     refreshPilotScreen();
     lv_obj_invalidate(pilot_screen_);
+    _page = PAGE_OTHER;   // not part of the swipe chain; GRID / TIMER leave it
     lv_scr_load(pilot_screen_);
     log_fmt("LCD: pilot screen P%u\n", seat + 1);
 }
@@ -1779,11 +1870,6 @@ void LcdUI::createSeatsScreen() {
     lv_obj_set_style_bg_color(seats_screen_, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(seats_screen_, 0, 0);
     lv_obj_clear_flag(seats_screen_, LV_OBJ_FLAG_SCROLLABLE);
-    // The tiles carry LV_OBJ_FLAG_EVENT_BUBBLE, so the press events of a drag
-    // that starts on a tile reach the screen's swipe tracker below.
-    lv_obj_add_event_cb(seats_screen_, seatsSwipeCb, LV_EVENT_PRESSED, this);
-    lv_obj_add_event_cb(seats_screen_, seatsSwipeCb, LV_EVENT_PRESSING, this);
-    lv_obj_add_event_cb(seats_screen_, seatsSwipeCb, LV_EVENT_RELEASED, this);
 
     for (int i = 0; i < 8; ++i) {
         const int col = i % 2;
@@ -1799,9 +1885,6 @@ void LcdUI::createSeatsScreen() {
         lv_obj_set_style_pad_all(tile, 0, 0);
         lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
-        // Bubble press events to the grid screen so its swipe tracker sees a
-        // drag that starts on a tile.
-        lv_obj_add_flag(tile, LV_OBJ_FLAG_EVENT_BUBBLE);
         // PRESSED/RELEASED rather than CLICKED/LONG_PRESSED: the hold is timed
         // here, so the gesture does not depend on LVGL's long-press timer.
         lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_PRESSED, this);
@@ -1833,6 +1916,8 @@ void LcdUI::createSeatsScreen() {
         lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 7, -5);
         seat_laps_[i] = meta;
     }
+    // After the tiles exist: the tracker flags every child it has to bubble.
+    attachPageSwipe(seats_screen_);
     layoutSeatTiles(_seat_count);
     setSelectedSeat(seat_selected_);
 }
@@ -1856,6 +1941,7 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
         if (lbl_edit_) lv_obj_add_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         if (seats_screen_ && lv_scr_act() == seats_screen_ && main_screen_) {
+            _page = PAGE_TIMER;
             lv_scr_load(main_screen_);
         }
         return;
@@ -1873,6 +1959,10 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
     if (lbl_edit_) {
         lv_obj_clear_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text_fmt(lbl_edit_, "P%u", (unsigned)(seat_selected_ + 1));
+    }
+    // The config page names the pilot its band/channel steppers act on.
+    if (lbl_pilot_cfg_) {
+        lv_label_set_text_fmt(lbl_pilot_cfg_, "P%u", (unsigned)(seat_selected_ + 1));
     }
 
     // The grid is the default view when more than one pilot is present; tapping
