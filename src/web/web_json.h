@@ -75,6 +75,9 @@ struct StatusView {
 
   bool audio_enabled = true;
   const char* view = "pilots";
+  // False until the user has picked a pilot count at least once; the page's
+  // first-run "How many pilots?" prompt keys off it.
+  bool pilots_chosen = false;
   const char* firmware = nullptr;
 };
 
@@ -142,6 +145,7 @@ inline bool formatStatus(const StatusView& v, Writer& w) {
 
   if (!w.ch(',') || !w.kvBool("audio_enabled", v.audio_enabled)) return false;
   if (!w.ch(',') || !w.kv("view", v.view ? v.view : "pilots")) return false;
+  if (!w.ch(',') || !w.kvBool("pilots_chosen", v.pilots_chosen)) return false;
   if (v.firmware) {
     if (!w.ch(',') || !w.kv("firmware", v.firmware)) return false;
   }

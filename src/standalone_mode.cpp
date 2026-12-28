@@ -101,10 +101,24 @@ void StandaloneMode::begin() {
         _lcdUI->setSeatBumpCallback([](uint8_t seat, int dir) {
             if (Session* sess = session_global::instance()) sess->bumpSeatFrequency(seat, dir);
         });
+        // The welcome screen and the settings stepper both report here; the
+        // stepper passes dont_ask = false, the welcome screen its toggle.
+        _lcdUI->setPilotCountCallback([](uint8_t count, bool dont_ask) {
+            if (Session* sess = session_global::instance()) sess->setPilotCount(count);
+            if (dont_ask) user_prefs::setAskPilotsOnBoot(false);
+        });
 
         _lcdUI->updateBandChannel(0, 0);
         _lcdUI->updateFrequency(0);
         _lcdUI->updateThreshold(enter_rssi);
+
+        // "How many pilots?" at every boot, with the stored count already
+        // highlighted, until the user ticks "don't ask again".
+        if (user_prefs::askPilotsOnBoot()) {
+            Session* sess = session_global::instance();
+            _lcdUI->showPilotWelcome(sess ? sess->seatCount() : user_prefs::pilotCount());
+            _welcomeRev = user_prefs::pilotRevision();
+        }
 
         // ESP32-S3: pin the UI task to Core 0 with the web server; 8 KB stack
         // for LVGL with full-screen rendering.
@@ -155,6 +169,13 @@ void StandaloneMode::process() {
                     best_times[i] = seat.best_lap_ms;
                 }
                 _lcdUI->updateSeats(rssi, laps, mhz, lap_times, best_times, n);
+
+                // The count was chosen somewhere else (the web page) while
+                // the welcome prompt was up: leave it for the grid/timer.
+                if (_lcdUI->pilotWelcomeActive() &&
+                    user_prefs::pilotRevision() != _welcomeRev) {
+                    _lcdUI->dismissPilotWelcome();
+                }
 
                 // The timer screen follows the selected pilot.
                 const SeatSnapshot active = sess->seat(sel);

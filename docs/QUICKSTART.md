@@ -27,7 +27,13 @@ flasher: unplug it from the host, connect its own USB-C, Device →
 
 ## 4. Tune and race
 
-- **Pilots view**: eight tiles, one per seat. Tap a tile to select it.
+- **How many pilots?** At every boot the touchscreen asks how many pilots you
+  are timing — tap 1–8, or tick *don't ask again* to just reuse the stored
+  count. The same choice lives under **Configuration → Pilots** on the web page
+  and as the **Pilots** stepper on the timer screen. Pick 1 for a solo pilot:
+  the timer view is the whole UI, and the daughterboard only scans that many
+  seats.
+- **Pilots view**: one tile per pilot. Tap a tile to select it.
 - **Pilot screen (touch)**: band row (A B E F R L) over channel row (1-8); each tap
   sends the frequency to that seat.
 - **Measure noise floor** (web): samples ~2 s of idle RF and sets ENTER/EXIT.

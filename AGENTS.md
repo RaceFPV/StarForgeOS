@@ -41,7 +41,7 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 | Path | What |
 |---|---|
 | `src/main.cpp`, `src/standalone_mode.cpp` | wiring and orchestration; `StandaloneMode` owns the LCD |
-| `src/session/session.*`, `lap_timer.h` | **the** state model: seats, race arm, thresholds, laps, RSSI trace |
+| `src/session/session.*`, `lap_timer.h` | **the** state model: seats, pilot count (1-8, `user_prefs::pilotCount()`), race arm, thresholds, laps, RSSI trace |
 | `src/link/sf_link.*`, `frame.h`, `c5mk_proto.h`, `seat_health.h` | C5 link: framing, two wire protocols (sflink / C5MK), seat health |
 | `src/ui/lcd_ui.*` | LVGL touch UI: pilot grid, pilot screen, timer screen (selected pilot), settings |
 | `src/web/web_server.*`, `web_api.h`, `web_json.h`, `race_export.h`, `json_writer.h`, `calibration.h` | HTTP server; the control API and its registry; response formatters |
@@ -119,6 +119,13 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
   Read `chip-id` before every write — the S3 and C5 share USB VID:PID.
 - **A flat board of RSSI 1 is an untuned node, not sleep.** `view()` returns 1
   for a seat with frequency 0; a single `SET_FREQ` proves it.
+- **A seat the host is not using is sent frequency 0, never left as it was.**
+  The node's `SET_SEATS` with count N only programs seats 0..N-1; its sampler
+  only skips a seat whose frequency is 0. `SfLink::pushSeatTable()` sends the
+  whole board with the tail 0 first and then the count-N frame, so the unused
+  seats stop being hopped *and* the node's `activeSeats_` (HELLO_ACK,
+  `c5.seats_active`) matches the set pilot count. A retune rewrites the mask too
+  on the C5MK path; do not fall back to an 8-seat scan list there.
 - **Reset reason `ESP_RST_USB` (11)** means the USB peripheral reset the chip
   (opening a serial port, esptool, DTR/RTS) — that is not a crash.
 

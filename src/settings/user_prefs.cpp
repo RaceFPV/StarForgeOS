@@ -9,10 +9,29 @@ namespace {
 constexpr char kNamespace[] = "sfos";
 constexpr char kKeyAudio[] = "audio_en";
 constexpr char kKeyView[] = "web_view";
+constexpr char kKeyPilots[] = "pilots";
+constexpr char kKeyPilotsSet[] = "pilots_set";
+constexpr char kKeyPilotsAsk[] = "pilots_ask";
+
+constexpr uint8_t kMinPilots = 1;
+constexpr uint8_t kMaxPilots = 8;
+constexpr uint8_t kDefaultPilots = 8;
 
 bool g_audio = true;
 bool g_view_pilots = true;
+uint8_t g_pilots = kDefaultPilots;
+bool g_pilots_chosen = false;
+bool g_pilots_ask = true;
+uint32_t g_pilots_rev = 0;
 bool (*g_audio_hook)() = nullptr;
+
+uint8_t clampPilots(uint8_t n) {
+    // A value written by a build that knew more seats (or a blank key) must not
+    // park the board at 0 pilots, which would hide every tile.
+    if (n < kMinPilots) return kMinPilots;
+    if (n > kMaxPilots) return kMaxPilots;
+    return n;
+}
 
 }  // namespace
 
@@ -24,6 +43,9 @@ void load() {
     if (!prefs.open(kNamespace, true)) return;
     g_audio = prefs.getUChar(kKeyAudio, 1) != 0;
     g_view_pilots = prefs.getUChar(kKeyView, 1) != 0;
+    g_pilots = clampPilots(prefs.getUChar(kKeyPilots, kDefaultPilots));
+    g_pilots_chosen = prefs.getUChar(kKeyPilotsSet, 0) != 0;
+    g_pilots_ask = prefs.getUChar(kKeyPilotsAsk, 1) != 0;
     prefs.close();
 }
 
@@ -48,6 +70,34 @@ bool setWebView(const char* view) {
     NvsStore prefs;
     if (!prefs.open(kNamespace, false)) return false;
     const bool ok = prefs.putUChar(kKeyView, pilots ? 1 : 0) != 0;
+    prefs.close();
+    return ok;
+}
+
+uint8_t pilotCount() { return g_pilots; }
+bool pilotCountChosen() { return g_pilots_chosen; }
+bool askPilotsOnBoot() { return g_pilots_ask; }
+uint32_t pilotRevision() { return g_pilots_rev; }
+
+bool setPilotCount(uint8_t n) {
+    if (n < kMinPilots || n > kMaxPilots) return false;
+    g_pilots = n;
+    g_pilots_chosen = true;
+    ++g_pilots_rev;
+    NvsStore prefs;
+    if (!prefs.open(kNamespace, false)) return false;
+    bool ok = prefs.putUChar(kKeyPilots, n) != 0;
+    ok = prefs.putUChar(kKeyPilotsSet, 1) != 0 && ok;
+    prefs.close();
+    return ok;
+}
+
+bool setAskPilotsOnBoot(bool ask) {
+    g_pilots_ask = ask;
+    ++g_pilots_rev;
+    NvsStore prefs;
+    if (!prefs.open(kNamespace, false)) return false;
+    const bool ok = prefs.putUChar(kKeyPilotsAsk, ask ? 1 : 0) != 0;
     prefs.close();
     return ok;
 }

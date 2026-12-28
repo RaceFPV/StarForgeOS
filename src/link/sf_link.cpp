@@ -91,6 +91,7 @@ void SfLink::poll() {
   bool adopt_deferred = false;
   c5mk::StatusMsg deferred_msg;
   uint16_t table[8] = {};
+  uint8_t active = 8;
   uint8_t target_gain = c5mk::kDefaultGain;
 
   {
@@ -113,6 +114,7 @@ void SfLink::poll() {
         for (uint8_t i = 0; i < 8; ++i) {
           table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
         }
+        active = active_seats_;
         c5mk_scan_dirty_ = false;
       }
       if (gain_dirty) {
@@ -155,7 +157,7 @@ void SfLink::poll() {
       sendC5mkGain(target_gain);
     }
     if (scan_dirty || retry_p) {
-      sendC5mkScanList(table, 8);
+      sendC5mkScanList(table, active);
     }
     if (now - last_c5mk_q_ms_ >= C5MK_HEARTBEAT_MS) {
       last_c5mk_q_ms_ = now;
@@ -231,7 +233,9 @@ bool SfLink::sendC5mkScanList(const uint16_t* mhz, uint8_t count) {
   if (n == 0) return false;
   {
     std::lock_guard<std::recursive_mutex> lk(mu_);
-    for (uint8_t i = 0; i < 8; ++i) {
+    // Only the active slots are ours to rewrite: seats past the count keep
+    // their remembered frequency for when the count grows again.
+    for (uint8_t i = 0; i < count; ++i) {
       if (mhz_[i] != full[i]) {
         mhz_[i] = full[i];
         c5mk_smoothers_[i].reset();
@@ -248,32 +252,64 @@ bool SfLink::sendC5mkScanList(const uint16_t* mhz, uint8_t count) {
 
 bool SfLink::sendHello() { return send(sflink::T_HELLO, nullptr, 0); }
 
-bool SfLink::setSeats(const uint16_t* mhz, uint8_t count) {
-  if (!mhz || count == 0 || count > 8) return false;
+void SfLink::setActiveSeatCount(uint8_t n) {
+  if (n < 1) n = 1;
+  if (n > 8) n = 8;
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  active_seats_ = n;
+}
 
+uint8_t SfLink::activeSeatCount() const {
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  return active_seats_;
+}
+
+bool SfLink::pushSeatTable() {
+  uint16_t table[8];
+  uint8_t active;
   uint8_t transport;
   {
     std::lock_guard<std::recursive_mutex> lk(mu_);
+    if (!st_.connected) return false;
+    active = active_seats_;
     transport = st_.transport;
-  }
-  if (transport == SfLinkStatus::TRANSPORT_C5MK) {
-    return sendC5mkScanList(mhz, count);
+    // Active seats get their remembered frequency (Raceband default when it
+    // was never set); the unused tail goes out as 0, which the node treats as
+    // "off" - its sampler skips a seat with no frequency without hopping to it.
+    for (uint8_t i = 0; i < 8; ++i) {
+      if (i >= active) {
+        table[i] = 0;
+      } else {
+        if (!mhz_[i]) mhz_[i] = kDefaultFreqs[i];
+        table[i] = mhz_[i];
+      }
+    }
   }
 
-  uint8_t p[1 + 8 * 2];
-  const uint8_t len = sflink::setSeatsPayload(p, sizeof(p), mhz, count);
-  if (!len) return false;
-  {
-    std::lock_guard<std::recursive_mutex> lk(mu_);
-    for (uint8_t i = 0; i < count; ++i) mhz_[i] = mhz[i];
+  if (transport == SfLinkStatus::TRANSPORT_C5MK) {
+    return sendC5mkScanList(table, active);
   }
-  return send(sflink::T_SET_SEATS, p, len);
+
+  // sflink: two frames. A SET_SEATS with count N only programs seats 0..N-1
+  // and leaves the rest as they were, so first send the whole board with the
+  // tail off (0 disables a seat and stops the sampler hopping it), then tell
+  // the node N seats are in play - its level report and HELLO_ACK stop
+  // advertising the disabled tail as well.
+  uint8_t p[1 + 8 * 2];
+  uint8_t len = sflink::setSeatsPayload(p, sizeof(p), table, 8);
+  bool ok = len && send(sflink::T_SET_SEATS, p, len);
+  if (active < 8) {
+    len = sflink::setSeatsPayload(p, sizeof(p), table, active);
+    ok = (len && send(sflink::T_SET_SEATS, p, len)) || ok;
+  }
+  return ok;
 }
 
 bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
   if (seat >= 8) return false;
 
   uint8_t transport;
+  uint8_t active = 8;
   uint16_t table[8] = {};
   {
     std::lock_guard<std::recursive_mutex> lk(mu_);
@@ -283,10 +319,13 @@ bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
         table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
       }
       table[seat] = mhz;
+      active = active_seats_;
     }
   }
   if (transport == SfLinkStatus::TRANSPORT_C5MK) {
-    return sendC5mkScanList(table, 8);
+    // A C5MK retune rewrites the whole scan list; keep the pilot-count mask so
+    // it does not switch the unused seats back on.
+    return sendC5mkScanList(table, active);
   }
 
   uint8_t p[3];
@@ -473,12 +512,10 @@ void SfLink::handleFrame(const sflink::Decoder& d) {
     log_fmt("daughterboard up: C5 %u.%u.%u, %u/%u seats, link_pair=%u\n",
              s.fw_major, s.fw_minor, s.fw_patch, s.seats_active, s.seats_max,
              s.link_pair);
-    // Re-send the host's own table, not the defaults: a reconnect must not move
-    // pilots off the channels the race director set. An unset seat falls back to
-    // its Raceband default.
-    uint16_t table[8];
-    for (uint8_t i = 0; i < 8; ++i) table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
-    setSeats(table, s.seats_active ? s.seats_active : 8);
+    // Re-send the host's own table (masked to the pilot count), not the
+    // defaults: a reconnect must not move pilots off the channels the race
+    // director set, and must not switch the unused seats back on.
+    pushSeatTable();
   }
 }
 
@@ -549,9 +586,7 @@ void SfLink::handleC5mkStatus(const c5mk::StatusMsg& msg) {
             s.fw_major, s.fw_minor, s.fw_patch, s.seats_active, s.seats_max,
             s.link_pair);
     sendC5mkGain(c5mk_target_gain_);
-    uint16_t table[8];
-    for (uint8_t i = 0; i < 8; ++i) table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
-    setSeats(table, 8);
+    pushSeatTable();
   }
 }
 

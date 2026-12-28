@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=20">
+    <link rel="stylesheet" href="/style.css?v=21">
 </head>
 <body>
     <div class="container">
@@ -28,6 +28,26 @@
             </div>
         </header>
 
+        <!-- First-run pilot count, shown only while /api/status reports
+             pilots_chosen:false (a fresh board, or one with no touchscreen to
+             ask on). One tap saves the count and asks once. -->
+        <div class="pilot-welcome" id="pilotWelcome" style="display:none">
+            <div class="pilot-welcome-card">
+                <h2>How many pilots?</h2>
+                <p>Pick how many pilots you are timing. Change it any time under Configuration.</p>
+                <div class="pilot-count-grid">
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(1)">1</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(2)">2</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(3)">3</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(4)">4</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(5)">5</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(6)">6</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(7)">7</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(8)">8</button>
+                </div>
+            </div>
+        </div>
+
         <!-- Multi-pilot: the primary view when the link reports more than one seat -->
         <section class="card seats-panel" id="seatsPanel" style="display:none">
             <div class="seats-grid" id="seatsGrid"></div>
@@ -44,6 +64,21 @@
                 <span class="expand-icon collapsed" id="configIcon">&#9660;</span>
             </div>
             <div class="config-content collapsed" id="configContent">
+                <div class="config-row">
+                    <div class="config-item">
+                        <label for="pilotSelect">Pilots:</label>
+                        <select id="pilotSelect" onchange="setPilotCount(this.value)">
+                            <option value="1">1 pilot</option>
+                            <option value="2">2 pilots</option>
+                            <option value="3">3 pilots</option>
+                            <option value="4">4 pilots</option>
+                            <option value="5">5 pilots</option>
+                            <option value="6">6 pilots</option>
+                            <option value="7">7 pilots</option>
+                            <option value="8">8 pilots</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="config-row">
                     <div class="config-item">
                         <label for="bandSelect">FPV Band:</label>
@@ -146,7 +181,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=20"></script>
+    <script src="/app.js?v=21"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

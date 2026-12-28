@@ -5,6 +5,7 @@
 #include "link/seat_health.h"   // allSeatsUntuned
 #include "link/sf_link.h"
 #include "platform/hal.h"
+#include "settings/user_prefs.h"
 
 // Guards seats_ between the main loop and the HTTP task.
 static portMUX_TYPE seat_mux_ = portMUX_INITIALIZER_UNLOCKED;
@@ -19,7 +20,7 @@ void setInstance(Session* s) { g_session = s; }
 }  // namespace session_global
 
 void Session::begin() {
-  seat_count_ = 8;
+  seat_count_ = user_prefs::pilotCount();
   for (uint8_t i = 0; i < 8; ++i) {
     seats_[i] = SeatSnapshot{};
     seats_[i].index = i;
@@ -80,15 +81,44 @@ void Session::update() {
     pending_arm_ = 0;
   }
 
-  if (link) updateFromLink(link);
+  if (link) {
+    // The link keeps the count the node should be scanning; the stored one is
+    // the source of truth, so hand over a change (boot, or a new count from the
+    // web/LCD) and push the masked table. No-op while the link is still down -
+    // the connect handler sends it as soon as a node answers.
+    if (link->activeSeatCount() != seat_count_) {
+      link->setActiveSeatCount(seat_count_);
+      link->pushSeatTable();
+    }
+    updateFromLink(link);
+  }
   recordHistory(now);
+}
+
+bool Session::setPilotCount(uint8_t n) {
+  if (n < 1 || n > 8) return false;
+  const bool saved = user_prefs::setPilotCount(n);
+  if (n == seat_count_) return saved;
+  // Seats that no longer exist lose their lap state: the total and the lap
+  // lists must match what is on screen, and a seat that comes back later
+  // starts clean rather than reappearing with an old race on it.
+  for (uint8_t i = n; i < seat_count_ && i < 8; ++i) resetSeatTiming(i);
+  if (selected_ >= n) {
+    selected_ = 0;
+    clearHistory();
+  }
+  seat_count_ = n;
+  log_fmt("session: pilots=%u\n", (unsigned)n);
+  return saved;
 }
 
 void Session::resetSeatTiming(uint8_t seat) {
   lap_[seat].reset();
+  portENTER_CRITICAL(&seat_mux_);
   seats_[seat].laps = 0;
   seats_[seat].last_lap_ms = 0;
   seats_[seat].best_lap_ms = 0;
+  portEXIT_CRITICAL(&seat_mux_);
 }
 
 // Push a seat's timing into the snapshot the web task and the UI read.
@@ -136,7 +166,7 @@ uint16_t Session::totalLaps() const {
 }
 
 void Session::selectSeat(uint8_t seat) {
-  if (seat >= 8) return;
+  if (seat >= seat_count_) return;
   if (seat != selected_) {
     selected_ = seat;
     // One trace, one pilot: a spliced history would read as two levels at once.
@@ -168,9 +198,9 @@ void Session::updateFromLink(SfLink* link) {
     return;
   }
 
-  if (snap.seats_max > 0) {
-    seat_count_ = snap.seats_max > 8 ? 8 : (snap.seats_max < 2 ? 2 : snap.seats_max);
-  }
+  // The count is the stored preference (1..8), never the node's slot count:
+  // a board set to two pilots must not grow back to eight because the
+  // daughterboard reports eight.
   const uint8_t seats = seat_count_;
 
   for (uint8_t i = 0; i < 8; ++i) {
@@ -211,14 +241,10 @@ void Session::updateFromLink(SfLink* link) {
     if (all_off_since_ms_ == 0) {
       all_off_since_ms_ = now;
     } else if (now - all_off_since_ms_ > 3000) {
-      // The host's own table is the source of truth; an unset seat falls back
-      // to its Raceband default rather than sending 0 (which means "off").
-      uint16_t table[8];
-      for (uint8_t i = 0; i < seats; ++i) {
-        const uint16_t m = link->seatMHz(i);
-        table[i] = m ? m : sf::kBandTable[sf::kBandR][i];
-      }
-      const bool ok = link->setSeats(table, seats);
+      // The host's own table is the source of truth; the same masked push the
+      // connect handler sends re-programs the active seats and leaves the
+      // unused tail off.
+      const bool ok = link->pushSeatTable();
       log_fmt("node lost its seat table: re-sent %u frequencies (%s)\n",
               (unsigned)seats, ok ? "sent" : "busy");
       all_off_since_ms_ = now;   // rate limit; retried if it did not take
@@ -241,7 +267,7 @@ bool Session::setThresholds(uint8_t enter, uint8_t exit) {
 
 bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {
   SfLink* link = activeLink();
-  if (!link || seat >= 8) return false;
+  if (!link || seat >= seat_count_ || seat >= 8) return false;
   const bool ok = link->setFrequency(seat, mhz);
   if (ok) seats_[seat].mhz = mhz;
   return ok;
@@ -249,7 +275,7 @@ bool Session::setSeatFrequency(uint8_t seat, uint16_t mhz) {
 
 bool Session::bumpSeatFrequency(uint8_t seat, int dir) {
   SfLink* link = activeLink();
-  if (!link || seat >= 8) return false;
+  if (!link || seat >= seat_count_ || seat >= 8) return false;
 
   // Step within the Raceband. An off-band frequency steps from its nearest
   // channel instead of jumping to R1 (see config/bands.h).

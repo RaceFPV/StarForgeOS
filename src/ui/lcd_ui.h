@@ -48,6 +48,16 @@ public:
     void setSeatBumpCallback(void (*cb)(uint8_t, int));
     // Band/channel edits, applied to the selected pilot on a C5 link.
     void setSeatApplyCallback(void (*cb)(uint8_t, uint16_t));
+    // How many pilots this board tracks. The welcome screen at boot
+    // ("How many pilots?") and the Pilots stepper in the timer screen's
+    // settings both report through this callback; the stepper passes
+    // dont_ask = false, the welcome screen passes the "don't ask again" box.
+    void setPilotCountCallback(void (*cb)(uint8_t count, bool dont_ask));
+    // Full-screen first-run prompt shown at boot while the user still wants
+    // to be asked. Tapping a number reports it and leaves the screen.
+    void showPilotWelcome(uint8_t current_count);
+    bool pilotWelcomeActive() const;
+    void dismissPilotWelcome();
     void setSelectedSeat(uint8_t seat);
     uint8_t selectedSeat() const { return seat_selected_; }
     
@@ -87,6 +97,22 @@ private:
     void (*_seatSelectCallback)(uint8_t) = nullptr;
     void (*_seatBumpCallback)(uint8_t, int) = nullptr;
     void (*_seatApplyCallback)(uint8_t, uint16_t) = nullptr;
+    void (*_pilotCountCallback)(uint8_t, bool) = nullptr;
+    // Pilot-count UI: the welcome screen and the settings stepper.
+    lv_obj_t* welcome_screen_ = nullptr;
+    lv_obj_t* welcome_btn_[8] = {};
+    lv_obj_t* welcome_remember_btn_ = nullptr;
+    lv_obj_t* welcome_remember_label_ = nullptr;
+    bool welcome_dont_ask_ = false;
+    uint8_t welcome_current_ = 0;
+    lv_obj_t* pilot_count_label_ = nullptr;
+    lv_obj_t* btn_seats_label_ = nullptr;
+    uint8_t pilot_label_shown_ = 0;
+    uint8_t tile_layout_count_ = 0;
+    void createPilotWelcome();
+    void updatePilotWelcomeButtons();
+    void layoutSeatTiles(uint8_t count);
+    void applyPilotCount(uint8_t n, bool dont_ask);
     bool applySeatBandDelta(int dband, int dchannel);
     uint8_t seat_band_ = 4;   // Raceband
     uint8_t seat_channel_ = 0;
@@ -222,6 +248,10 @@ private:
     static void threshold_dec_event(lv_event_t* e);
     static void threshold_inc_event(lv_event_t* e);
     static void brightness_slider_event(lv_event_t* e);
+    static void pilot_dec_event(lv_event_t* e);
+    static void pilot_inc_event(lv_event_t* e);
+    static void welcome_count_event(lv_event_t* e);
+    static void welcome_remember_event(lv_event_t* e);
     
     // Create UI elements
     void createUI();

@@ -518,10 +518,53 @@ void LcdUI::createUI() {
     lv_obj_clear_flag(brightness_slider, LV_OBJ_FLAG_SCROLLABLE);     // Not scrollable
     lv_obj_add_event_cb(brightness_slider, brightness_slider_event, LV_EVENT_VALUE_CHANGED, this);
     
+    // Pilot count: how many tiles the grid and the web show, and how many
+    // seats the daughterboard is told to scan. Same shape as the Threshold box
+    // so it sits in the row where a thumb already looks for steppers.
+    lv_obj_t* pilots_box = lv_obj_create(scr);
+    lv_obj_set_size(pilots_box, 220, 78);
+    lv_obj_set_pos(pilots_box, 10, 804);
+    lv_obj_set_style_bg_color(pilots_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(pilots_box, 1, 0);
+    lv_obj_set_style_border_color(pilots_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(pilots_box, 8, 0);
+    lv_obj_clear_flag(pilots_box, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* pilots_title = lv_label_create(pilots_box);
+    lv_label_set_text(pilots_title, "Pilots");
+    lv_obj_set_style_text_color(pilots_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(pilots_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(pilots_title, 5, 5);
+
+    lv_obj_t* pilot_dec = lv_btn_create(pilots_box);
+    lv_obj_set_size(pilot_dec, 40, 35);
+    lv_obj_set_pos(pilot_dec, 10, 28);
+    lv_obj_set_style_bg_color(pilot_dec, lv_color_hex(0x444444), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(pilot_dec, pilot_dec_event, LV_EVENT_CLICKED, this);
+    lv_obj_t* pilot_dec_lbl = lv_label_create(pilot_dec);
+    lv_label_set_text(pilot_dec_lbl, "-");
+    lv_obj_center(pilot_dec_lbl);
+
+    pilot_count_label_ = lv_label_create(pilots_box);
+    lv_label_set_text(pilot_count_label_, "8");
+    lv_obj_set_style_text_font(pilot_count_label_, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(pilot_count_label_, lv_color_hex(0x00aaff), 0);
+    lv_obj_set_pos(pilot_count_label_, 80, 25);
+
+    lv_obj_t* pilot_inc = lv_btn_create(pilots_box);
+    lv_obj_set_size(pilot_inc, 40, 35);
+    lv_obj_set_pos(pilot_inc, 160, 28);
+    lv_obj_set_style_bg_color(pilot_inc, lv_color_hex(0x444444),
+                              (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
+    lv_obj_add_event_cb(pilot_inc, pilot_inc_event, LV_EVENT_CLICKED, this);
+    lv_obj_t* pilot_inc_lbl = lv_label_create(pilot_inc);
+    lv_label_set_text(pilot_inc_lbl, "+");
+    lv_obj_center(pilot_inc_lbl);
+
     // Lap times display (at bottom of screen)
     lap_times_box = lv_obj_create(scr);
     lv_obj_set_size(lap_times_box, 220, 95);  // Height for 5 lap time entries
-    lv_obj_set_pos(lap_times_box, 10, 808);
+    lv_obj_set_pos(lap_times_box, 10, 892);
     lv_obj_set_style_bg_color(lap_times_box, lv_color_hex(0x1a1a1a), 0);
     lv_obj_set_style_border_width(lap_times_box, 1, 0);
     lv_obj_set_style_border_color(lap_times_box, lv_color_hex(0x333333), 0);
@@ -555,10 +598,10 @@ void LcdUI::createUI() {
     lv_obj_set_style_bg_color(btn_seats_, lv_color_hex(0x1f2a33), 0);
     lv_obj_set_style_border_width(btn_seats_, 1, 0);
     lv_obj_set_style_border_color(btn_seats_, lv_color_hex(0x35424d), 0);
-    lv_obj_t* btn_seats_label = lv_label_create(btn_seats_);
-    lv_label_set_text(btn_seats_label, "8P");
-    lv_obj_set_style_text_font(btn_seats_label, &lv_font_montserrat_12, 0);
-    lv_obj_center(btn_seats_label);
+    btn_seats_label_ = lv_label_create(btn_seats_);
+    lv_label_set_text(btn_seats_label_, "8P");
+    lv_obj_set_style_text_font(btn_seats_label_, &lv_font_montserrat_12, 0);
+    lv_obj_center(btn_seats_label_);
     lv_obj_add_event_cb(btn_seats_, [](lv_event_t* e) {
         LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
         if (ui) ui->showSeatsScreen();
@@ -851,6 +894,182 @@ void LcdUI::threshold_inc_event(lv_event_t* e) {
     if (threshold < 245) threshold += 5;
     ui->updateThreshold(threshold);
     if (ui->_thresholdCallback) ui->_thresholdCallback(threshold);
+}
+
+
+// ---- Pilot count: welcome screen + settings stepper -------------------------
+
+void LcdUI::setPilotCountCallback(void (*cb)(uint8_t, bool)) { _pilotCountCallback = cb; }
+
+void LcdUI::applyPilotCount(uint8_t n, bool dont_ask) {
+    if (n < 1 || n > 8) return;
+    // Optimistic: the stepper and the welcome highlight move now; the 100 ms
+    // updateSeats() pass re-syncs them from the session either way.
+    _seat_count = n;
+    if (pilot_count_label_ && pilot_label_shown_ != n) {
+        pilot_label_shown_ = n;
+        lv_label_set_text_fmt(pilot_count_label_, "%u", (unsigned)n);
+        if (btn_seats_label_) lv_label_set_text_fmt(btn_seats_label_, "%uP", (unsigned)n);
+    }
+    if (_pilotCountCallback) _pilotCountCallback(n, dont_ask);
+}
+
+void LcdUI::pilot_dec_event(lv_event_t* e) {
+    LcdUI* ui = (LcdUI*)e->user_data;
+    if (!ui || ui->_seat_count <= 1) return;
+    ui->applyPilotCount(ui->_seat_count - 1, false);
+}
+
+void LcdUI::pilot_inc_event(lv_event_t* e) {
+    LcdUI* ui = (LcdUI*)e->user_data;
+    if (!ui || ui->_seat_count >= 8) return;
+    ui->applyPilotCount(ui->_seat_count + 1, false);
+}
+
+void LcdUI::createPilotWelcome() {
+    welcome_screen_ = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(welcome_screen_, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_pad_all(welcome_screen_, 0, 0);
+    lv_obj_clear_flag(welcome_screen_, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* title = lv_label_create(welcome_screen_);
+    lv_label_set_text(title, "How many pilots?");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 12);
+
+    for (int i = 0; i < 8; ++i) {
+        const int col = i % 4;
+        const int row = i / 4;
+        lv_obj_t* btn = lv_btn_create(welcome_screen_);
+        lv_obj_set_size(btn, 53, 54);
+        lv_obj_set_pos(btn, 8 + col * 57, 52 + row * 62);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(0x1f2a33), 0);
+        lv_obj_set_style_border_width(btn, 1, 0);
+        lv_obj_set_style_border_color(btn, lv_color_hex(0x35424d), 0);
+        lv_obj_set_style_radius(btn, 6, 0);
+        lv_obj_add_event_cb(btn, welcome_count_event, LV_EVENT_CLICKED, this);
+        lv_obj_t* lbl = lv_label_create(btn);
+        lv_label_set_text_fmt(lbl, "%d", i + 1);
+        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_24, 0);
+        lv_obj_center(lbl);
+        welcome_btn_[i] = btn;
+    }
+
+    // "Don't ask again" is a toggle button, not a checkbox: the label reads
+    // clearly as either state and needs no tick glyph from the font.
+    welcome_remember_btn_ = lv_btn_create(welcome_screen_);
+    lv_obj_set_size(welcome_remember_btn_, 216, 42);
+    lv_obj_set_pos(welcome_remember_btn_, 12, 196);
+    lv_obj_set_style_bg_color(welcome_remember_btn_, lv_color_hex(0x16161c), 0);
+    lv_obj_set_style_border_width(welcome_remember_btn_, 1, 0);
+    lv_obj_set_style_border_color(welcome_remember_btn_, lv_color_hex(0x35424d), 0);
+    lv_obj_set_style_radius(welcome_remember_btn_, 6, 0);
+    lv_obj_add_event_cb(welcome_remember_btn_, welcome_remember_event, LV_EVENT_CLICKED, this);
+    welcome_remember_label_ = lv_label_create(welcome_remember_btn_);
+    lv_label_set_text(welcome_remember_label_, "DON'T ASK AGAIN: OFF");
+    lv_obj_set_style_text_font(welcome_remember_label_, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(welcome_remember_label_, lv_color_hex(0xcccccc), 0);
+    lv_obj_center(welcome_remember_label_);
+
+    lv_obj_t* hint = lv_label_create(welcome_screen_);
+    lv_label_set_text(hint, "Tap a number to start");
+    lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(hint, lv_color_hex(0x7f8691), 0);
+    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 256);
+}
+
+void LcdUI::updatePilotWelcomeButtons() {
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (!welcome_btn_[i]) continue;
+        const bool cur = (i + 1 == welcome_current_);
+        lv_obj_set_style_border_color(welcome_btn_[i], lv_color_hex(cur ? 0x3fa9f5 : 0x35424d), 0);
+        lv_obj_set_style_border_width(welcome_btn_[i], cur ? 2 : 1, 0);
+    }
+}
+
+void LcdUI::showPilotWelcome(uint8_t current_count) {
+    if (!welcome_screen_) createPilotWelcome();
+    if (!welcome_screen_) return;
+    welcome_current_ = current_count > 8 ? 8 : current_count;
+    welcome_dont_ask_ = false;
+    if (welcome_remember_label_) {
+        lv_label_set_text(welcome_remember_label_, "DON'T ASK AGAIN: OFF");
+    }
+    updatePilotWelcomeButtons();
+    lv_scr_load(welcome_screen_);
+    lv_obj_invalidate(welcome_screen_);
+    log_fmt("LCD: pilot welcome (current %u)\n", (unsigned)current_count);
+}
+
+bool LcdUI::pilotWelcomeActive() const {
+    return welcome_screen_ && lv_scr_act() == welcome_screen_;
+}
+
+void LcdUI::dismissPilotWelcome() {
+    if (!pilotWelcomeActive()) return;
+    // Leave the welcome on whatever the count means: the grid for 2+, the
+    // single-pilot timer screen for one. updateSeats() keeps them in step.
+    if (_seat_count > 1) {
+        showSeatsScreen();
+    } else {
+        showMainScreen();
+    }
+}
+
+void LcdUI::welcome_count_event(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (!ui) return;
+    lv_obj_t* target = lv_event_get_target(e);
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (ui->welcome_btn_[i] == target) { n = i + 1; break; }
+    }
+    if (n == 0) return;
+    ui->welcome_current_ = n;
+    ui->applyPilotCount(n, ui->welcome_dont_ask_);
+    ui->dismissPilotWelcome();
+}
+
+void LcdUI::welcome_remember_event(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (!ui) return;
+    ui->welcome_dont_ask_ = !ui->welcome_dont_ask_;
+    if (ui->welcome_remember_label_) {
+        lv_label_set_text(ui->welcome_remember_label_,
+                          ui->welcome_dont_ask_ ? "DON'T ASK AGAIN: ON" : "DON'T ASK AGAIN: OFF");
+    }
+    if (ui->welcome_remember_btn_) {
+        lv_obj_set_style_border_color(ui->welcome_remember_btn_,
+                                      lv_color_hex(ui->welcome_dont_ask_ ? 0x3fa9f5 : 0x35424d), 0);
+    }
+}
+
+// N tiles, two columns: fewer pilots get taller tiles so the grid fills the
+// panel instead of leaving empty slots, and the unused tiles are hidden.
+void LcdUI::layoutSeatTiles(uint8_t count) {
+    if (!tiles_[0] || !tiles_[1]) return;
+    if (count < 1) count = 1;
+    if (count > 8) count = 8;
+    tile_layout_count_ = count;
+    const uint8_t rows = (count + 1) / 2;  // 1..4
+    uint16_t h = (uint16_t)((320 - 4 - (rows - 1) * 4) / rows);
+    if (h > 150) h = 150;
+    const int y0 = (int)((320 - (rows * h + (rows - 1) * 4)) / 2);
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (!tiles_[i]) continue;
+        seat_paint_valid_[i] = false;
+        seat_last_laps_[i] = 0;
+        if (i >= count) {
+            lv_obj_add_flag(tiles_[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        lv_obj_clear_flag(tiles_[i], LV_OBJ_FLAG_HIDDEN);
+        const uint8_t col = i % 2;
+        const uint8_t row = i / 2;
+        lv_obj_set_pos(tiles_[i], 4 + col * 116, y0 + row * ((int)h + 4));
+        lv_obj_set_size(tiles_[i], 112, (int)h);
+    }
 }
 
 
@@ -1547,6 +1766,7 @@ void LcdUI::createSeatsScreen() {
         lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 7, -5);
         seat_laps_[i] = meta;
     }
+    layoutSeatTiles(_seat_count);
     setSelectedSeat(seat_selected_);
 }
 
@@ -1554,6 +1774,16 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
                         const uint16_t* mhz, const uint16_t* lap_times,
                         const uint16_t* best_times, uint8_t count) {
     _seat_count = count;
+    // The settings stepper and the "NP" grid button both name the count.
+    if (pilot_count_label_ && pilot_label_shown_ != count) {
+        pilot_label_shown_ = count;
+        lv_label_set_text_fmt(pilot_count_label_, "%u", (unsigned)count);
+        if (btn_seats_label_) lv_label_set_text_fmt(btn_seats_label_, "%uP", (unsigned)count);
+    }
+    // Reflow the tiles whenever the count differs from what is laid out: a
+    // stepper tap moves _seat_count ahead of this pass, so compare against
+    // the layout's own record rather than the previous count.
+    if (tile_layout_count_ != count) layoutSeatTiles(count);
     if (count <= 1) {
         seats_forced_main_ = false;
         if (btn_seats_) lv_obj_add_flag(btn_seats_, LV_OBJ_FLAG_HIDDEN);
@@ -1623,7 +1853,7 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         }
     }
 
-    for (uint8_t i = 0; i < 8; ++i) {
+    for (uint8_t i = 0; i < count && i < 8; ++i) {
         if (!seat_rssi_[i]) continue;
         seat_laps_val_[i] = (laps && i < count) ? laps[i] : 0;
         seat_last_val_[i] = (lap_times && i < count) ? lap_times[i] : 0;

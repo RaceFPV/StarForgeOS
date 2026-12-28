@@ -44,6 +44,9 @@ private:
     // LCD UI
     LcdUI* _lcdUI;
     TaskHandle_t _lcdTaskHandle;
+    // user_prefs::pilotRevision() when the boot welcome was shown; a later
+    // write (the web page changing the count) dismisses the welcome.
+    uint32_t _welcomeRev = 0;
 
     // LCD button callbacks (called from the LCD task)
     static void lcdStartCallback();

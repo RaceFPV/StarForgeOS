@@ -60,7 +60,16 @@ class SfLink {
   SfLinkStatus status() const; // copy, safe to call from any task
 
   bool sendHello();
-  bool setSeats(const uint16_t* mhz, uint8_t count);
+  // How many of the eight seats the host is using (1..8, default 8). Seats
+  // [0, n) are tuned and the rest are sent "off" (0), so the node stops
+  // hopping them and its level report shrinks to what is in play.
+  void setActiveSeatCount(uint8_t n);
+  uint8_t activeSeatCount() const;
+  // (Re)send the host's seat table to the node, masked to the active count:
+  // remembered frequencies (Raceband defaults for unset seats) for the active
+  // seats, 0 for the rest. Sent on every (re)connect, on a count change and
+  // when the node forgets its table. False while no link is up.
+  bool pushSeatTable();
   bool setFrequency(uint8_t seat, uint16_t mhz);
   bool setThresholds(uint8_t seat, uint8_t enter, uint8_t exit);
   bool arm();
@@ -104,6 +113,7 @@ class SfLink {
 
   // Latest per-seat telemetry. Written from the RX task, read from anywhere,
   // hence the same mutex as the status.
+  uint8_t active_seats_ = 8;   // host's pilot count, masks the table it sends
   uint8_t level_[8] = {};
   uint16_t laps_[8] = {};
   uint8_t peak_[8] = {};

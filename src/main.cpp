@@ -4,6 +4,7 @@
 #include "config/config_globals.h"
 #include "link/sf_link.h"
 #include "session/session.h"
+#include "settings/user_prefs.h"
 #include "standalone_mode.h"
 #include <nvs_flash.h>
 #include "esp_sleep.h"
@@ -102,7 +103,10 @@ void setup() {
 #endif
 
   // The seat layer first (it is what the web and the LCD resolve), then the
-  // link that feeds it, then the Wi-Fi/web/LCD stack.
+  // link that feeds it, then the Wi-Fi/web/LCD stack. The pilot count is a
+  // stored preference the seat layer reads in begin(), so load the prefs first
+  // (StandaloneMode's own load() later is a harmless re-read).
+  user_prefs::load();
   session.begin();
   c5link.begin();
   initializeMode();

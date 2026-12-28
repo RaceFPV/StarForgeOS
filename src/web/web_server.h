@@ -74,6 +74,7 @@ private:
     bool testAudio() override;
     const char* view() const override;
     bool setView(const char* view) override;
+    bool setPilotCount(uint8_t count) override;
 
     // Resolved per call, never cached: the Session/SfLink singletons register
     // themselves in begin() and a stale pointer misreports seat counts.

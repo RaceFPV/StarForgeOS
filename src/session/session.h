@@ -44,7 +44,13 @@ class Session {
   // and polling it every loop starved the RX task and tripped the watchdog.
   void update();
 
+  // How many pilots the board is tracking, 1..8: the stored preference
+  // (user_prefs::pilotCount()), independent of the node's eight slots.
   uint8_t seatCount() const { return seat_count_; }
+  // Change the count (persisted in NVS). Seats that no longer exist lose their
+  // lap state, and the selection falls back to P1 when it was one of them.
+  // update() pushes the new seat table to the daughterboard.
+  bool setPilotCount(uint8_t n);
   SeatSnapshot seat(uint8_t i) const;
 
   // Step a seat up one Raceband channel (wraps at R8) and tell the node.

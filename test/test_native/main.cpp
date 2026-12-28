@@ -80,6 +80,7 @@ void test_web_api_set_threshold(void);
 void test_web_api_calibrate(void);
 void test_web_api_select_seat(void);
 void test_web_api_audio_and_view(void);
+void test_web_api_pilots(void);
 void test_web_api_every_post_action_is_dispatched(void);
 void test_web_api_get_paths(void);
 
@@ -198,6 +199,7 @@ int main(int, char**) {
     RUN_TEST(test_web_api_calibrate);
     RUN_TEST(test_web_api_select_seat);
     RUN_TEST(test_web_api_audio_and_view);
+    RUN_TEST(test_web_api_pilots);
     RUN_TEST(test_web_api_every_post_action_is_dispatched);
     RUN_TEST(test_web_api_get_paths);
     RUN_TEST(test_status_minimal_shape);

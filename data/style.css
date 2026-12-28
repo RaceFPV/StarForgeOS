@@ -1059,3 +1059,61 @@ body.view-pilots .laps-section { display: none; }
 }
 .fw-version.latest { color: #5ad46b; border-color: #24532e; }
 .fw-version.update { color: #ffb347; border-color: #6e4a10; }
+
+/* ---- First-run pilot count prompt ---------------------------------------
+   Shown once, only while /api/status reports pilots_chosen:false. Covers the
+   boards without a touchscreen, which have no other way to be asked. */
+.pilot-welcome {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(6, 9, 20, 0.82);
+}
+.pilot-welcome-card {
+    width: 100%;
+    max-width: 420px;
+    background: linear-gradient(145deg, #2d3548 0%, #1f2535 100%);
+    border: 2px solid #2a3550;
+    border-radius: 12px;
+    padding: 24px 22px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    text-align: center;
+}
+.pilot-welcome-card h2 {
+    font-size: 22px;
+    color: #ff7b00;
+    margin-bottom: 8px;
+    letter-spacing: 0.04em;
+}
+.pilot-welcome-card p {
+    font-size: 13px;
+    color: #8a93a8;
+    margin-bottom: 16px;
+    line-height: 1.5;
+}
+.pilot-count-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.pilot-count-btn {
+    padding: 16px 0;
+    font-size: 22px;
+    font-weight: 700;
+    font-family: inherit;
+    color: #e0e6ed;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid #2a3550;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.pilot-count-btn:hover,
+.pilot-count-btn:focus {
+    border-color: #ff7b00;
+    color: #ff7b00;
+    outline: none;
+}

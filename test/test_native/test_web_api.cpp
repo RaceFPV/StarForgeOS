@@ -26,6 +26,8 @@ struct FakeBackend : api::Backend {
   sf::ThresholdPair pair{128, 122, false};
   bool calibrate_ok = true;
   std::string view_ = "pilots";
+  uint8_t pilots = 8;
+  bool pilot_saved = true;
 
   uint8_t seatCount() const override { return seat_count; }
   void startRace() override { ++starts; }
@@ -61,6 +63,11 @@ struct FakeBackend : api::Backend {
   const char* view() const override { return view_.c_str(); }
   bool setView(const char* v) override {
     view_ = v;
+    return true;
+  }
+  bool setPilotCount(uint8_t count) override {
+    if (!pilot_saved) return false;
+    pilots = count;
     return true;
   }
 };
@@ -407,6 +414,39 @@ void test_web_api_audio_and_view(void) {
   TEST_ASSERT_EQUAL_INT(405, get("/api/view", nullptr, b).status);
 }
 
+void test_web_api_pilots(void) {
+  FakeBackend b;
+  api::Response r = post("/api/pilots", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_pilots\"}", r.body.c_str());
+
+  // 1..8 only: 0 and 9 exist no more than "two" or "3a" do.
+  r = post("/api/pilots", "pilots=0", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_pilots\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(400, post("/api/pilots", "pilots=9", b).status);
+  TEST_ASSERT_EQUAL_INT(400, post("/api/pilots", "pilots=two", b).status);
+  TEST_ASSERT_EQUAL_INT(400, post("/api/pilots", "pilots=3a", b).status);
+  TEST_ASSERT_EQUAL_UINT8(8, b.pilots);  // nothing reached the backend
+
+  r = post("/api/pilots", "pilots=1", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"pilots_set\",\"pilots\":1}", r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(1, b.pilots);
+
+  r = post("/api/pilots", "pilots=8", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_UINT8(8, b.pilots);
+
+  // A count NVS refused to keep is a 500, not a silent success.
+  b.pilot_saved = false;
+  r = post("/api/pilots", "pilots=3", b);
+  TEST_ASSERT_EQUAL_INT(500, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"pilots_not_saved\"}", r.body.c_str());
+
+  TEST_ASSERT_EQUAL_INT(405, get("/api/pilots", nullptr, b).status);
+}
+
 // Every POST control in the registry must reach a handler: a path added to the
 // table with no branch in dispatch() fails here rather than on the bench.
 void test_web_api_every_post_action_is_dispatched(void) {
@@ -426,6 +466,7 @@ void test_web_api_every_post_action_is_dispatched(void) {
       {"/api/audio", "enabled=1"},
       {"/api/audio/test", ""},
       {"/api/view", "view=pilots"},
+      {"/api/pilots", "pilots=4"},
   };
   int covered = 0;
   for (int i = 0; i < api::kActionCount; ++i) {
@@ -453,6 +494,7 @@ void test_web_api_get_paths(void) {
   FakeBackend b;
   TEST_ASSERT_EQUAL_INT(405, get("/api/audio", nullptr, b).status);
   TEST_ASSERT_EQUAL_INT(405, get("/api/view", nullptr, b).status);
+  TEST_ASSERT_EQUAL_INT(405, get("/api/pilots", nullptr, b).status);
   TEST_ASSERT_EQUAL_INT(405, post("/api/laps", "", b).status);
   TEST_ASSERT_EQUAL_INT(405, post("/api/get_channels", "", b).status);
   TEST_ASSERT_EQUAL_INT(405, post("/api/race_export", "", b).status);

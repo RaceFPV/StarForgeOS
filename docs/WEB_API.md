@@ -29,6 +29,8 @@ One row per clickable option in the web UI.
 | Measure noise floor | `calibrateNow()` | `calibrate` | POST | `/api/calibrate` |
 | Pilot tile | `raceTimer.selectSeat()` | `select_seat` | POST | `/api/select_seat` |
 | Pilots / Timer toggle | `setView()` | `view_set` | POST | `/api/view` |
+| Pilots select | `setPilotCount()` | `pilots_set` | POST | `/api/pilots` |
+| First-run pilot count | `setPilotCount()` | `pilots_set` | POST | `/api/pilots` |
 | Configuration header | `toggleConfig()` | `client_only` | – | – |
 | RSSI slider labels | `updateEnterRssiVisual()` / `updateExitRssiVisual()` | `client_only` | – | – |
 
@@ -144,6 +146,26 @@ without `ENABLE_AUDIO` (the page still speaks the sample time in the browser).
 - `200 {"status":"view_set","view":"pilots"}`
 - `400 {"error":"missing_view"}` / `{"error":"invalid_view"}`
 
+### `POST /api/pilots`
+
+How many pilots the board tracks, 1–8. Persisted (`sfos/pilots`); the number
+of tiles, `seat_count` and the seat table sent to the daughterboard all follow
+it. Seats past the count are sent to the node as "off" (frequency 0) so it
+stops hopping them, and their lap state is dropped. The first write also sets
+`pilots_chosen`, which is what makes the page's first-run prompt stop asking.
+
+| Field | Range | Notes |
+|---|---|---|
+| `pilots` | 1–8 | number of pilots |
+
+- `200 {"status":"pilots_set","pilots":3}`
+- `400 {"error":"missing_pilots"}` / `{"error":"invalid_pilots"}`
+- `500 {"error":"pilots_not_saved"}` — NVS refused the write
+
+The touchscreen asks the same question at every boot ("How many pilots?" with
+a "don't ask again" toggle, `sfos/pilots_ask`), and the timer screen's settings
+section carries the same stepper.
+
 ## GET endpoints
 
 ### `GET /api/status`
@@ -160,13 +182,16 @@ per-seat array.
  "seats_detail":[{"s":0,"rssi":118,"laps":0,"peak":0,"mhz":5658,"last_lap_ms":0,"best_lap_ms":0}],
  "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
  "battery":{"voltage":4.05,"percentage":87,"charging":false},
- "audio_enabled":true,"view":"pilots","firmware":"3.2.0"}
+ "audio_enabled":true,"view":"pilots","pilots_chosen":true,"firmware":"3.2.0"}
 ```
 
-`receiver`/`seats`/`receiver_lost` appear when a receiver router exists;
-`seat_count`/`seats_detail` on `SF_MULTIPILOT` builds; `c5` when a link is
-compiled in; `battery` once a reading has been cached. `audio_enabled`, `view`
-and `firmware` are always present.
+`seat_count` (and `seats`) is the pilot count the board was set to
+(`POST /api/pilots`); `pilots_chosen` is false until a count has been saved at
+least once, which is when the page shows its first-run "How many pilots?"
+prompt. `receiver`/`seats`/`receiver_lost` appear when a receiver router
+exists; `c5` when a link is compiled in; `battery` once a reading has been
+cached. `audio_enabled`, `view`, `pilots_chosen` and `firmware` are always
+present.
 
 ### `GET /api/laps`
 

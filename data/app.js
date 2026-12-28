@@ -369,6 +369,27 @@ renderSeats(data) {
         }
     }
 
+    // How many pilots the board tracks (1..8). The firmware persists it, sends
+    // only that many seats to the daughterboard and reports it back as
+    // seat_count; one tap is all the first-run prompt needs.
+    setPilotCount(value) {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1 || n > 8) return Promise.resolve(null);
+        return fetch('/api/pilots', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'pilots=' + n
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (data && data.pilots) {
+                const welcome = document.getElementById('pilotWelcome');
+                if (welcome) welcome.style.display = 'none';
+                const sel = document.getElementById('pilotSelect');
+                if (sel) sel.value = String(data.pilots);
+            }
+            return data;
+        }).catch(function (e) { console.error('Error setting pilots:', e); });
+    }
+
     // Web-side selection: the firmware's selected seat is set by
     // the touchscreen. Highlighting here keeps the board readable.
     selectSeat(idx) {
@@ -469,6 +490,23 @@ renderSeats(data) {
         // cases, and these two must run on every poll.
         if (typeof data.selected_seat === 'number') this.selectSeatLocal(data.selected_seat);
         this.renderSeatLaps(data);
+
+        // The Configuration select follows the board (a count changed on the
+        // touchscreen shows up here on the next poll).
+        const pilotSelect = document.getElementById('pilotSelect');
+        if (pilotSelect && Number(data.seat_count) > 0 &&
+            pilotSelect.value !== String(data.seat_count) && document.activeElement !== pilotSelect) {
+            pilotSelect.value = String(data.seat_count);
+        }
+
+        // First-run prompt: a board that has never saved a count asks once,
+        // the same question the touchscreen asks at boot. Older firmware does
+        // not report the field, so only an explicit false raises it.
+        const pilotWelcome = document.getElementById('pilotWelcome');
+        if (pilotWelcome) {
+            if (data.pilots_chosen === false) pilotWelcome.style.display = 'flex';
+            else if (data.pilots_chosen === true) pilotWelcome.style.display = 'none';
+        }
 
         // Store RSSI for graphing
         const rssiValue = data.rssi || data.current_rssi || 0;
@@ -1266,6 +1304,10 @@ document.addEventListener('visibilitychange', () => {
 // Inline onclick handlers in index.html resolve against window, not the class.
 function setView(name) {
     if (window.raceTimer) window.raceTimer.setView(name);
+}
+
+function setPilotCount(value) {
+    if (window.raceTimer) window.raceTimer.setPilotCount(value);
 }
 
 // Lap times come from the firmware in milliseconds.

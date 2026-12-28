@@ -290,6 +290,11 @@ bool WebServerManager::testAudio() { return user_prefs::testAudio(); }
 const char* WebServerManager::view() const { return user_prefs::webView(); }
 bool WebServerManager::setView(const char* view) { return user_prefs::setWebView(view); }
 
+bool WebServerManager::setPilotCount(uint8_t count) {
+    Session* sess = session();
+    return sess && sess->setPilotCount(count);
+}
+
 // --- reads ------------------------------------------------------------------
 
 void WebServerManager::handleGetStatus(HttpRequest* request) {
@@ -353,6 +358,7 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
 
     v.audio_enabled = user_prefs::audioEnabled();
     v.view = user_prefs::webView();
+    v.pilots_chosen = user_prefs::pilotCountChosen();
     v.firmware = SF_FW_VERSION;
 
     api::Writer w(s_response, sizeof(s_response));
