@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=25">
+    <link rel="stylesheet" href="/style.css?v=26">
 </head>
 <body>
     <div class="container">
@@ -119,19 +119,11 @@
                 
                 <div class="config-row">
                     <div class="config-item">
-                        <label for="enterRssiSlider">Enter RSSI (Start Peak) <small style="color:#7f8691;">- all pilots</small></label>
+                        <label for="thresholdSlider">Threshold <small style="color:#7f8691;">- all pilots</small></label>
                         <div style="display: flex; align-items: center; gap: 10px;">
-                            <input type="range" id="enterRssiSlider" min="50" max="255" value="120" oninput="updateEnterRssiVisual(this.value)" onchange="updateThresholdsServer()" style="flex: 1;">
-                            <span id="enterRssiValue">120</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="config-row">
-                    <div class="config-item">
-                        <label for="exitRssiSlider">Exit RSSI (End Peak):</label>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <input type="range" id="exitRssiSlider" min="50" max="255" value="100" oninput="updateExitRssiVisual(this.value)" onchange="updateThresholdsServer()" style="flex: 1;">
-                            <span id="exitRssiValue">100</span>
+                            <input type="range" id="thresholdSlider" min="50" max="255" value="120" oninput="updateThresholdVisual(this.value)" onchange="updateThresholdServer()" style="flex: 1;">
+                            <span id="thresholdValue">120</span>
+                            <small style="color:#7f8691;">exit <span id="exitThresholdValue">114</span></small>
                         </div>
                     </div>
                 </div>
@@ -147,13 +139,13 @@
                 </div>
                 <div class="config-row" id="seatThrRow" style="display: none;">
                     <div class="config-item">
-                        <label>Per-pilot thresholds <small style="color:#7f8691;">- one pilot's own ENTER/EXIT, overriding the sliders above</small></label>
+                        <label>Per-pilot thresholds <small style="color:#7f8691;">- one pilot's own number, overriding the threshold above</small></label>
                         <div class="seat-thr-grid" id="seatThrList"></div>
                     </div>
                 </div>
                 <div class="config-row">
                     <div class="config-item" style="opacity: 0.7; font-size: 0.9em;">
-                        <label>Note: Enter RSSI should be higher than Exit RSSI</label>
+                        <label>Threshold is the level a pass must reach; it releases 6 below that (exit).</label>
                     </div>
                 </div>
             </div>
@@ -208,37 +200,26 @@
         </div>
     </div>
 
-    <script src="/app.js?v=25"></script>
+    <script src="/app.js?v=26"></script>
     <script>
-        // Initialize thresholds from server on page load
+        // One number on screen: the slider is the threshold (ENTER); the exit
+        // level the board derives below it is shown read-only.
+        function setThresholdUi(enter, exit) {
+            const s = document.getElementById('thresholdSlider');
+            const v = document.getElementById('thresholdValue');
+            const x = document.getElementById('exitThresholdValue');
+            if (s) s.value = String(enter);
+            if (v) v.textContent = String(enter);
+            if (x && typeof exit === 'number') x.textContent = String(exit);
+        }
+
+        // First paint of the threshold slider; the 250 ms poll keeps it in step
+        // afterwards (raceTimer.syncThresholdSlider).
         async function initializeThresholds() {
             try {
                 const response = await fetch('/api/status');
                 const data = await response.json();
-                
-                // Load enter RSSI (prefer new API, fallback to old threshold for compatibility)
-                const enterRssi = data.enter_rssi !== undefined ? data.enter_rssi : (data.threshold || 120);
-                const enterSlider = document.getElementById('enterRssiSlider');
-                const enterValue = document.getElementById('enterRssiValue');
-                if (enterSlider && enterValue) {
-                    enterSlider.value = enterRssi;
-                    enterValue.textContent = enterRssi;
-                }
-                
-                // Load exit RSSI (prefer new API, calculate from threshold if needed)
-                const exitRssi = data.exit_rssi !== undefined ? data.exit_rssi : (enterRssi > 100 ? enterRssi - 20 : 100);
-                const exitSlider = document.getElementById('exitRssiSlider');
-                const exitValue = document.getElementById('exitRssiValue');
-                if (exitSlider && exitValue) {
-                    exitSlider.value = exitRssi;
-                    exitValue.textContent = exitRssi;
-                }
-                
-                // Ensure enter > exit
-                if (parseInt(enterSlider.value) <= parseInt(exitSlider.value)) {
-                    exitSlider.value = Math.max(50, parseInt(enterSlider.value) - 20);
-                    exitValue.textContent = exitSlider.value;
-                }
+                if (typeof data.enter_rssi === 'number') setThresholdUi(data.enter_rssi, data.exit_rssi);
             } catch (error) {
                 console.error('Error loading thresholds:', error);
             }
@@ -254,52 +235,34 @@
             icon.classList.toggle('collapsed');
         }
         
-        function updateEnterRssiVisual(value) {
-            document.getElementById('enterRssiValue').textContent = value;
-            // Ensure exit is less than enter
-            const exitSlider = document.getElementById('exitRssiSlider');
-            const exitValue = document.getElementById('exitRssiValue');
-            if (exitSlider && exitValue && parseInt(value) <= parseInt(exitSlider.value)) {
-                exitSlider.value = Math.max(50, parseInt(value) - 20);
-                exitValue.textContent = exitSlider.value;
-            }
+        function updateThresholdVisual(value) {
+            const v = document.getElementById('thresholdValue');
+            if (v) v.textContent = value;
+            // Preview of the derived exit while dragging; the poll's
+            // exit_rssi confirms it a moment later.
+            const x = document.getElementById('exitThresholdValue');
+            if (x) x.textContent = Math.max(0, parseInt(value) - 6);
         }
         
-        function updateExitRssiVisual(value) {
-            document.getElementById('exitRssiValue').textContent = value;
-            // Ensure enter is greater than exit
-            const enterSlider = document.getElementById('enterRssiSlider');
-            const enterValue = document.getElementById('enterRssiValue');
-            if (enterSlider && enterValue && parseInt(value) >= parseInt(enterSlider.value)) {
-                enterSlider.value = Math.min(255, parseInt(value) + 20);
-                enterValue.textContent = enterSlider.value;
-            }
-        }
-        
-        function updateThresholdsServer() {
-            // Update both thresholds on server
-            const enterRssi = document.getElementById('enterRssiSlider').value;
-            const exitRssi = document.getElementById('exitRssiSlider').value;
-            
-            // Validate enter > exit
-            if (parseInt(enterRssi) <= parseInt(exitRssi)) {
-                console.error('Enter RSSI must be greater than Exit RSSI');
-                return;
-            }
-            
+        function updateThresholdServer() {
+            // The board works out the exit level (threshold - 6) and echoes the pair.
+            const threshold = document.getElementById('thresholdSlider').value;
             fetch('/api/set_threshold', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
-                body: `enter_rssi=${enterRssi}&exit_rssi=${exitRssi}`
+                body: `threshold=${threshold}`
             })
             .then(response => response.json())
             .then(data => {
-                console.log('Thresholds updated:', data);
+                console.log('Threshold updated:', data);
+                if (data && !data.error && typeof data.exit_rssi === 'number') {
+                    setThresholdUi(data.enter_rssi, data.exit_rssi);
+                }
             })
             .catch(error => {
-                console.error('Error updating thresholds:', error);
+                console.error('Error updating threshold:', error);
             });
         }
         
@@ -310,12 +273,10 @@
                 .then(r => r.json())
                 .then(d => {
                     if (d.error) { if (out) out.textContent = d.error; return; }
-                    const es = document.getElementById('enterRssiSlider');
-                    const xs = document.getElementById('exitRssiSlider');
-                    if (es) { es.value = d.enter_rssi; updateEnterRssiVisual(d.enter_rssi); }
-                    if (xs) { xs.value = d.exit_rssi; updateExitRssiVisual(d.exit_rssi); }
+                    setThresholdUi(d.enter_rssi, d.exit_rssi);
                     if (out) {
-                        out.textContent = 'floor ' + d.floor_rssi + ' -> ' + d.enter_rssi + '/' + d.exit_rssi
+                        out.textContent = 'floor ' + d.floor_rssi + ' -> ' + d.enter_rssi
+                            + ' (exit ' + d.exit_rssi + ')'
                             + (d.warning === 'floor_high' ? '  (floor looks high - was a VTX on?)' : '');
                     }
                 })

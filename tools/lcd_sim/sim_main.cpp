@@ -160,7 +160,7 @@ static void sim_tick() {
         const bool own = sim_thr_own_e[i] != 0;
         g_ui->updateSeatThresholds(i, own ? sim_thr_own_e[i] : sim_threshold,
                                    own ? sim_thr_own_x[i]
-                                       : (uint8_t)(sim_threshold > 20 ? sim_threshold - 20 : 0),
+                                       : (uint8_t)(sim_threshold > 6 ? sim_threshold - 6 : 0),
                                    own);
     }
     g_ui->updateThresholdGraph(sim_rssi[0]);
@@ -398,7 +398,7 @@ static bool run_script_file(const char* path) {
             }
             pump_ms(100);
         } else if (!strcmp(cmd, "thr")) {
-            // thr <enter>: the sim's global threshold (exit = enter - 20).
+            // thr <enter>: the sim's global threshold (exit = enter - 6).
             int v = -1;
             if (sscanf(p, "%*s %d", &v) == 1 && v >= 1 && v <= 255) sim_threshold = (uint8_t)v;
             pump_ms(100);

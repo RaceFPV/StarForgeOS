@@ -141,6 +141,7 @@ void test_settings_stored_pair_passes_through(void);
 void test_settings_legacy_threshold_migrates(void);
 void test_settings_missing_halves_fall_back_to_defaults(void);
 void test_settings_legacy_byte_still_written(void);
+void test_settings_single_threshold_derives_exit(void);
 
 // battery maths
 void test_battery_adc_maps_with_the_divider(void);
@@ -251,6 +252,7 @@ int main(int, char**) {
     RUN_TEST(test_settings_legacy_threshold_migrates);
     RUN_TEST(test_settings_missing_halves_fall_back_to_defaults);
     RUN_TEST(test_settings_legacy_byte_still_written);
+    RUN_TEST(test_settings_single_threshold_derives_exit);
     RUN_TEST(test_battery_adc_maps_with_the_divider);
     RUN_TEST(test_battery_offset_is_applied_and_clamped);
     RUN_TEST(test_battery_percentage_is_linear_and_clamped);

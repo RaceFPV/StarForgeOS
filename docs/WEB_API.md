@@ -24,8 +24,7 @@ One row per clickable option in the web UI.
 | FPV Band select | `updateChannels()` → `raceTimer.bandChanged()` | `channels`, then `set_frequency` / `set_seat_frequency` | GET, POST | `/api/get_channels` (channel list), then retunes keeping the channel number |
 | Channel select | `setFrequency()` | `set_frequency` | POST | `/api/set_frequency` |
 | Channel select, pilot selected | `setFrequency()` | `set_seat_frequency` | POST | `/api/set_seat_frequency` |
-| Enter RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
-| Exit RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
+| Threshold slider | `updateThresholdServer()` | `set_threshold` | POST | `/api/set_threshold` |
 | Per-pilot threshold Set | `applySeatThreshold(i)` | `set_threshold` | POST | `/api/set_threshold` (with `seat`) |
 | Per-pilot threshold Use global | `clearSeatThreshold(i)` | `set_threshold` | POST | `/api/set_threshold` (with `seat` + `clear`) |
 | Measure noise floor | `calibrateNow()` | `calibrate` | POST | `/api/calibrate` |
@@ -36,7 +35,7 @@ One row per clickable option in the web UI.
 | First-run pilot count | `setPilots(n)` | `pilots_set` | POST | `/api/pilots` |
 | Start countdown select | `setCountdown()` | `countdown_set` | POST | `/api/countdown` |
 | Configuration header | `toggleConfig()` | `client_only` | – | – |
-| RSSI slider labels | `updateEnterRssiVisual()` / `updateExitRssiVisual()` | `client_only` | – | – |
+| Threshold slider label | `updateThresholdVisual()` | `client_only` | – | – |
 
 The page also polls `/api/status` and `/api/laps` (every 250 ms),
 `/api/seat_laps` when the total lap count moves, and `/api/get_channels` at
@@ -50,8 +49,8 @@ can account for every handler in the page.
 state, and the page mirrors the board on every 250 ms `/api/status` poll: a
 change made on the touchscreen — threshold ±, pilots count, ask at boot, start
 countdown, a retune on the pilot screen, a per-pilot threshold, the selected
-seat, start / stop / clear — shows up on the page without a reload (the two
-RSSI sliders, the band/channel selects for the selected pilot, the Pilots
+seat, start / stop / clear — shows up on the page without a reload (the
+threshold slider, the band/channel selects for the selected pilot, the Pilots
 select, the ask-at-boot checkbox, the countdown select, the per-pilot threshold
 rows and the seat tiles all follow the status). Device-local only: the
 touchscreen's brightness slider (panel brightness) — and web-only by nature:
@@ -100,22 +99,23 @@ LCD in the racing state.
 
 ### `POST /api/set_threshold`
 
-Either the pair or the legacy single value. Without `seat` it sets the
-**global** pair (the fallback); with `seat` it sets that pilot's own
-override, which wins over the global pair until it is cleared.
+The threshold is **one number**: `threshold` is the level a pass must reach
+(ENTER); EXIT is derived 6 below it (`sf::kExitGap`, the same gap calibration
+produces — floor+10 vs floor+4). Without `seat` it sets the **global**
+threshold (the fallback); with `seat` it sets that pilot's own override, which
+wins over the global threshold until it is cleared. The raw pair is still
+accepted for scripts and experiments; the UI never sends it.
 
 | Field | Range | Notes |
 |---|---|---|
-| `enter_rssi`, `exit_rssi` | 0–255, `enter > exit` | global: applied to the timing core, saved, and pushed to every C5 seat (a seat with its own override keeps it); with `seat`: that pilot's override pair |
-| `threshold` | 0–255 | v1 field: `enter = threshold`, `exit = threshold - 20` (or `enter` below 20) |
-| `seat` | 0–7 | optional: act on that pilot's override instead of the global pair |
-| `clear` | `1`/`true`/`0`/`false` | with `seat`: drop the override, the pilot follows the global pair again |
+| `threshold` | 7–255 | the setting as the user sees it: `enter = threshold`, `exit = threshold - 6`; `0`–`6` would leave no hysteresis and are refused |
+| `enter_rssi`, `exit_rssi` | 0–255, `enter > exit` | raw pair, applied as given |
+| `seat` | 0–7 | optional: act on that pilot's override instead of the global threshold |
+| `clear` | `1`/`true`/`0`/`false` | with `seat`: drop the override, the pilot follows the global threshold again |
 
-- `200 {"status":"threshold_set","enter_rssi":130,"exit_rssi":118,"pushed":true}`
-  (`threshold` is echoed too when the legacy field was used; `pushed` is false
-  when no daughterboard link was up to receive it)
-- `200 {"status":"seat_threshold_set","seat":1,"override":true,"enter_rssi":140,"exit_rssi":120,"pushed":true}`
-  (`threshold` echoed too for the legacy field)
+- `200 {"status":"threshold_set","threshold":130,"enter_rssi":130,"exit_rssi":124,"pushed":true}` — `threshold` is echoed for the one-number form; `pushed` is false when no daughterboard link was up to receive it
+- `200 {"status":"threshold_set","enter_rssi":130,"exit_rssi":118,"pushed":true}` — raw-pair form (no `threshold` echo)
+- `200 {"status":"seat_threshold_set","seat":1,"override":true,"threshold":140,"enter_rssi":140,"exit_rssi":134,"pushed":true}`
 - `200 {"status":"seat_threshold_cleared","seat":1,"override":false,"pushed":true}`
 - `400 {"error":"missing_threshold"}` / `{"error":"invalid_threshold"}`
 - `400 {"error":"invalid_seat"}` / `{"error":"invalid_clear"}`

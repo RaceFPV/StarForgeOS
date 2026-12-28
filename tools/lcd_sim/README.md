@@ -43,7 +43,7 @@ stderr prefixed `fw|`; the script echo and probe output go to stdout.
 | `mhz N MHZ` | set pilot N's frequency (grid tile channel label) |
 | `laps N L [LAST BEST]` | set pilot N's lap count / last / best (ms) |
 | `hist T1 .. T5` | the selected pilot's lap-time list (ms) |
-| `thr V` | the sim's global threshold (exit = enter - 20) |
+| `thr V` | the sim's global threshold (one number; exit = enter - 6) |
 | `bat P` | feed a battery reading (percent; 0 shows `---`) |
 | `cd N` | set the sim's countdown pref (5 / 10 / 15 s), like the web select |
 

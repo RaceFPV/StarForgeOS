@@ -123,25 +123,11 @@ class RaceTimer {
     }
     
     initializeUI() {
-        // Initialize enter RSSI slider
-        const enterRssiSlider = document.getElementById('enterRssiSlider');
-        const enterRssiValue = document.getElementById('enterRssiValue');
-        
-        if (enterRssiSlider && enterRssiValue) {
-            enterRssiSlider.addEventListener('input', (e) => {
-                enterRssiValue.textContent = e.target.value;
-                this._thrBusyAt = Date.now();   // a poll must not overrule a drag
-                this.updateThresholdLines();
-            });
-        }
-        
-        // Initialize exit RSSI slider
-        const exitRssiSlider = document.getElementById('exitRssiSlider');
-        const exitRssiValue = document.getElementById('exitRssiValue');
-        
-        if (exitRssiSlider && exitRssiValue) {
-            exitRssiSlider.addEventListener('input', (e) => {
-                exitRssiValue.textContent = e.target.value;
+        // One threshold slider (the ENTER level; the board derives the exit
+        // level 6 below). A drag must not be overruled by the 250 ms poll.
+        const thresholdSlider = document.getElementById('thresholdSlider');
+        if (thresholdSlider) {
+            thresholdSlider.addEventListener('input', () => {
                 this._thrBusyAt = Date.now();
                 this.updateThresholdLines();
             });
@@ -160,29 +146,27 @@ class RaceTimer {
         this.updateThresholdLines();
     }
 
-    // Enter/Exit RSSI sliders follow the board: thresholds picked on the
-    // touchscreen's config page (or in another browser) arrive as
-    // enter_rssi/exit_rssi in /api/status. Before this the sliders were loaded
-    // once at page load and a touchscreen change never moved them.
-    syncThresholdSliders(data) {
+    // The threshold slider follows the board: a change picked on the
+    // touchscreen's config page (or in another browser) arrives as enter_rssi
+    // in /api/status. One number on the page - the exit level is shown
+    // read-only (the board derives it a fixed gap below). A slider being
+    // dragged is left alone for a moment.
+    syncThresholdSlider(data) {
         if (Date.now() - (this._thrBusyAt || 0) < 1500) return;
-        const pairs = [
-            ['enterRssiSlider', 'enterRssiValue', data.enter_rssi],
-            ['exitRssiSlider', 'exitRssiValue', data.exit_rssi],
-        ];
-        let changed = false;
-        for (const pair of pairs) {
-            if (typeof pair[2] !== 'number') continue;
-            const s = document.getElementById(pair[0]);
-            const v = document.getElementById(pair[1]);
-            if (!s) continue;
-            if (Number(s.value) !== Number(pair[2])) {
-                s.value = String(pair[2]);
-                if (v) v.textContent = String(pair[2]);
-                changed = true;
-            }
+        if (typeof data.enter_rssi !== 'number') return;
+        const s = document.getElementById('thresholdSlider');
+        const v = document.getElementById('thresholdValue');
+        const x = document.getElementById('exitThresholdValue');
+        if (!s) return;
+        if (Number(s.value) !== Number(data.enter_rssi)) {
+            s.value = String(data.enter_rssi);
+            if (v) v.textContent = String(data.enter_rssi);
+            this.updateThresholdLines();
         }
-        if (changed) this.updateThresholdLines();
+        if (x && typeof data.exit_rssi === 'number' &&
+            x.textContent !== String(data.exit_rssi)) {
+            x.textContent = String(data.exit_rssi);
+        }
     }
     
     connectWebSocket() {
@@ -612,27 +596,19 @@ renderSeats(data) {
 
                 const enter = document.createElement('input');
                 enter.type = 'number';
-                enter.min = '1';
+                enter.min = '7';
                 enter.max = '255';
                 enter.step = '5';
-                enter.title = 'ENTER threshold';
+                enter.title = 'Threshold (ENTER level; exit follows 6 below)';
                 enter.className = 'seat-thr-in';
                 enter.id = 'seat-thr-e-' + idx;
                 item.appendChild(enter);
 
-                const sep = document.createElement('span');
-                sep.className = 'seat-thr-sep';
-                sep.textContent = '/';
-                item.appendChild(sep);
-
-                const exit = document.createElement('input');
-                exit.type = 'number';
-                exit.min = '0';
-                exit.max = '254';
-                exit.step = '5';
-                exit.title = 'EXIT threshold';
-                exit.className = 'seat-thr-in';
+                // Read-only: the exit level the board derives from the number above.
+                const exit = document.createElement('span');
+                exit.className = 'seat-thr-sep';
                 exit.id = 'seat-thr-x-' + idx;
+                exit.title = 'EXIT level the board derives (threshold - 6)';
                 item.appendChild(exit);
 
                 const set = document.createElement('button');
@@ -670,9 +646,8 @@ renderSeats(data) {
                 enter.value = String(s.e);
                 enter.classList.remove('seat-thr-bad');
             }
-            if (exit && document.activeElement !== exit && typeof s.x === 'number') {
-                exit.value = String(s.x);
-                exit.classList.remove('seat-thr-bad');
+            if (exit && typeof s.x === 'number') {
+                exit.textContent = 'exit ' + s.x;
             }
             if (reset) reset.disabled = !own;
         });
@@ -681,21 +656,18 @@ renderSeats(data) {
     // POST /api/set_threshold with seat=N stores that pilot's own pair.
     applySeatThreshold(idx) {
         const enter = document.getElementById('seat-thr-e-' + idx);
-        const exit = document.getElementById('seat-thr-x-' + idx);
-        if (!enter || !exit) return Promise.resolve(null);
+        if (!enter) return Promise.resolve(null);
         const e = Number(enter.value);
-        const x = Number(exit.value);
-        if (!Number.isInteger(e) || !Number.isInteger(x) || e <= x || e > 255 || x < 0) {
+        if (!Number.isInteger(e) || e < 7 || e > 255) {
             enter.classList.add('seat-thr-bad');
-            exit.classList.add('seat-thr-bad');
             return Promise.resolve(null);
         }
         enter.classList.remove('seat-thr-bad');
-        exit.classList.remove('seat-thr-bad');
+        // One number: the board derives the pilot's exit level (threshold - 6).
         return fetch('/api/set_threshold', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'seat=' + idx + '&enter_rssi=' + e + '&exit_rssi=' + x
+            body: 'seat=' + idx + '&threshold=' + e
         }).then(function (r) { return r.json(); }).catch(function (err) {
             console.error('Error setting seat threshold:', err);
         });
@@ -753,9 +725,9 @@ renderSeats(data) {
             }
         }
 
-        // Global threshold sliders follow the board too (touchscreen ±, another
+        // The threshold slider follows the board too (touchscreen ±, another
         // browser, calibration).
-        this.syncThresholdSliders(data);
+        this.syncThresholdSlider(data);
 
         // First-run prompt: a board that has never saved a count asks once,
         // the same question the touchscreen asks at boot. Older firmware does
@@ -1019,9 +991,11 @@ renderSeats(data) {
             ctx.stroke();
         }
         
-        // Draw enter RSSI threshold line (orange/yellow)
-        const enterRssiSlider = document.getElementById('enterRssiSlider');
-        const enterRssi = enterRssiSlider ? parseInt(enterRssiSlider.value) : 120;
+        // Threshold lines: the one number the user sets (ENTER) and the exit
+        // level the board derives a fixed gap below it (threshold - 6).
+        const tSlider = document.getElementById('thresholdSlider');
+        const enterRssi = tSlider ? parseInt(tSlider.value) : 120;
+        const exitRssi = Math.max(0, enterRssi - 6);
         const enterRssiY = height - (enterRssi / 255) * height;
         ctx.strokeStyle = 'rgba(255, 170, 0, 0.8)';
         ctx.lineWidth = 2;
@@ -1032,9 +1006,7 @@ renderSeats(data) {
         ctx.stroke();
         ctx.setLineDash([]);
         
-        // Draw exit RSSI threshold line (red/orange)
-        const exitRssiSlider = document.getElementById('exitRssiSlider');
-        const exitRssi = exitRssiSlider ? parseInt(exitRssiSlider.value) : 100;
+        // Exit level (derived 6 below the threshold)
         const exitRssiY = height - (exitRssi / 255) * height;
         ctx.strokeStyle = 'rgba(255, 100, 0, 0.8)';
         ctx.lineWidth = 2;
@@ -1522,27 +1494,6 @@ function resetRace() {
 
 function testAudio() {
     if (window.raceTimer) window.raceTimer.testAudio();
-}
-
-function updateThreshold() {
-    // Legacy function - now uses dual threshold API
-    const enterRssi = document.getElementById('enterRssiSlider')?.value || 120;
-    const exitRssi = document.getElementById('exitRssiSlider')?.value || 100;
-    
-    fetch('/api/set_threshold', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: `enter_rssi=${enterRssi}&exit_rssi=${exitRssi}`
-    })
-    .then(response => response.json())
-    .then(data => {
-        console.log('Thresholds updated:', data);
-    })
-    .catch(error => {
-        console.error('Error updating thresholds:', error);
-    });
 }
 
 // Initialize when page loads

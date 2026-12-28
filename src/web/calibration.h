@@ -13,12 +13,20 @@
 
 #include <stdint.h>
 
+#include "config/settings_rules.h"
+
 namespace sf {
 
 inline constexpr uint8_t kEnterMargin = 10;   // headroom above the loudest idle seat
 inline constexpr uint8_t kExitMargin = 4;     // release threshold
 inline constexpr uint8_t kHysteresis = 2;     // minimum ENTER - EXIT
 inline constexpr uint8_t kFloorWarn = 128;    // a floor this loud is suspicious
+
+// Calibration's pair must be the one thresholdsFromEnter() derives from the
+// same ENTER, or the single threshold knob and "Measure noise floor" would
+// disagree by a few counts.
+static_assert(kEnterMargin - kExitMargin == kExitGap,
+              "calibration margin gap must equal sf::kExitGap");
 
 struct ThresholdPair {
     uint8_t enter = 0;

@@ -1,5 +1,6 @@
 #include "lcd_ui.h"
 #include "config/bands.h"
+#include "config/settings_rules.h"
 #include <cstdio>
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -817,14 +818,13 @@ void LcdUI::updateSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool
 // Caption and red threshold line of the config page graph (P1's effective pair).
 void LcdUI::refreshThresholdCaption() {
     const uint8_t e = seat_thr_enter_[0];
-    const uint8_t x = seat_thr_exit_[0];
     if (thr_caption_) {
         char buf[32];
         if (!e) snprintf(buf, sizeof(buf), "P1 --");
         else if (seat_thr_own_[0])
-            snprintf(buf, sizeof(buf), "P1 %u/%u own", (unsigned)e, (unsigned)x);
+            snprintf(buf, sizeof(buf), "P1 %u own", (unsigned)e);
         else
-            snprintf(buf, sizeof(buf), "P1 %u/%u global", (unsigned)e, (unsigned)x);
+            snprintf(buf, sizeof(buf), "P1 %u global", (unsigned)e);
         lv_label_set_text(thr_caption_, buf);
     }
     if (thr_chart_ && thr_series_line_ && e && thr_line_shown_ != (int16_t)e) {
@@ -878,17 +878,18 @@ void LcdUI::applyPilotThresholdDelta(int dir) {
     if (pilot_seat_ >= 8) return;
     const uint8_t s = pilot_seat_;
     if (!seat_thr_enter_[s]) return;   // nothing fed yet
-    const int gap = (int)seat_thr_enter_[s] - (int)seat_thr_exit_[s];
+    // One number: the pilot's ENTER, with EXIT derived a fixed gap below it
+    // (the same gap calibration gives) instead of keeping the stored gap.
     int ne = (int)seat_thr_enter_[s] + dir * THR_STEP;
-    const int lo = gap > 1 ? gap : 1;   // keep enter > exit and exit >= 0
-    if (ne < lo) ne = lo;
+    if (ne < (int)sf::kMinThreshold) ne = (int)sf::kMinThreshold;
     if (ne > 255) ne = 255;
-    const int nx = ne - gap;
-    seat_thr_enter_[s] = (uint8_t)ne;
-    seat_thr_exit_[s] = (uint8_t)nx;
+    const sf::StoredThresholds p = sf::thresholdsFromEnter((uint8_t)ne);
+    seat_thr_enter_[s] = p.enter;
+    seat_thr_exit_[s] = p.exit;
     seat_thr_own_[s] = true;
-    if (_seatThresholdCallback) _seatThresholdCallback(s, (uint8_t)ne, (uint8_t)nx);
-    log_fmt("LCD: P%u threshold %s %d/%d (own)\n", s + 1, dir > 0 ? "+" : "-", ne, nx);
+    if (_seatThresholdCallback) _seatThresholdCallback(s, p.enter, p.exit);
+    log_fmt("LCD: P%u threshold %s %u/%u (own)\n", s + 1, dir > 0 ? "+" : "-",
+            (unsigned)p.enter, (unsigned)p.exit);
     refreshPilotScreen();
     if (s == 0) refreshThresholdCaption();
 }
@@ -1947,10 +1948,10 @@ void LcdUI::refreshPilotScreen() {
     // Threshold row: the pair in effect for this pilot and whether it is the
     // pilot's own (then "USE GLOBAL" offers the way back).
     if (pilot_thr_label_) {
-        const uint8_t e = seat_thr_enter_[s], x = seat_thr_exit_[s];
+        const uint8_t e = seat_thr_enter_[s];
         if (!e) snprintf(t, sizeof t, "THR --");
-        else if (seat_thr_own_[s]) snprintf(t, sizeof t, "THR %u/%u own", (unsigned)e, (unsigned)x);
-        else snprintf(t, sizeof t, "THR %u/%u", (unsigned)e, (unsigned)x);
+        else if (seat_thr_own_[s]) snprintf(t, sizeof t, "THR %u own", (unsigned)e);
+        else snprintf(t, sizeof t, "THR %u", (unsigned)e);
         lv_label_set_text(pilot_thr_label_, t);
     }
     if (pilot_thr_reset_) {

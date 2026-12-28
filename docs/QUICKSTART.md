@@ -42,15 +42,18 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   timer. Band, channel and a pilot's own threshold are set on the pilot screen
   (tap its tile).
 - **Threshold**: the config page shows P1's live RSSI trace against P1's
-  ENTER threshold (red line) plus an RSSI bar, so the level can be set against
-  a real signal. The `-`/`+` there edit the **global** pair; every pilot
-  follows it unless it has its own override.
+  threshold (red line) plus an RSSI bar, so the level can be set against a
+  real signal. The `-`/`+` there edit the **global threshold** — one number.
+  The exit level (the level a pass releases at) always sits 6 below it, the
+  same gap "Measure noise floor" produces; every pilot follows the global
+  threshold unless it has its own override.
 - **Pilot screen (touch)**: band row (A B E F R L) over channel row (1-8); each tap
-  sends the frequency to that seat. A threshold row (`- THR 120/100 +`) gives
-  that pilot its own ENTER/EXIT pair — the first tap turns the pair in effect
-  into an override — and **USE GLOBAL** drops it again. The same overrides are
-  on the web page under Configuration → Per-pilot thresholds.
-- **Measure noise floor** (web): samples ~2 s of idle RF and sets ENTER/EXIT.
+  sends the frequency to that seat. A threshold row (`- THR 120 +`) gives
+  that pilot its own threshold — the first tap turns the value in effect into
+  an override — and **USE GLOBAL** drops it again. The same overrides are on
+  the web page under Configuration → Per-pilot thresholds.
+- **Measure noise floor** (web): samples ~2 s of idle RF and sets the threshold
+  (floor + 10, exit 6 lower).
 - **Start Race** arms the node; laps count only while armed. The first crossing
   after the start begins the clock — it is not a lap.
 - **Download Race Data**: JSON or CSV of the selected pilot's laps and RSSI trace.

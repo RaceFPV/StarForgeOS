@@ -1,6 +1,7 @@
 #include "standalone_mode.h"
 #include "session/session.h"
 #include "config/config_globals.h"
+#include "config/settings_rules.h"
 #include "settings/settings_manager.h"
 #include "settings/user_prefs.h"
 #include "settings/wifi_manager.h"
@@ -289,15 +290,15 @@ void StandaloneMode::lcdClearCallback() {
 void StandaloneMode::lcdThresholdCallback(uint8_t enter) {
     Session* sess = session_global::instance();
     if (!sess) return;
-    const uint8_t old_enter = sess->enterRssi();
-    const uint8_t old_exit = sess->exitRssi();
-    const uint8_t gap = old_enter > old_exit ? static_cast<uint8_t>(old_enter - old_exit) : 20;
-    const uint8_t exit_rssi = enter > gap ? static_cast<uint8_t>(enter - gap) : 0;
-    sess->setThresholds(enter, exit_rssi);
+    // The threshold is one number: EXIT is derived a fixed gap below ENTER
+    // (config/settings_rules.h) instead of preserving whatever gap the stored
+    // pair happened to carry.
+    const sf::StoredThresholds t = sf::thresholdsFromEnter(enter);
+    sess->setThresholds(t.enter, t.exit);
     if (_lcdInstance && _lcdInstance->_settingsManager) {
-        _lcdInstance->_settingsManager->saveThresholds(enter, exit_rssi);
+        _lcdInstance->_settingsManager->saveThresholds(t.enter, t.exit);
     }
-    log_fmt("[LCD] Thresholds set: enter=%u exit=%u\n", enter, exit_rssi);
+    log_fmt("[LCD] Thresholds set: enter=%u exit=%u\n", t.enter, t.exit);
 }
 
 // The web can start, stop and clear a race as well as the touchscreen can.

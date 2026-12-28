@@ -38,4 +38,19 @@ inline StoredThresholds resolveThresholds(uint8_t enter_rssi, uint8_t exit_rssi,
 // still read the board's setting.
 inline uint8_t legacyThresholdByte(uint8_t enter_rssi) { return enter_rssi; }
 
+// The threshold a user picks is ONE number: the ENTER level. EXIT is always
+// derived a fixed gap below it — the same gap "Measure noise floor" produces
+// (enter = floor+10, exit = floor+4), so the single knob and calibration agree.
+// A zero gap is not an option: enter == exit leaves no hysteresis at all and
+// noise rippling around the threshold double-counts passes.
+inline constexpr uint8_t kExitGap = 6;
+inline constexpr uint8_t kMinThreshold = kExitGap + 1;  // smallest enter that leaves exit > 0
+
+inline StoredThresholds thresholdsFromEnter(uint8_t enter) {
+  StoredThresholds t;
+  t.enter = enter;
+  t.exit = enter > kExitGap ? static_cast<uint8_t>(enter - kExitGap) : 0;
+  return t;
+}
+
 }  // namespace sf

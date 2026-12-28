@@ -22,6 +22,7 @@
 #include <string>
 
 #include "config/bands.h"
+#include "config/settings_rules.h"
 #include "web/calibration.h"
 #include "web/json_writer.h"
 
@@ -188,8 +189,8 @@ inline constexpr ActionDef kActions[] = {
      "tune the selected pilot's frequency"},
     {"setFrequency", "Channel select (pilot selected)", "set_seat_frequency", Method::Post, "/api/set_seat_frequency",
      "tune one C5 seat"},
-    {"updateThresholdsServer", "Enter/Exit RSSI sliders", "set_threshold", Method::Post, "/api/set_threshold",
-     "apply ENTER/EXIT globally, or with seat=N as that pilot's override (clear=1 drops it)"},
+    {"updateThresholdServer", "Threshold slider", "set_threshold", Method::Post, "/api/set_threshold",
+     "set the threshold (ENTER = threshold, EXIT = threshold - 6); with seat=N as that pilot's override (clear=1 drops it)"},
     {"calibrateNow", "Measure noise floor", "calibrate", Method::Post, "/api/calibrate",
      "sample the idle floor and derive thresholds"},
     {"selectSeat", "Pilot tile", "select_seat", Method::Post, "/api/select_seat",
@@ -210,10 +211,8 @@ inline constexpr ActionDef kActions[] = {
     // Handlers that only touch the page.
     {"toggleConfig", "Configuration header", "client_only", Method::Get, "",
      "accordion: presentation state, no device state"},
-    {"updateEnterRssiVisual", "Enter RSSI slider (label)", "client_only", Method::Get, "",
-     "label and clamp redraw; the change event posts set_threshold"},
-    {"updateExitRssiVisual", "Exit RSSI slider (label)", "client_only", Method::Get, "",
-     "label and clamp redraw; the change event posts set_threshold"},
+    {"updateThresholdVisual", "Threshold slider (label)", "client_only", Method::Get, "",
+     "label and derived-exit preview; the change event posts set_threshold"},
 };
 
 inline constexpr int kActionCount = static_cast<int>(sizeof(kActions) / sizeof(kActions[0]));
@@ -454,20 +453,28 @@ inline Response dispatch(const Request& req, Backend& backend) {
     }
     long enter = 0;
     long exit = 0;
-    bool legacy = false;
+    bool single = false;
     if (p.has("enter_rssi") && p.has("exit_rssi")) {
+      // Raw pair, kept for scripts and experiments (the UI never sends it).
       if (!p.getInt("enter_rssi", 0, 255, &enter) || !p.getInt("exit_rssi", 0, 255, &exit) ||
           enter <= exit) {
         return detail::errorResponse(400, "invalid_threshold");
       }
     } else if (p.has("threshold")) {
+      // The setting as the user sees it: ONE number, ENTER = threshold and
+      // EXIT = threshold - kExitGap (the gap calibration derives as well).
+      // Anything that would leave enter == exit (threshold 0) is refused.
       long t = 0;
       if (!p.getInt("threshold", 0, 255, &t)) {
         return detail::errorResponse(400, "invalid_threshold");
       }
-      enter = t;
-      exit = t > 20 ? t - 20 : t;
-      legacy = true;
+      const sf::StoredThresholds pair = sf::thresholdsFromEnter(static_cast<uint8_t>(t));
+      enter = pair.enter;
+      exit = pair.exit;
+      if (enter <= exit) {
+        return detail::errorResponse(400, "invalid_threshold");
+      }
+      single = true;
     } else {
       return detail::errorResponse(400, "missing_threshold");
     }
@@ -483,7 +490,7 @@ inline Response dispatch(const Request& req, Backend& backend) {
       w.kvInt("seat", seat);
       w.ch(',');
       w.kvBool("override", true);
-      if (legacy) {
+      if (single) {
         w.ch(',');
         w.kvInt("threshold", enter);
       }
@@ -499,7 +506,7 @@ inline Response dispatch(const Request& req, Backend& backend) {
     backend.setThresholds(static_cast<uint8_t>(enter), static_cast<uint8_t>(exit), &pushed);
     w.ch('{');
     w.kv("status", "threshold_set");
-    if (legacy) {
+    if (single) {
       w.ch(',');
       w.kvInt("threshold", enter);
     }

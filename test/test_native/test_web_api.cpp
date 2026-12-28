@@ -324,20 +324,27 @@ void test_web_api_set_threshold(void) {
   TEST_ASSERT_EQUAL_UINT8(130, b.last_enter);
   TEST_ASSERT_EQUAL_UINT8(118, b.last_exit);
 
-  // The legacy single value migrates the same way settings_manager does.
+  // The one-number setting: ENTER = threshold, EXIT = threshold - kExitGap (6),
+  // the same gap calibration derives (floor+10 vs floor+4).
   r = post("/api/set_threshold", "threshold=120", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
   TEST_ASSERT_EQUAL_STRING(
-      "{\"status\":\"threshold_set\",\"threshold\":120,\"enter_rssi\":120,\"exit_rssi\":100,"
+      "{\"status\":\"threshold_set\",\"threshold\":120,\"enter_rssi\":120,\"exit_rssi\":114,"
       "\"pushed\":true}",
       r.body.c_str());
   TEST_ASSERT_EQUAL_UINT8(120, b.last_enter);
-  TEST_ASSERT_EQUAL_UINT8(100, b.last_exit);
+  TEST_ASSERT_EQUAL_UINT8(114, b.last_exit);
 
-  r = post("/api/set_threshold", "threshold=10", b);  // low value: exit = enter
+  r = post("/api/set_threshold", "threshold=7", b);  // smallest with exit > 0
   TEST_ASSERT_EQUAL_INT(200, r.status);
-  TEST_ASSERT_EQUAL_UINT8(10, b.last_enter);
-  TEST_ASSERT_EQUAL_UINT8(10, b.last_exit);
+  TEST_ASSERT_EQUAL_UINT8(7, b.last_enter);
+  TEST_ASSERT_EQUAL_UINT8(1, b.last_exit);
+
+  // threshold 0 would leave enter == exit (no hysteresis): refused, not stored.
+  r = post("/api/set_threshold", "threshold=0", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_threshold\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(7, b.last_enter);  // unchanged
 
   r = post("/api/set_threshold", "threshold=300", b);
   TEST_ASSERT_EQUAL_INT(400, r.status);
@@ -366,13 +373,15 @@ void test_web_api_set_seat_threshold(void) {
   TEST_ASSERT_EQUAL_UINT8(120, b.seat_thr_exit);
   TEST_ASSERT_TRUE(b.seat_thr_override);
 
-  // The legacy single value works for an override too (exit = enter - 20).
+  // The one-number form works for an override too (exit = threshold - 6).
   r = post("/api/set_threshold", "seat=0&threshold=130", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
   TEST_ASSERT_EQUAL_STRING(
       "{\"status\":\"seat_threshold_set\",\"seat\":0,\"override\":true,\"threshold\":130,"
-      "\"enter_rssi\":130,\"exit_rssi\":110,\"pushed\":true}",
+      "\"enter_rssi\":130,\"exit_rssi\":124,\"pushed\":true}",
       r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(130, b.seat_thr_enter);
+  TEST_ASSERT_EQUAL_UINT8(124, b.seat_thr_exit);
 
   r = post("/api/set_threshold", "seat=0&clear=1", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
