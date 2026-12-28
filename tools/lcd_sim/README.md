@@ -37,9 +37,16 @@ stderr prefixed `fw|`; the script echo and probe output go to stdout.
 | `welcome [N]` | show the "How many pilots?" screen |
 | `probe X Y` | print which object the hit test would pick at X,Y |
 | `tree` | dump the active screen's object tree (coords, clickable, hidden, bubble) |
+| `paint` | fill the framebuffer white behind LVGL's back (stale-pixel tests) |
+| `racetick` | `showSeatsScreen()` with `rendering_in_progress = 1` (drops the full-screen invalidate, like the cross-task load at boot) |
 
 The fake session mirrors what `standalone_mode::process()` feeds the LCD every
 100 ms (3 pilots by default on Raceband R1 / R4 and F2, RSSI 132/96/64).
+`pump_ms()` calls `LcdUI::uiTick()` - the same body the board's `uiTask` runs
+(LVGL handler, countdown/finish, pending full repaint, blit, dim) - so a
+change in the task loop shows up here too. `scripts/race_grid.txt` reproduces
+the dropped-invalidation case (`_lv_inv_area()` ignores invalidations while a
+render is in progress; the grid load at boot comes from the other task).
 
 ## Notes / pitfalls
 

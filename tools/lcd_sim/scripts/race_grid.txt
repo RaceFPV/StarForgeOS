@@ -1,0 +1,14 @@
+# Cross-task screen load while LVGL is "rendering": the full-screen
+# invalidation is dropped by _lv_inv_area(), so without uiTick()'s pending
+# repaint the grid's background is never painted and the timer buttons stay
+# visible in the empty quadrant of a 3-pilot grid.
+# Boot: 3 pilots -> grid
+wait 100
+swipe 160 160 60 160 5 30      # grid -> timer
+wait 150
+paint                          # white frame, like stale timer pixels under a new screen
+wait 60
+racetick                       # showSeatsScreen() with rendering_in_progress = 1
+wait 300
+shot race_grid                 # quadrant 4 must be black now
+probe 200 250

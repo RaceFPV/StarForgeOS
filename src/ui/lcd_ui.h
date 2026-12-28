@@ -79,6 +79,9 @@ public:
     // Config page "Ask at boot" toggle: true = show the welcome every boot.
     void setAskPilotsCallback(void (*callback)(bool ask));
     
+    // One pass of the UI task (also driven by tools/lcd_sim on the host): LVGL
+    // handler, countdown/finish, pending full repaint, panel blit, brightness.
+    void uiTick();
     // Task handler (runs in separate FreeRTOS task)
     static void uiTask(void* parameter);
     
@@ -95,6 +98,12 @@ private:
     // (pilot screen, welcome screen) where the swipe tracker is not attached.
     enum : uint8_t { PAGE_GRID = 0, PAGE_TIMER = 1, PAGE_CONFIG = 2, PAGE_OTHER = 0xFF };
     uint8_t _page = PAGE_OTHER;
+    // Set by every screen load; uiTick() re-invalidates the active screen once
+    // it is set. The load can come from standalone_mode::process (the other
+    // task) while LVGL is rendering, and _lv_inv_area() silently drops
+    // invalidations during a render - without this the new screen's background
+    // was never painted and the old screen's pixels showed in the gaps.
+    volatile bool _repaint_pending_ = false;
     lv_obj_t* tiles_[8] = {};
     uint32_t _tile_press_ms = 0;
     uint8_t _tile_press_seat = 0xFF;

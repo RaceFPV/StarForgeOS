@@ -167,7 +167,10 @@ static void pump_ms(int ms) {
             g_next_tick_us = sim_now_us + 100000;
             sim_tick();
         }
-        lv_timer_handler();
+        // One pass of the UI task (lv_timer_handler + countdown/finish +
+        // pending full repaint + blit), the same body the board's uiTask runs.
+        if (g_ui) g_ui->uiTick();
+        else lv_timer_handler();
     }
 }
 
@@ -309,6 +312,25 @@ static bool run_script_file(const char* path) {
             }
         } else if (!strcmp(cmd, "tree")) {
             dump_tree(lv_scr_act(), 0);
+        } else if (!strcmp(cmd, "paint")) {
+            // Fill the framebuffer behind LVGL's back with white: does the next
+            // screen change repaint every pixel of it?
+            lv_disp_t* d = lv_disp_get_default();
+            if (d && d->driver && d->driver->draw_buf) {
+                uint16_t* fb = (uint16_t*)d->driver->draw_buf->buf_act;
+                if (!fb) fb = (uint16_t*)d->driver->draw_buf->buf1;
+                if (fb) for (int i = 0; i < 240 * 320; ++i) fb[i] = 0xFFFF;
+                printf("paint ok\n");
+            }
+        } else if (!strcmp(cmd, "racetick")) {
+            // Mimic standalone_mode::process() loading the grid from the other
+            // task while uiTask is mid-render: LVGL's _lv_inv_area() drops the
+            // invalidation ("detected modifying dirty areas in render").
+            lv_disp_t* d = lv_disp_get_default();
+            if (d) d->rendering_in_progress = 1;
+            if (g_ui) g_ui->showSeatsScreen();
+            if (d) d->rendering_in_progress = 0;
+            printf("racetick: grid loaded with invalidations dropped\n");
         } else if (!strcmp(cmd, "shot")) {
             char name[128] = "shot";
             sscanf(p, "%*s %127s", name);

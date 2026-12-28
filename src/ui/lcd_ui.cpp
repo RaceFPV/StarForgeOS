@@ -1094,6 +1094,7 @@ void LcdUI::showPilotWelcome(uint8_t current_count) {
     }
     updatePilotWelcomeButtons();
     _page = PAGE_OTHER;
+    _repaint_pending_ = true;
     lv_scr_load(welcome_screen_);
     lv_obj_invalidate(welcome_screen_);
     log_fmt("LCD: pilot welcome (current %u)\n", (unsigned)current_count);
@@ -1435,50 +1436,66 @@ void LcdUI::stopFinish() {
 }
 
 // UI task (runs in separate FreeRTOS task)
-void LcdUI::uiTask(void* parameter) {
-    LcdUI* ui = (LcdUI*)parameter;
-    
-    while (true) {
-        lv_timer_handler();  // LVGL task handler (must be called regularly)
-        
-        // Update countdown if active
-        if (ui && ui->_countdownActive) {
-            ui->updateCountdown();
-        }
-        
-        // Update finish flash if active
-        if (ui && ui->_finishActive) {
-            ui->updateFinish();
-        }
-        
+// One pass of the UI task. The simulator drives this too, so everything the
+// board does per 5 ms tick is exercised on the host.
+void LcdUI::uiTick() {
+    lv_timer_handler();  // LVGL task handler (must be called regularly)
+
+    // Update countdown if active
+    if (_countdownActive) {
+        updateCountdown();
+    }
+
+    // Update finish flash if active
+    if (_finishActive) {
+        updateFinish();
+    }
+
+    // Screen loads come from both tasks: swipes / button callbacks run inside
+    // this one (via lv_timer_handler), but standalone_mode::process() loads
+    // the grid at boot and the welcome dismissal from the other task. LVGL's
+    // _lv_inv_area() silently drops an invalidation that lands while a render
+    // is in progress, so the new screen's full-screen invalidate could be lost
+    // and the old screen's pixels left in the gaps (the timer buttons showing
+    // through the empty quadrant of a 3-pilot grid). Re-invalidating the active
+    // screen here, between LVGL passes, guarantees the whole frame is repainted.
+    if (_repaint_pending_) {
+        _repaint_pending_ = false;
+        if (lv_scr_act()) lv_obj_invalidate(lv_scr_act());
+    }
+
 #if defined(BOARD_ESP32_S3_TOUCH)
-        // For ESP32-S3-Touch with direct_mode: draw entire buffer to display
-        // This matches the Waveshare demo approach - use the buffer directly
-        // In direct_mode, LVGL renders directly to our allocated buffer
-        if (ui && LcdUI::buf) {
-            // Blitting the whole frame on every 5 ms tick asked the bus for four
-            // frames' worth of traffic per frame time: transactions timed out
-            // mid-frame and only the first chunk (80 rows, a third of the panel)
-            // ever reached the glass. Blit at a rate the bus can sustain, in
-            // bands sized to max_transfer_sz, and skip rather than queue.
-            static uint32_t last_blit = 0;
-            const uint32_t now_ms = hal_millis();
-            const bool touched = (now_ms - ui->_lastTouchTime) < 1500;
-            const uint32_t period = touched ? 33u : 50u;   // 30 fps, 20 fps idle
-            if (now_ms - last_blit >= period) {
-                last_blit = now_ms;
-                for (int by = 0; by < 320; by += 80) {
-                    lcd_panel_draw(0, by, 240, 80, LcdUI::buf + (by * 240));
-                }
+    // For ESP32-S3-Touch with direct_mode: draw entire buffer to display
+    // This matches the Waveshare demo approach - use the buffer directly
+    // In direct_mode, LVGL renders directly to our allocated buffer
+    if (LcdUI::buf) {
+        // Blitting the whole frame on every 5 ms tick asked the bus for four
+        // frames' worth of traffic per frame time: transactions timed out
+        // mid-frame and only the first chunk (80 rows, a third of the panel)
+        // ever reached the glass. Blit at a rate the bus can sustain, in
+        // bands sized to max_transfer_sz, and skip rather than queue.
+        static uint32_t last_blit = 0;
+        const uint32_t now_ms = hal_millis();
+        const bool touched = (now_ms - _lastTouchTime) < 1500;
+        const uint32_t period = touched ? 33u : 50u;   // 30 fps, 20 fps idle
+        if (now_ms - last_blit >= period) {
+            last_blit = now_ms;
+            for (int by = 0; by < 320; by += 80) {
+                lcd_panel_draw(0, by, 240, 80, LcdUI::buf + (by * 240));
             }
         }
+    }
 #endif
-        
-        // Update screen brightness (dim after timeout)
-        if (_instance) {
-            _instance->updateScreenBrightness();
-        }
-        
+
+    // Update screen brightness (dim after timeout)
+    updateScreenBrightness();
+}
+
+// UI task (runs in separate FreeRTOS task)
+void LcdUI::uiTask(void* parameter) {
+    LcdUI* ui = (LcdUI*)parameter;
+    while (true) {
+        ui->uiTick();
         // 5ms delay to prevent race conditions in LVGL (not thread-safe)
         // Longer delay = more stable during rapid scrolling, still 200Hz update rate
         vTaskDelay(pdMS_TO_TICKS(5));
@@ -1588,6 +1605,7 @@ void LcdUI::showMainScreen() {
     seats_forced_main_ = true;
     if (main_screen_) {
         _page = PAGE_TIMER;
+        _repaint_pending_ = true;
         lv_scr_load(main_screen_);
     }
 }
@@ -1599,6 +1617,7 @@ void LcdUI::showSeatsScreen() {
     if (seats_screen_) {
         _lastSeatsUpdate = 0;
         _page = PAGE_GRID;
+        _repaint_pending_ = true;
         lv_scr_load(seats_screen_);
         lv_obj_invalidate(seats_screen_);
         log_line("LCD: seats grid shown\n");
@@ -1612,6 +1631,7 @@ void LcdUI::showConfigScreen() {
     // Same as the timer page: do not let updateSeats() pull the grid back.
     seats_forced_main_ = true;
     _page = PAGE_CONFIG;
+    _repaint_pending_ = true;
     lv_scr_load(config_screen_);
     lv_obj_invalidate(config_screen_);
     log_line("LCD: config screen shown\n");
@@ -1842,6 +1862,7 @@ void LcdUI::showPilotScreen(uint8_t seat) {
     refreshPilotScreen();
     lv_obj_invalidate(pilot_screen_);
     _page = PAGE_OTHER;   // not part of the swipe chain; GRID / TIMER leave it
+    _repaint_pending_ = true;
     lv_scr_load(pilot_screen_);
     log_fmt("LCD: pilot screen P%u\n", seat + 1);
 }
@@ -2012,6 +2033,7 @@ void LcdUI::updateSeats(const uint8_t* rssi, const uint16_t* laps,
         if (lbl_edit_) lv_obj_add_flag(lbl_edit_, LV_OBJ_FLAG_HIDDEN);
         if (seats_screen_ && lv_scr_act() == seats_screen_ && main_screen_) {
             _page = PAGE_TIMER;
+            _repaint_pending_ = true;
             lv_scr_load(main_screen_);
         }
         return;
