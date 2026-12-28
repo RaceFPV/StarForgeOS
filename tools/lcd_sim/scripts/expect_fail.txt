@@ -1,0 +1,5 @@
+# Deliberately failing script: the gate runs it and checks the exit code is 1.
+# (Proves expect / waitfor failures actually fail the run.)
+expect page grid              # we boot on the timer -> fail
+waitfor 200 text NEVER_THERE  # never on screen -> timeout fail
+expect px 0 0 FF0000          # black, not red -> fail

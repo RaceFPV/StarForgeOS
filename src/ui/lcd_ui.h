@@ -92,6 +92,13 @@ public:
     // Config page "Ask at boot" toggle: true = show the welcome every boot.
     void setAskPilotsCallback(void (*callback)(bool ask));
     
+    // What the panel is showing, for tools/lcd_sim assertions: "timer" |
+    // "grid" | "config" | "pilot" | "welcome" | "none". The overlays are
+    // reported separately so a script can wait for/expect them.
+    const char* screenName() const;
+    bool countdownActive() const { return _countdownActive; }
+    bool finishActive() const { return _finishActive; }
+
     // One pass of the UI task (also driven by tools/lcd_sim on the host): LVGL
     // handler, countdown/finish, pending full repaint, panel blit, brightness.
     void uiTick();

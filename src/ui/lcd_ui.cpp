@@ -1291,6 +1291,17 @@ void LcdUI::my_touchpad_read(lv_indev_drv_t *indev_driver, lv_indev_data_t *data
     last_data = *data;
 }
 
+const char* LcdUI::screenName() const {
+    if (pilotWelcomeActive()) return "welcome";
+    lv_obj_t* act = lv_scr_act();
+    if (!act) return "none";
+    if (act == main_screen_) return "timer";
+    if (act == seats_screen_) return "grid";
+    if (act == config_screen_) return "config";
+    if (act == pilot_screen_) return "pilot";
+    return "none";
+}
+
 // Countdown methods
 void LcdUI::startCountdown() {
     if (_countdownActive) return;  // Already counting down

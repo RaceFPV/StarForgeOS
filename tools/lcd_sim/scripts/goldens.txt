@@ -1,0 +1,22 @@
+# Golden regression screens (hash of the frame, see goldens/screens.txt).
+# Run on the default sim state, on its own (state carries between scripts):
+#   tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/goldens.txt
+# After a deliberate UI change: LCDSIM_UPDATE_GOLDENS=1 tools/lcd_sim/build/lcdsim ...
+# (or `golden NAME record` for one screen). A mismatch fails the run and saves
+# build/out/NAME.golden.bmp to look at.
+wait 300
+golden timer
+swipe 160 160 60 160 5 30      # timer -> grid
+wait 200
+golden grid
+swipe 160 160 60 160 5 30      # grid -> config
+wait 200
+golden config
+swipe 60 160 100 160 3 30      # config -> grid
+wait 200
+tap 60 120                     # P1 tile -> pilot screen
+wait 300
+golden pilot
+welcome 3                      # the boot "How many pilots?" screen
+wait 200
+golden welcome

@@ -1,0 +1,51 @@
+# Self-check commands round-trip: every line here must pass (exit code 0).
+# Run: tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/selfcheck.txt
+wait 200
+expect page timer
+expect text StarForgeOS
+expect text 4.0.0-alpha.4
+expect text 0%
+expect notext CONFIG
+expect countdown off
+expect finish off
+expect px 0 0 000000
+labels
+clicks
+# timer -> grid: the page changes, the label check follows the new screen
+swipe 160 160 60 160 5 30
+wait 150
+expect page grid
+expect text StarForgeOS      # the header is on every screen
+expect notext CONFIG
+expect text R1               # P1's channel label on the tile
+waitfor 500 page grid
+# shot + diff against itself must be zero pixels: exercises the diff path
+shot selfcheck_grid
+diff selfcheck_grid 0
+# grid overlay is applied to shots only, never to expect px
+grid on
+shot selfcheck_grid_gridded
+grid off
+expect px 0 0 000000
+# battery: 87% shows a coloured percentage; 0 means no battery -> grey 0%
+bat 87
+wait 150
+expect text 87%
+bat 0
+wait 150
+expect text 0%
+expect notext 87%
+# countdown state: START -> countdown on -> STOP -> off
+swipe 40 160 160 160 5 30
+wait 150
+expect page timer
+tap 120 212
+wait 200
+expect countdown on
+tap 120 259
+wait 250
+expect countdown off
+# a waitfor that cannot succeed must fail the run (kept out of this script;
+# see scripts/expect_fail.txt, run by the gate with the exit code checked)
+help
+spiffs reset
