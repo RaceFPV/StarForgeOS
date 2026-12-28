@@ -21,7 +21,7 @@ One row per clickable option in the web UI.
 | Audio On/Off | `toggleAudio()` | `audio_set` | POST | `/api/audio` |
 | Test Audio | `testAudio()` | `audio_test` | POST | `/api/audio/test` |
 | Download Race Data | `downloadRaceData()` | `race_export` | GET | `/api/race_export` |
-| FPV Band select | `updateChannels()` | `channels` | GET | `/api/get_channels` |
+| FPV Band select | `updateChannels()` → `raceTimer.bandChanged()` | `channels`, then `set_frequency` / `set_seat_frequency` | GET, POST | `/api/get_channels` (channel list), then retunes keeping the channel number |
 | Channel select | `setFrequency()` | `set_frequency` | POST | `/api/set_frequency` |
 | Channel select, pilot selected | `setFrequency()` | `set_seat_frequency` | POST | `/api/set_seat_frequency` |
 | Enter RSSI slider | `updateThresholdsServer()` | `set_threshold` | POST | `/api/set_threshold` |
@@ -46,6 +46,18 @@ Client-only is not a gap: the Configuration accordion and the slider labels are
 presentation state with no device meaning. They are listed so the contract test
 can account for every handler in the page.
 
+**One state, two views.** The touchscreen and the page drive the same device
+state, and the page mirrors the board on every 250 ms `/api/status` poll: a
+change made on the touchscreen — threshold ±, pilots count, ask at boot, start
+countdown, a retune on the pilot screen, a per-pilot threshold, the selected
+seat, start / stop / clear — shows up on the page without a reload (the two
+RSSI sliders, the band/channel selects for the selected pilot, the Pilots
+select, the ask-at-boot checkbox, the countdown select, the per-pilot threshold
+rows and the seat tiles all follow the status). Device-local only: the
+touchscreen's brightness slider (panel brightness) — and web-only by nature:
+the noise-floor calibration, the Pilots/Timer view toggle and the audio toggle
+(browser speech; 4.x has no device audio).
+
 ## POST endpoints
 
 ### `POST /api/start_race`
@@ -67,7 +79,7 @@ LCD in the racing state.
 
 | Field | Range | Notes |
 |---|---|---|
-| `frequency` | 5645–5945 MHz | the RX5808 window (`MIN_FREQ`..`MAX_FREQ`); saved to NVS |
+| `frequency` | 5000–6000 MHz | what the C5 node accepts, so LowRace (5362+) works; the selected pilot's seat (session state, not in NVS) |
 
 - `200 {"status":"frequency_set","frequency":5800}`
 - `400 {"error":"missing_frequency"}`

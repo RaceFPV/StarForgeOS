@@ -130,6 +130,7 @@ class RaceTimer {
         if (enterRssiSlider && enterRssiValue) {
             enterRssiSlider.addEventListener('input', (e) => {
                 enterRssiValue.textContent = e.target.value;
+                this._thrBusyAt = Date.now();   // a poll must not overrule a drag
                 this.updateThresholdLines();
             });
         }
@@ -141,12 +142,47 @@ class RaceTimer {
         if (exitRssiSlider && exitRssiValue) {
             exitRssiSlider.addEventListener('input', (e) => {
                 exitRssiValue.textContent = e.target.value;
+                this._thrBusyAt = Date.now();
                 this.updateThresholdLines();
             });
         }
-        
+
+        // Remember when the band/channel selects are being used, so a status
+        // poll does not rebuild the channel list under an open dropdown.
+        ['bandSelect', 'channelSelect'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            ['pointerdown', 'touchstart', 'keydown', 'focus', 'change'].forEach((ev) =>
+                el.addEventListener(ev, () => { this._selectBusyAt = Date.now(); }));
+        });
+
         // Initialize threshold line positions
         this.updateThresholdLines();
+    }
+
+    // Enter/Exit RSSI sliders follow the board: thresholds picked on the
+    // touchscreen's config page (or in another browser) arrive as
+    // enter_rssi/exit_rssi in /api/status. Before this the sliders were loaded
+    // once at page load and a touchscreen change never moved them.
+    syncThresholdSliders(data) {
+        if (Date.now() - (this._thrBusyAt || 0) < 1500) return;
+        const pairs = [
+            ['enterRssiSlider', 'enterRssiValue', data.enter_rssi],
+            ['exitRssiSlider', 'exitRssiValue', data.exit_rssi],
+        ];
+        let changed = false;
+        for (const pair of pairs) {
+            if (typeof pair[2] !== 'number') continue;
+            const s = document.getElementById(pair[0]);
+            const v = document.getElementById(pair[1]);
+            if (!s) continue;
+            if (Number(s.value) !== Number(pair[2])) {
+                s.value = String(pair[2]);
+                if (v) v.textContent = String(pair[2]);
+                changed = true;
+            }
+        }
+        if (changed) this.updateThresholdLines();
     }
     
     connectWebSocket() {
@@ -384,6 +420,23 @@ renderSeats(data) {
         return this.postPilots(parts.join('&'));
     }
 
+    // Band select onchange: keep the channel number across bands and retune the
+    // selected pilot to it (the touchscreen's pilot screen does the same, R8 ->
+    // F8). Before this the select only rebuilt its channel list and left the
+    // seat on its old frequency while the dropdown showed the new band's first
+    // channel.
+    bandChanged() {
+        const bandSelect = document.getElementById('bandSelect');
+        const channelSelect = document.getElementById('channelSelect');
+        if (!bandSelect || !channelSelect || !this.channelData) return;
+        const channels = this.channelData[bandSelect.value] || [];
+        if (!channels.length) return;
+        const idx = Math.max(0, Math.min(channels.length - 1, channelSelect.selectedIndex));
+        if (this.updateChannelOptions) this.updateChannelOptions(bandSelect.value);
+        channelSelect.selectedIndex = idx;
+        if (typeof window.setFrequency === 'function') window.setFrequency();
+    }
+
     // Configuration -> Start countdown (5 / 10 / 15 s before a race starts).
     applyCountdown() {
         const sel = document.getElementById('countdownSel');
@@ -452,6 +505,7 @@ renderSeats(data) {
     applySeatConfig(idx) {
         const data = this.currentStatus;
         if (!data || !data.seats_detail || !this.channelData) return;
+        if (!Number.isInteger(Number(idx))) return;
         const seat = data.seats_detail.find(function (s) { return Number(s.s) === Number(idx); });
         if (!seat || !seat.mhz) return;
         const mhz = Number(seat.mhz);
@@ -468,11 +522,17 @@ renderSeats(data) {
         }
         if (!bandName) return;
 
+        // Called on every poll now, so a retune from the touchscreen's pilot
+        // screen shows up here too. A select the user is mid-way through is
+        // left alone for a moment (otherwise its options would be rebuilt under
+        // an open dropdown).
+        const busy = Date.now() - (this._selectBusyAt || 0) < 1500;
         if (bandSelect.value !== bandName) {
+            if (busy) return;
             bandSelect.value = bandName;
             if (this.updateChannelOptions) this.updateChannelOptions(bandName);
         }
-        channelSelect.value = String(mhz);
+        if (!busy && channelSelect.value !== String(mhz)) channelSelect.value = String(mhz);
     }
 
     // Per-pilot lap lists. Refetched only when the total lap count moves, so a
@@ -661,6 +721,9 @@ renderSeats(data) {
         // Outside renderSeats on purpose: that method returns early in several
         // cases, and these two must run on every poll.
         if (typeof data.selected_seat === 'number') this.selectSeatLocal(data.selected_seat);
+        // Every poll: the selectors keep showing the frequency the selected
+        // pilot is actually on, including a retune made on the touchscreen.
+        this.applySeatConfig(this.selectedSeat);
         this.renderSeatLaps(data);
 
         // The Configuration select follows the board (a count changed on the
@@ -689,6 +752,10 @@ renderSeats(data) {
                 cdSel.value = String(data.countdown);
             }
         }
+
+        // Global threshold sliders follow the board too (touchscreen ±, another
+        // browser, calibration).
+        this.syncThresholdSliders(data);
 
         // First-run prompt: a board that has never saved a count asks once,
         // the same question the touchscreen asks at boot. Older firmware does

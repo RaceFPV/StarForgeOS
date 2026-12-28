@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=24">
+    <link rel="stylesheet" href="/style.css?v=25">
 </head>
 <body>
     <div class="container">
@@ -208,7 +208,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=24"></script>
+    <script src="/app.js?v=25"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {
@@ -329,20 +329,16 @@
         }
         
         function updateChannels() {
-            // Called when band selector changes
-            if (window.raceTimer && window.raceTimer.updateChannelOptions) {
-                const bandSelect = document.getElementById('bandSelect');
-                window.raceTimer.updateChannelOptions(bandSelect.value);
-            } else {
-                console.log('Waiting for RaceTimer initialization...');
-                // Try again after a short delay
-                setTimeout(() => {
-                    if (window.raceTimer && window.raceTimer.updateChannelOptions) {
-                        const bandSelect = document.getElementById('bandSelect');
-                        window.raceTimer.updateChannelOptions(bandSelect.value);
-                    }
-                }, 500);
-            }
+            // Called when band selector changes. Keeps the channel number and
+            // retunes the selected pilot to it - the same rule the touchscreen's
+            // band row uses (R8 -> F8) - so the pick actually reaches the seat.
+            const go = () => {
+                if (window.raceTimer && window.raceTimer.bandChanged) {
+                    window.raceTimer.bandChanged();
+                }
+            };
+            if (window.raceTimer) go();
+            else setTimeout(go, 500);   // RaceTimer still initialising
         }
         
         function setFrequency() {
