@@ -87,7 +87,7 @@ From a `starforge-ota` checkout (needs AWS credentials and `gh`):
 ```bash
 ./infra/scripts/deploy-flash-site.sh                                    # newest of each family
 ./infra/scripts/deploy-flash-site.sh --host v4.0.0-alpha.1 --legacy v2.3.3
-./infra/scripts/deploy-flash-site.sh v4.0.0-alpha.4                      # bare tags = host
+./infra/scripts/deploy-flash-site.sh v4.0.0-alpha.5                      # bare tags = host
 ```
 
 Defaults pick the most recently published release carrying
