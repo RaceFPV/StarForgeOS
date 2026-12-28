@@ -95,7 +95,6 @@ LCD in the racing state.
 - `400 {"error":"missing_seat_or_frequency"}`
 - `400 {"error":"invalid_seat"}` / `{"error":"invalid_frequency"}`
 - `409 {"error":"link_not_c5"}` — valid request, no seat link is up
-- `501 {"error":"requires_c5"}` — firmware built without `SF_MULTIPILOT`
 
 ### `POST /api/set_threshold`
 
@@ -130,8 +129,7 @@ and pushes them.
 
 - `200 {"status":"calibrated","floor_rssi":118,"enter_rssi":128,"exit_rssi":122}`
   with `"warning":"floor_high"` when the floor is ≥ 128 (a VTX was probably on)
-- `409 {"error":"no_seats"}`
-- `501 {"error":"calibration_requires_c5"}`
+- `409 {"error":"no_seats"}` — no pilots configured
 - `500 {"error":"calibration_failed"}`
 
 ### `POST /api/select_seat`
@@ -143,13 +141,12 @@ and pushes them.
 - `200 {"selected_seat":3}`
 - `400 {"error":"invalid_seat"}`
 - `503 {"error":"no_session"}`
-- `501 {"error":"requires_c5"}`
 
 ### `POST /api/audio`
 
 | Field | Values | Notes |
 |---|---|---|
-| `enabled` | `1`/`0`/`true`/`false`/`on`/`off` | persisted (`sfos/audio_en`); mutes the board's own announcement |
+| `enabled` | `1`/`0`/`true`/`false`/`on`/`off` | persisted (`sfos/audio_en`); the page's spoken lap calls (browser speech — 4.x boards have no speaker) |
 
 - `200 {"status":"audio_set","enabled":false}`
 - `400 {"error":"missing_enabled"}` / `{"error":"invalid_enabled"}`
@@ -237,12 +234,12 @@ per-seat array.
  "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
  "battery":{"voltage":4.05,"percentage":87,"charging":false},
  "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"countdown":5,
- "firmware":"3.2.0"}
+ "firmware":"4.0.0-alpha.5"}
 ```
 
 Each `seats_detail[]` entry carries the thresholds that seat actually uses:
-`e` (ENTER) and `x` (EXIT) are its own override pair when `o` is true, else
-the global `enter_rssi`/`exit_rssi` pair. `seat_count` (and `seats`) is the pilot count the board was set to
+`e` (ENTER) and `x` (EXIT) are its own override when `o` is true (the override
+is one number, EXIT derived 6 below), else the global `enter_rssi`/`exit_rssi`. `seat_count` (and `seats`) is the pilot count the board was set to
 (`POST /api/pilots`); `pilots_chosen` is false until a count has been saved at
 least once, which is when the page shows its first-run "How many pilots?"
 prompt; `pilots_ask` is whether the touchscreen welcome screen is shown at the
@@ -273,7 +270,7 @@ Up to 20 laps per seat, oldest first. `{"seats":[]}` on single-seat builds.
 ### `GET /api/get_channels[?band=R]`
 
 Built from the firmware band table (`src/config/bands.h`) — the only copy of
-the frequencies. Band names are the one-letter ids the LCD uses: `A B E F R L`.
+the frequencies. Band names are the ids the LCD uses: `A B E F R L`, plus `HD`.
 
 ```json
 {"bands":{"A":[{"channel":"A1","frequency":5865}, …],"B":[…],"E":[…],"F":[…],"R":[…],"L":[…],"HD":[…]}}
@@ -293,7 +290,7 @@ Laps plus the device's 50 Hz RSSI history. `format` defaults to JSON.
 JSON:
 
 ```json
-{"metadata":{"exportVersion":"1.0","source":"StarForgeOS","firmware":"3.2.0",
+{"metadata":{"exportVersion":"1.0","source":"StarForgeOS","firmware":"4.0.0-alpha.5",
   "clock":"uptime_ms","raceStartMs":10000,"enterThreshold":128,"exitThreshold":122,
   "frequency":5800,"racing":false,"seatCount":8,"selectedSeat":0,"lapCount":1,
   "rssiSampleCount":1000,"rssiSampleTotal":1000},
@@ -314,10 +311,10 @@ response buffer: the sample count is capped by `api::maxExportSamples()`, and
 (`api::maxRssiHistorySamples()`); `501` when `RSSI_HISTORY_ENABLED` is 0.
 Diagnostic endpoint: the page no longer calls it (the export does).
 
-### `GET /api/spiffs_info`, `GET /api/config`
+### `GET /api/spiffs_info`
 
-Diagnostics: mounted filesystem contents, and the NVS pin overrides. Not
-referenced by the page and not part of the control registry.
+Diagnostics: the mounted filesystem's contents. Not referenced by the page and
+not part of the control registry.
 
 ## Status codes and errors
 
@@ -328,8 +325,8 @@ referenced by the page and not part of the control registry.
 | 404 | path not in the registry |
 | 405 | path exists, wrong verb |
 | 409 | valid request, the device cannot do it right now (`link_not_c5`, `no_seats`) |
-| 500 | the device failed (`response_too_large`, `calibration_failed`, `view_not_saved`) |
-| 501 | not built into this firmware (`requires_c5`, `calibration_requires_c5`, RSSI history off) |
+| 500 | the device failed (`response_too_large`, `calibration_failed`, `view_not_saved`, `pilots_not_saved`, `countdown_not_saved`) |
+| 501 | not built into this firmware (RSSI history off — `GET /api/rssi_history` only) |
 | 503 | `no_session` |
 
 Every error body is `{"error":"<code>"}`. Numbers are parsed strictly: a

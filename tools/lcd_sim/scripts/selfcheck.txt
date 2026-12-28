@@ -3,7 +3,7 @@
 wait 200
 expect page timer
 expect text StarForgeOS
-expect text 4.0.0-alpha.4
+expect text 4.0.0-alpha
 expect text 0%
 expect notext CONFIG
 expect countdown off

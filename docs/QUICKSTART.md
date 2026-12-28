@@ -47,11 +47,17 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   The exit level (the level a pass releases at) always sits 6 below it, the
   same gap "Measure noise floor" produces; every pilot follows the global
   threshold unless it has its own override.
-- **Pilot screen (touch)**: band row (A B E F R L) over channel row (1-8); each tap
-  sends the frequency to that seat. A threshold row (`- THR 120 +`) gives
-  that pilot its own threshold — the first tap turns the value in effect into
-  an override — and **USE GLOBAL** drops it again. The same overrides are on
-  the web page under Configuration → Per-pilot thresholds.
+- **Pilot screen (touch)**: band row (A B E F R L and the HD row) over channel
+  row (1-8); each tap sends the frequency to that seat. A threshold row
+  (`- THR 120 +`) gives that pilot its own threshold — the first tap turns the
+  value in effect into an override — and **USE GLOBAL** drops it again. The
+  same overrides are on the web page under Configuration → Per-pilot thresholds.
+- **Header strip**: every touchscreen has a slim line at the very top —
+  `StarForgeOS`, the firmware version, and the battery percentage in the corner
+  (grey `0%` when no battery is attached).
+- **Start countdown**: 5 / 10 / 15 seconds — the Countdown box on the
+  touchscreen's config page and the Start countdown select under Configuration
+  on the web page set the same value.
 - **Measure noise floor** (web): samples ~2 s of idle RF and sets the threshold
   (floor + 10, exit 6 lower).
 - **Start Race** arms the node; laps count only while armed. The first crossing

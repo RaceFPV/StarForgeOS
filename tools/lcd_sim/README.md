@@ -87,6 +87,9 @@ three screenshots the README shows (`docs/images/screen-*.png`, 2x PNG).
 After a deliberate UI change re-record with `golden NAME record` (one screen) or
 `LCDSIM_UPDATE_GOLDENS=1 tools/lcd_sim/build/lcdsim ...` (all). The hashes are
 plain text, so a golden change shows up as a one-line diff in git.
+**A version bump is such a change**: the header strip draws `SF_FW_VERSION` on
+every screen, so re-record the goldens in the same commit as the bump
+(`selfcheck.txt` only asserts `4.0.0-alpha`, which survives a bump).
 
 `scripts/selfcheck.txt` exercises the check commands (must pass);
 `scripts/expect_fail.txt` is a deliberately failing script (the exit code must

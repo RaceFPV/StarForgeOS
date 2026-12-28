@@ -1,6 +1,8 @@
 # Testing
 
-Two layers, because they answer different questions.
+Three layers, because they answer different questions: a host unit suite, the
+LCD simulator's scripted checks, and a build gate over every firmware
+environment. Everything else needs the bench.
 
 ## 1. Host tests — pure logic, no hardware
 
@@ -8,28 +10,28 @@ Two layers, because they answer different questions.
 pio test -e native
 ```
 
-Runs in under a second. This is the layer that should grow: anything that can
-be expressed without a board belongs here, because it runs on every change
-instead of on the bench.
+Runs in under a second (113 cases). This is the layer that should grow: anything
+that can be expressed without a board belongs here, because it runs on every
+change instead of on the bench.
 
 The units are header-only precisely so they can be tested this way:
 
 | Unit | Covers |
 |---|---|
 | `src/config/bands.h` | band/channel tables, nearest match, Raceband stepping |
-| `src/config/settings_rules.h` | stored ENTER/EXIT resolution, v1 threshold migration |
+| `src/config/settings_rules.h` | stored thresholds: v2 pair, v1 `threshold` migration, the single-number derivation (`thresholdsFromEnter`) and defaults |
+| `src/config/config.h` (pins) | one `test_board_pins_*.cpp` per board env: the C5 link pins are in range, distinct, and do not collide with any board pin (`board_pin_checks.h`) |
 | `src/session/lap_timer.h` | lap acceptance, minimum lap, best/last, history ring |
 | `src/link/frame.h` | CRC-16, framing, decoder resync, message payload layouts |
 | `src/link/c5mk_proto.h` | C5MK encode/decode, seat smoother, pass detector |
 | `src/link/seat_health.h` | the untuned sentinel (level 1) |
-| `src/link/receiver_policy.h` | boot source, probe window, late promotion |
-| `src/web/calibration.h` | noise floor -> ENTER/EXIT, saturation, hysteresis |
+| `src/web/calibration.h` | noise floor -> ENTER/EXIT, saturation, hysteresis; the gap equals `sf::kExitGap` |
 | `src/web/json_writer.h` | bounded JSON append, escaping, truncation refusal |
-| `src/web/web_api.h` | the web control API: validation, codes, bodies |
+| `src/web/web_api.h` | the web control API: validation, status codes, bodies, post-action coverage |
 | `src/web/web_json.h` | /api/status, /api/laps, seat_laps, channels, rssi_history |
 | `src/web/race_export.h` | race export JSON and CSV, buffer sizing |
-| `src/filters/kalman.h` | the RSSI filter |
-| `src/hardware/battery_math.h` | ADC -> volts, percentage clamping |
+| `src/hardware/battery_math.h` | ADC -> tenths of a volt, offset, percentage clamping |
+| `src/settings/wifi_ap.h` | the AP SSID (`SFOS-XXXX`) and password rules |
 | `data/index.html`, `data/app.js` | every handler and /api/ URL against the API registry |
 
 The web page and the API are checked against each other in both directions by
@@ -51,42 +53,58 @@ Rules the lap timer encodes — these came out of real failures on the bench:
 - crossings before the race starts belong to no lap;
 - lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
 
-See `docs/TEST_AUDIT.md` for what is covered, what cannot be host-tested and
-why, and the defects this layer has caught.
+## 2. LCD simulator — scripted checks for the touchscreen
 
-## 2. On-device suites — real hardware
-
-Each needs the matching board attached; they exercise pins, panel and Wi-Fi,
-which cannot be faked:
+[`tools/lcd_sim/`](../tools/lcd_sim/README.md) compiles the real
+`src/ui/lcd_ui.cpp` and LVGL for the host and drives it from a script: taps,
+swipes, waits, fake session state (`pilots`, `rssi`, `thr`, `bat`, …), into the
+same 240x320 framebuffer the board uses. It is a development tool, not part of
+`pio test -e native`; build it once with `tools/lcd_sim/build.sh` (LVGL comes
+from `.pio/libdeps`, so run `pio run -e esp32-s3-touch` first).
 
 ```bash
-pio test -e esp32-s3-touch        # runs test_lcd / test_wifi / test_hardware / test_timing
+tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/selfcheck.txt   # must exit 0
+tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/goldens.txt     # 5 golden screens
+tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/basic.txt        # screenshots
 ```
 
-## 3. Build gate — every environment
+- `expect page|text|notext|px|countdown|finish` and `waitfor MS …` fail the run
+  (exit code 1). `golden NAME` compares a frame hash in
+  `tools/lcd_sim/goldens/screens.txt`; `diff NAME [MAXPX]` counts changed pixels
+  against a previous `shot`.
+- `scripts/expect_fail.txt` is a deliberately failing script — its exit code
+  must be 1.
+- `labels`, `clicks` and `grid on` help when writing a script; `shot NAME` writes
+  `build/out/NAME.bmp`. Full list: `tools/lcd_sim/README.md` or `lcdsim --help`.
+- After a deliberate UI change, re-baseline with `golden NAME record` or
+  `LCDSIM_UPDATE_GOLDENS=1 … scripts/goldens.txt`, and look at the screenshots.
 
-`nuclearcounter` is the canary for the SF_MULTIPILOT build flag: if the
-multipilot code leaks outside its guard, that build breaks first.
+## 3. Build gate — every environment
 
 ```bash
 tools/build_all_envs.sh
 ```
 
-Twenty environments (`tools/build_all_envs.sh` enumerates them). Run it before
-any commit that touches shared code — the `esp32-c6` link failure fixed in an
-earlier pass had been sitting there because only three environments were being
-built.
+Builds every `[env:*]` in `platformio.ini` — the list is read from the file, so
+it cannot drift (7 firmware environments in 4.x). Run it before any commit that
+touches shared code — an `esp32-c6` link failure had once been sitting there
+because only three environments were being built.
 
 ## What still needs a bench
 
-No host test can tell you whether the receiver hears a quad. Those checks stay
-manual, and the C5VTX rig is the tool for them:
+No host test or simulator can tell you whether the receiver hears a quad, or how
+the touch panel feels. Those checks stay manual, and the C5VTX rig is the tool
+for them:
 
-- threshold calibration against a real noise floor (`docs/BENCH_LIMITS.md`);
+- threshold calibration against a real noise floor (Measure noise floor, then
+  fly);
 - per-seat timing accuracy — one seat per run with `--own`, compare lap
   durations to the rig's truth crossings (a lap timer starts on the first
   crossing, so laps = crossings - 1);
-- the LCD: values, layout, and that a tap opens the pilot screen.
+- the panel itself: touch calibration, backlight, and how the swipes feel (the
+  layout, values and tap targets are covered by `tools/lcd_sim`).
 
 Thresholds and AGC must never be tuned from bench distances: racers fly 1-2 ft
 away, not 2 in.
+
+See `docs/TEST_AUDIT.md` for what cannot be host-tested and why.

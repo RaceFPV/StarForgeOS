@@ -14,7 +14,7 @@
 <p align="center">
   <img src="docs/images/screen-timer.png" width="240" alt="Timer screen: RSSI with live graph, lap count, START / STOP / CLEAR">
   <img src="docs/images/screen-pilots.png" width="240" alt="8-pilot grid: RSSI and channel per pilot">
-  <img src="docs/images/screen-config.png" width="240" alt="Configuration: threshold with P1 RSSI graph, brightness">
+  <img src="docs/images/screen-config.png" width="240" alt="Configuration: threshold with P1 RSSI graph, brightness, pilots, countdown">
   <br>
   <sub>ESP32-S3-Touch-LCD-2 touchscreen — timer · 8-pilot grid · configuration</sub>
 </p>
@@ -69,5 +69,7 @@ Rules the suite pins: [docs/TESTING.md](docs/TESTING.md) · coverage audit: [doc
 - [Quick Start Guide](docs/QUICKSTART.md) — first boot, step by step
 - [Board pages](docs/boards/README.md) — wiring diagram and pins, per board
 - [C5 daughterboard](docs/C5_DAUGHTERBOARD.md) — wiring and flashing the receiver
+- [Touchscreen UI](docs/LCD_UI.md) — the screens, swipes and what feeds them
 - [Web Control API](docs/WEB_API.md) — one endpoint per web control, tested against the page
+- [LCD simulator](tools/lcd_sim/README.md) — render the touchscreen on a PC, scripted checks and goldens
 - [Agent guide](AGENTS.md) — repo map, hard rules, how to add a control or a test

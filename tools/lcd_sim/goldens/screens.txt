@@ -1,7 +1,7 @@
 # LCD simulator golden frame hashes (fnv1a64 of RGB888, 240x320 frame).
 # `golden NAME` checks; `golden NAME record` or LCDSIM_UPDATE_GOLDENS=1 rewrites.
-timer 52519096e2c400b0
-grid 98c157ae6f803660
-config 1ea4a697f4c00f47
-pilot 7948a6eec2b29b57
-welcome 8c8fcb7c5881e6e5
+timer fb7f04f801928c9e
+grid f63853bdba3f837e
+config 6fae8a54f738e569
+pilot 2d38ce7f45cce7d1
+welcome 96ca8dee102f2cef

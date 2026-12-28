@@ -437,8 +437,9 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_style_text_font(settings_header, &lv_font_montserrat_12, 0);
     lv_obj_set_style_bg_opa(settings_header, LV_OPA_TRANSP, 0);
     lv_obj_set_pos(settings_header, 10, 17);   // under the header strip
-    // Threshold adjustment: the stepper edits the GLOBAL pair. Below it, P1's
-    // RSSI trace (green) with P1's effective ENTER threshold as a flat red
+    // Threshold adjustment: the stepper edits the GLOBAL threshold (ENTER; EXIT
+    // is derived 6 below). Below it, P1's RSSI trace (green) with P1's
+    // effective ENTER threshold as a flat red
     // line, and an RSSI bar: set the level against a real signal instead of a
     // bare number. Per-pilot overrides are edited on the pilot screen.
     lv_obj_t *threshold_box = lv_obj_create(config_screen_);
@@ -456,7 +457,7 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_style_text_font(threshold_title, &lv_font_montserrat_14, 0);
     lv_obj_set_pos(threshold_title, 5, 5);
 
-    // P1's effective pair, right of the title: "P1  thr 120/100 [own|global]".
+    // P1's threshold, right of the title: "P1 128 [own|global]" (a caption; one number).
     thr_caption_ = lv_label_create(threshold_box);
     lv_label_set_text(thr_caption_, "P1 --");
     lv_obj_set_style_text_font(thr_caption_, &lv_font_montserrat_12, 0);
@@ -847,7 +848,7 @@ void LcdUI::setSeatThresholdCallback(void (*cb)(uint8_t, uint8_t, uint8_t)) {
 }
 
 // Called from the 100 ms pass with what each seat actually uses: its own
-// override pair, or the global pair when it has none. Only repaints on a
+// override, or the global threshold when it has none. Only repaints on a
 // change (the pass runs 10x a second and a label rebuild allocates).
 void LcdUI::updateSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool own) {
     if (seat >= 8) return;
@@ -862,7 +863,7 @@ void LcdUI::updateSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool
     if (pilot_screen_ && pilot_seat_ == seat) refreshPilotScreen();
 }
 
-// Caption and red threshold line of the config page graph (P1's effective pair).
+// Caption and red threshold line of the config page graph (P1's threshold).
 void LcdUI::refreshThresholdCaption() {
     const uint8_t e = seat_thr_enter_[0];
     if (thr_caption_) {
@@ -902,10 +903,10 @@ void LcdUI::updateThresholdGraph(uint8_t rssi) {
     }
 }
 
-// Pilot screen threshold row. One tap moves the pilot's whole ENTER/EXIT pair
-// by THR_STEP so the gap the pair has stays the same; starting from "no
-// override" the pair in effect is the global one, so the first tap turns it
-// into this pilot's own override.
+// Pilot screen threshold row. One tap moves the pilot's threshold (ENTER) by
+// THR_STEP; EXIT follows kExitGap below it. Starting from "no override" the
+// value in effect is the global one, so the first tap turns it into this
+// pilot's own override.
 void LcdUI::pilotThrDecCb(lv_event_t* e) {
     LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
     if (ui) ui->applyPilotThresholdDelta(-1);
@@ -1036,8 +1037,8 @@ void LcdUI::clear_btn_event(lv_event_t* e) {
 
 void LcdUI::setSeatApplyCallback(void (*cb)(uint8_t, uint16_t)) { _seatApplyCallback = cb; }
 
-// Threshold +/- moves the ENTER threshold in steps of 5; the host keeps the
-// ENTER-EXIT gap and persists the pair.
+// Threshold +/- moves the ENTER threshold in steps of 5; the host derives EXIT
+// (kExitGap below) and persists the one number.
 void LcdUI::threshold_dec_event(lv_event_t* e) {
     LcdUI* ui = (LcdUI*)e->user_data;
     if (!ui || ui->_swipe_done_) return;
@@ -1934,8 +1935,8 @@ void LcdUI::showPilotScreen(uint8_t seat) {
             lv_obj_set_user_data(btn, (void*)(uintptr_t)ch);
             pilot_ch_btn_[ch] = btn;
         }
-        // Threshold row: this pilot's own ENTER/EXIT pair. "USE GLOBAL" (only
-        // visible while overridden) drops the override for the global pair.
+        // Threshold row: this pilot's own threshold (ENTER; EXIT derived).
+        // "USE GLOBAL" (only visible while overridden) drops the override.
         pilotButton(pilot_screen_, "-", 12, 190, 38, 30, pilotThrDecCb, this);
         pilot_thr_label_ = lv_label_create(pilot_screen_);
         lv_label_set_text(pilot_thr_label_, "THR --");
@@ -1996,8 +1997,8 @@ void LcdUI::refreshPilotScreen() {
              (unsigned)seat_laps_val_[s], best, last);
     lv_label_set_text(pilot_stats_, t);
 
-    // Threshold row: the pair in effect for this pilot and whether it is the
-    // pilot's own (then "USE GLOBAL" offers the way back).
+    // Threshold row: the threshold in effect for this pilot and whether it is
+    // its own (then "USE GLOBAL" offers the way back).
     if (pilot_thr_label_) {
         const uint8_t e = seat_thr_enter_[s];
         if (!e) snprintf(t, sizeof t, "THR --");

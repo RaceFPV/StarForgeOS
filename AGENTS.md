@@ -24,6 +24,8 @@ not add back a second receiver path.
 | Build the firmware | `pio run -e esp32-s3-touch` |
 | Build the web filesystem image | `pio run -e esp32-s3-touch -t buildfs` |
 | Run the flash from the CLI | `esptool -p <port> -b 921600 write-flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 firmware.bin 0x290000 spiffs.bin` |
+| LCD simulator (host build of the touch UI) | `tools/lcd_sim/build.sh` then `tools/lcd_sim/build/lcdsim tools/lcd_sim/scripts/selfcheck.txt` (exit code 1 on a failed check); `scripts/goldens.txt` for the 5 golden screens — see `tools/lcd_sim/README.md` |
+| Build every firmware env | `tools/build_all_envs.sh` |
 
 The page (`data/index.html`, `data/app.js`, `data/style.css`) lives in SPIFFS,
 not in the app image: flashing `firmware.bin` alone leaves `/` answering
@@ -43,13 +45,14 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 | `src/main.cpp`, `src/standalone_mode.cpp` | wiring and orchestration; `StandaloneMode` owns the LCD |
 | `src/session/session.*`, `lap_timer.h` | **the** state model: seats, pilot count (1-8, `user_prefs::pilotCount()`), race arm, thresholds, laps, RSSI trace |
 | `src/link/sf_link.*`, `frame.h`, `c5mk_proto.h`, `seat_health.h` | C5 link: framing, two wire protocols (sflink / C5MK), seat health |
-| `src/ui/lcd_ui.*` | LVGL touch UI: pilot grid, pilot screen, timer screen, config screen (global settings); left/right swipe chain grid -> timer -> config (no wrap) |
+| `src/ui/lcd_ui.*` | LVGL touch UI: timer (boot page), grid, config (global settings), pilot screen, boot "How many pilots?" welcome; swipe chain **timer → grid → config** going left, back to the right with no wrap; a header strip (`addHeader`) on every screen — see `docs/LCD_UI.md` |
+| `tools/lcd_sim/` | host build of the real `lcd_ui.cpp` + LVGL: scripted taps/swipes, screenshots, `expect`/`waitfor` checks, golden frame hashes, pixel `diff` |
 | `src/web/web_server.*`, `web_api.h`, `web_json.h`, `race_export.h`, `json_writer.h`, `calibration.h` | HTTP server; the control API and its registry; response formatters |
-| `src/config/bands.h` | the only band/channel table (`A B E F R L`) |
+| `src/config/bands.h` | the only band/channel table (A B E F R L + the HD row) |
 | `src/hardware/`, `src/settings/`, `src/platform/` | board peripherals, NVS settings/prefs, HAL/SPIFFS/httpd wrappers |
 | `data/` | the web page (SPIFFS) — `index.html`, `app.js`, `style.css` |
 | `test/test_native/` | host tests (Unity) |
-| `docs/` | `WEB_API.md`, `TESTING.md`, `TEST_AUDIT.md`, `RELEASING.md`, `DAUGHTERBOARD_PROTOCOL.md`, `C5_DAUGHTERBOARD.md`, `decisions/0001-session-layer.md` |
+| `docs/` | `QUICKSTART.md`, `WEB_API.md`, `LCD_UI.md`, `TESTING.md`, `TEST_AUDIT.md`, `RELEASING.md`, `DAUGHTERBOARD_PROTOCOL.md`, `C5_DAUGHTERBOARD.md`, `boards/`, `decisions/0001-session-layer.md` |
 
 ## The C5 link and on-host flashing
 
@@ -143,6 +146,24 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
    directions). Add cases to `test_web_api.cpp` for validation and the body.
 5. Document it in `docs/WEB_API.md` (control map + endpoint reference).
 
+### A touchscreen control (LCD)
+
+Every control on the panel must reach the same state the web API writes, or the
+two views disagree. The pattern:
+
+1. Widget + handler in `src/ui/lcd_ui.cpp`; store the last fed value so the
+   100 ms pass repaints only on change.
+2. A `set*Callback()` on `LcdUI` (`src/ui/lcd_ui.h`) and a lambda in
+   `StandaloneMode` (`src/standalone_mode.cpp`) that writes `Session` /
+   `user_prefs` — never a private LcdUI-only copy of the state.
+3. Expose it: `Session`/`user_prefs` → `/api/status` (or a POST endpoint) so the
+   web page shows it, plus the reverse feed in the 100 ms pass
+   (`updateThreshold`, `updateAskPilots`, `updateCountdownSeconds`, …).
+4. Drive it in `tools/lcd_sim/`: add script lines to `scripts/selfcheck.txt`
+   (or a new script with `expect`), and re-baseline `scripts/goldens.txt`
+   (the five screen hashes exist to notice unintended layout drift).
+5. Update `docs/LCD_UI.md` (and `docs/WEB_API.md` if an endpoint changed).
+
 ### A test
 
 Put it in `test/test_native/test_<unit>.cpp`, declare it and `RUN_TEST` it in
@@ -154,7 +175,14 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
 
 - Version lives in **two** places: `SF_FW_VERSION` in `src/config/config.h` and
   the "version x.y.z" line in `README.md`. Bump both in the same commit;
-  `4.0.0-alpha.N` style pre-releases are tagged `v4.0.0-alpha.N`.
+  `4.0.0-alpha.N` style pre-releases are tagged `v4.0.0-alpha.N`. Two flash-site
+  doc examples also quote the current tag and move with them:
+  `flash_web/make_manifest.py` (the semver docstring) and `flash_web/README.md`
+  (the deploy example) — `grep -rn "alpha\."` (minus `.pio`) finds all four.
+  **Re-record the LCD goldens in the same commit** — the header strip draws the
+  version on every screen: `LCDSIM_UPDATE_GOLDENS=1 tools/lcd_sim/build/lcdsim
+  tools/lcd_sim/scripts/goldens.txt`, then run `scripts/selfcheck.txt` (it
+  asserts `4.0.0-alpha`, which survives a bump).
 - Publishing a GitHub release triggers `build.yml` (the esp32-s3-touch zip).
   `promo-site.yml` publishes the static promo page in `promo/` to GitHub Pages.
   The browser flasher itself is published to https://starforge.racefpv.io/
@@ -185,6 +213,11 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
 ## Don't
 
 - Don't add a second receiver path or a second lap counter.
+- Don't make EXIT a setting. The threshold is one number (ENTER); EXIT is
+  derived `sf::kExitGap` (6) below it — in `settings_rules.h` — and the LCD, the
+  web page and `POST /api/set_threshold` all go through that derivation.
+- Don't hand-build a screen's title/battery row: call `addHeader(scr)` last on
+  each screen (before `attachPageSwipe`) so it is pinned and on top.
 - Don't hardcode band/channel tables or a second copy of the band names.
 - Don't send JSON built by `snprintf` accumulation — use `api::Writer`.
 - Don't claim on-hardware behaviour you have not seen on the bench; the host
