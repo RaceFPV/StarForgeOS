@@ -379,7 +379,7 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_size(config_screen_, 240, 320);
     lv_obj_set_scroll_dir(config_screen_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(config_screen_, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_content_height(config_screen_, 452);
+    lv_obj_set_content_height(config_screen_, 536);
     lv_obj_clear_flag(config_screen_, LV_OBJ_FLAG_SCROLL_ELASTIC);
 
     // Global configuration: the last page of the chain (timer -> grid ->
@@ -589,6 +589,42 @@ void LcdUI::createConfigScreen() {
     _ask_pilots_shown_ = -1;
     updateAskPilots(_ask_pilots_);
 
+    // Start countdown: 5 / 10 / 15 s before a race starts, the same number the
+    // web page's select shows. Segmented buttons, the active one lit.
+    lv_obj_t* cd_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(cd_box, 220, 78);
+    lv_obj_set_pos(cd_box, 10, 450);
+    lv_obj_set_style_bg_color(cd_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(cd_box, 1, 0);
+    lv_obj_set_style_border_color(cd_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(cd_box, 8, 0);
+    lv_obj_clear_flag(cd_box, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* cd_title = lv_label_create(cd_box);
+    lv_label_set_text(cd_title, "Countdown");
+    lv_obj_set_style_text_color(cd_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(cd_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(cd_title, 5, 5);
+
+    static const uint8_t kCdSecs[3] = {5, 10, 15};
+    static const char* const kCdNames[3] = {"5 s", "10 s", "15 s"};
+    for (int i = 0; i < 3; ++i) {
+        lv_obj_t* b = lv_btn_create(cd_box);
+        lv_obj_set_size(b, 56, 35);
+        lv_obj_set_pos(b, 10 + i * 66, 28);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x23232c),
+                                  (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
+        lv_obj_add_event_cb(b, countdown_btn_event, LV_EVENT_CLICKED, this);
+        lv_obj_set_user_data(b, (void*)(uintptr_t)kCdSecs[i]);
+        lv_obj_t* l = lv_label_create(b);
+        lv_label_set_text(l, kCdNames[i]);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+        lv_obj_center(l);
+        countdown_btn_[i] = b;
+    }
+    _countdown_shown_ = 0;
+    updateCountdownSeconds(_countdownSeconds);
+
     attachPageSwipe(config_screen_);
 }
 
@@ -715,6 +751,38 @@ void LcdUI::ask_pilots_event(lv_event_t* e) {
     ui->updateAskPilots(ask);   // optimistic; the 100 ms pass re-syncs
     if (ui->_askPilotsCallback) ui->_askPilotsCallback(ask);
     log_fmt("LCD: ask pilots at boot %s\n", ask ? "ON" : "OFF");
+}
+
+void LcdUI::setCountdownCallback(void (*cb)(uint8_t)) { _countdownCallback = cb; }
+
+// Called from the 100 ms pass (and once when the config page is built) with
+// user_prefs::countdownSeconds(); repaints the buttons only when the value
+// actually changes.
+void LcdUI::updateCountdownSeconds(uint8_t seconds) {
+    if (seconds != 5 && seconds != 10 && seconds != 15) return;
+    _countdownSeconds = seconds;
+    if (_countdown_shown_ == seconds) return;
+    _countdown_shown_ = seconds;
+    static const uint8_t kSecs[3] = {5, 10, 15};
+    for (int i = 0; i < 3; ++i) {
+        if (!countdown_btn_[i]) continue;
+        lv_obj_set_style_bg_color(countdown_btn_[i],
+            lv_color_hex(kSecs[i] == seconds ? 0x3fa9f5 : 0x23232c), 0);
+    }
+}
+
+void LcdUI::countdown_btn_event(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    // A swipe that ended on the button is not a tap on it.
+    if (!ui || ui->_swipe_done_) return;
+    ui->applyCountdownSeconds((uint8_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_target(e)));
+}
+
+void LcdUI::applyCountdownSeconds(uint8_t seconds) {
+    if (seconds != 5 && seconds != 10 && seconds != 15) return;
+    if (_countdownCallback) _countdownCallback(seconds);
+    log_fmt("LCD: countdown %u s\n", (unsigned)seconds);
+    updateCountdownSeconds(seconds);   // optimistic; the 100 ms pass re-syncs
 }
 
 void LcdUI::updateThreshold(uint8_t threshold) {
@@ -1188,9 +1256,9 @@ void LcdUI::my_touchpad_read(lv_indev_drv_t *indev_driver, lv_indev_data_t *data
 void LcdUI::startCountdown() {
     if (_countdownActive) return;  // Already counting down
     
-    log_line("LCD: Starting 5-second countdown");
+    log_fmt("LCD: Starting %u-second countdown\n", (unsigned)_countdownSeconds);
     _countdownActive = true;
-    _countdownValue = 5;
+    _countdownValue = (int8_t)_countdownSeconds;
     _lastBeepValue = -1;
     _countdownStartTime = hal_millis();
     
@@ -1211,7 +1279,9 @@ void LcdUI::startCountdown() {
     
     // Create countdown label (large centered text)
     countdown_label = lv_label_create(countdown_overlay);
-    lv_label_set_text(countdown_label, "5");
+    char cd_buf[6];
+    snprintf(cd_buf, sizeof(cd_buf), "%u", (unsigned)_countdownSeconds);
+    lv_label_set_text(countdown_label, cd_buf);
     lv_obj_set_style_text_font(countdown_label, &lv_font_montserrat_32, 0);
     lv_obj_set_style_text_color(countdown_label, lv_color_hex(0xff7b00), 0);  // Orange like web version
     lv_obj_set_style_text_align(countdown_label, LV_TEXT_ALIGN_CENTER, 0);
@@ -1233,20 +1303,13 @@ void LcdUI::updateCountdown() {
     unsigned long now = hal_millis();
     unsigned long elapsed = now - _countdownStartTime;
     
-    // Calculate current countdown value (5, 4, 3, 2, 1, GO!)
-    // Each number shown for 1 second, with beep at start
+    // Countdown length is user_prefs::countdownSeconds() (5, 10 or 15): the
+    // numbers count down one per second from that, then GO! for 600 ms.
+    const unsigned long total = (unsigned long)_countdownSeconds * 1000UL;
     int expectedValue;
-    if (elapsed < 1000) {
-        expectedValue = 5;
-    } else if (elapsed < 2000) {
-        expectedValue = 4;
-    } else if (elapsed < 3000) {
-        expectedValue = 3;
-    } else if (elapsed < 4000) {
-        expectedValue = 2;
-    } else if (elapsed < 5000) {
-        expectedValue = 1;
-    } else if (elapsed < 5600) {
+    if (elapsed < total) {
+        expectedValue = (int)_countdownSeconds - (int)(elapsed / 1000);
+    } else if (elapsed < total + 600) {
         expectedValue = 0;  // GO!
     } else {
         // Countdown complete, start race
@@ -1279,7 +1342,7 @@ void LcdUI::updateCountdown() {
 #endif
         } else {
             // Show number
-            char buf[4];
+            char buf[6];
             snprintf(buf, sizeof(buf), "%d", expectedValue);
             lv_label_set_text(countdown_label, buf);
             lv_obj_set_style_text_color(countdown_label, lv_color_hex(0xff7b00), 0);  // Orange

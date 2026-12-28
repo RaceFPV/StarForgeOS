@@ -72,6 +72,7 @@ static uint8_t sim_threshold = 86;
 static uint8_t sim_thr_own_e[8] = {0};
 static uint8_t sim_thr_own_x[8] = {0};
 static uint8_t sim_battery_pct = 0;  // 0 = no reading yet ("---")
+static uint8_t sim_countdown = 5;    // user_prefs::countdownSeconds()
 static uint8_t sim_rssi[8] = {132, 96, 64, 0, 0, 0, 0, 0};
 static uint16_t sim_laps[8] = {5, 3, 0, 0, 0, 0, 0, 0};
 static uint16_t sim_last_ms[8] = {6234, 6080, 0, 0, 0, 0, 0, 0};
@@ -165,6 +166,7 @@ static void sim_tick() {
     g_ui->updateThresholdGraph(sim_rssi[0]);
     if (sim_battery_pct) g_ui->updateBattery(3.70f + 0.006f * sim_battery_pct, sim_battery_pct, false);
     g_ui->updateAskPilots(sim_ask);
+    g_ui->updateCountdownSeconds(sim_countdown);
     g_ui->updateLapTimes(sim_lap_hist, sim_seat == 0 ? sim_lap_hist_n : 0);
 }
 
@@ -405,6 +407,14 @@ static bool run_script_file(const char* path) {
             int v = -1;
             if (sscanf(p, "%*s %d", &v) == 1 && v >= 0 && v <= 100) sim_battery_pct = (uint8_t)v;
             pump_ms(100);
+        } else if (!strcmp(cmd, "cd")) {
+            // cd <5|10|15>: the sim's countdown pref behind the UI's back
+            // (like the web select does on the board).
+            int v = -1;
+            if (sscanf(p, "%*s %d", &v) == 1 && (v == 5 || v == 10 || v == 15)) {
+                sim_countdown = (uint8_t)v;
+            }
+            pump_ms(200);
         } else if (!strcmp(cmd, "ask")) {
             // Flip the pref behind the UI's back, like the web checkbox does.
             char v[16] = {0}; sscanf(p, "%*s %15s", v);
@@ -455,6 +465,10 @@ int main(int argc, char** argv) {
     ui.setAskPilotsCallback([](bool a) {
         sim_ask = a;
         fprintf(stderr, "sim: ask at boot -> %s\n", a ? "ON" : "OFF");
+    });
+    ui.setCountdownCallback([](uint8_t s) {
+        sim_countdown = s;
+        fprintf(stderr, "sim: countdown -> %u s\n", (unsigned)s);
     });
 
     pump_ms(300);   // let the first updateSeats() pass pick the boot screen

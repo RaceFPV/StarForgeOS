@@ -11,6 +11,7 @@ class RaceTimer {
         this.viewInitialised = false;   // until the stored view arrives in /api/status
         this.speechSynthesis = window.speechSynthesis;
         this.lastLapCount = null;  // Track last known lap count to avoid unnecessary /api/laps calls
+        this.countdownSeconds = 5;  // /api/status countdown: 5, 10 or 15
 
         // RSSI Graph variables
         this.rssiHistory = [];
@@ -383,6 +384,23 @@ renderSeats(data) {
         return this.postPilots(parts.join('&'));
     }
 
+    // Configuration -> Start countdown (5 / 10 / 15 s before a race starts).
+    applyCountdown() {
+        const sel = document.getElementById('countdownSel');
+        const s = sel ? Number(sel.value) : 0;
+        if (s !== 5 && s !== 10 && s !== 15) return Promise.resolve(null);
+        return fetch('/api/countdown', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'seconds=' + s
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (data && typeof data.seconds === 'number' && window.raceTimer) {
+                window.raceTimer.countdownSeconds = data.seconds;
+            }
+            return data;
+        }).catch(function (e) { console.error('Error setting countdown:', e); });
+    }
+
     // First-run welcome button: the count only, never the ask-at-boot flag.
     setPilotCount(value) {
         const n = Number(value);
@@ -659,6 +677,17 @@ renderSeats(data) {
         if (pilotAsk && typeof data.pilots_ask === 'boolean' &&
             document.activeElement !== pilotAsk) {
             pilotAsk.checked = data.pilots_ask;
+        }
+
+        // "Start countdown" follows the board the same way: a pick on the
+        // touchscreen's config page shows up here on the next poll.
+        if (typeof data.countdown === 'number') {
+            this.countdownSeconds = data.countdown;
+            const cdSel = document.getElementById('countdownSel');
+            if (cdSel && document.activeElement !== cdSel &&
+                cdSel.value !== String(data.countdown)) {
+                cdSel.value = String(data.countdown);
+            }
         }
 
         // First-run prompt: a board that has never saved a count asks once,
@@ -1239,8 +1268,10 @@ function startRace() {
         overlay.appendChild(countdownText);
         document.body.appendChild(overlay);
         
-        // Countdown: 5, 4, 3, 2, 1
-        for (let i = 5; i >= 1; i--) {
+        // Countdown: the device's Start countdown setting (5, 10 or 15 s;
+        // /api/status carries it, the select posts it).
+        const startSecs = (window.raceTimer && Number(window.raceTimer.countdownSeconds)) || 5;
+        for (let i = startSecs; i >= 1; i--) {
             countdownText.textContent = i;
             countdownText.style.animation = 'none';
             setTimeout(() => {
@@ -1475,6 +1506,10 @@ function setPilots(value) {
     if (!window.raceTimer) return;
     if (value === undefined) window.raceTimer.applyPilotConfig();
     else window.raceTimer.setPilotCount(value);
+}
+
+function setCountdown() {
+    if (window.raceTimer) window.raceTimer.applyCountdown();
 }
 
 // Lap times come from the firmware in milliseconds.

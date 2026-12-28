@@ -37,9 +37,10 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   is the whole UI, and the daughterboard only scans that many seats.
 - **Pilots grid**: one tile per pilot. Tap a tile to select it. The touchscreen
   boots to the **timer** screen; **swipe left to move on: timer → grid →
-  config** (Pilots count, global threshold, brightness, ask at boot) and
-  **swipe right to walk back**, stopping at the timer. Band, channel and a
-  pilot's own threshold are set on the pilot screen (tap its tile).
+  config** (Pilots count, start countdown 5 / 10 / 15 s, global threshold,
+  brightness, ask at boot) and **swipe right to walk back**, stopping at the
+  timer. Band, channel and a pilot's own threshold are set on the pilot screen
+  (tap its tile).
 - **Threshold**: the config page shows P1's live RSSI trace against P1's
   ENTER threshold (red line) plus an RSSI bar, so the level can be set against
   a real signal. The `-`/`+` there edit the **global** pair; every pilot

@@ -85,6 +85,14 @@ struct FakeBackend : api::Backend {
     seat_count = count;  // the real backend reports the new count as seat_count
     return true;
   }
+  uint8_t countdown = 5;
+  bool countdown_saved = true;
+  uint8_t countdownSeconds() const override { return countdown; }
+  bool setCountdownSeconds(uint8_t s) override {
+    if (!countdown_saved) return false;
+    countdown = s;
+    return true;
+  }
   bool pilotsAsk() const override { return pilots_ask; }
   bool setPilotsAsk(bool ask) override {
     if (!ask_saved) return false;
@@ -558,6 +566,45 @@ void test_web_api_pilots(void) {
   TEST_ASSERT_EQUAL_INT(405, get("/api/pilots", nullptr, b).status);
 }
 
+// Start countdown: 5, 10 or 15 seconds only; anything else is refused before
+// the backend sees it.
+void test_web_api_set_countdown(void) {
+  FakeBackend b;
+  api::Response r = post("/api/countdown", "", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"missing_seconds\"}", r.body.c_str());
+
+  r = post("/api/countdown", "seconds=7", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_countdown\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_INT(400, post("/api/countdown", "seconds=x", b).status);
+  TEST_ASSERT_EQUAL_INT(400, post("/api/countdown", "seconds=0", b).status);
+  TEST_ASSERT_EQUAL_INT(400, post("/api/countdown", "seconds=16", b).status);
+  TEST_ASSERT_EQUAL_UINT8(5, b.countdown);   // nothing applied
+
+  const uint8_t want[] = {10, 15, 5};
+  for (uint8_t s : want) {
+    char body[32];
+    snprintf(body, sizeof(body), "seconds=%u", (unsigned)s);
+    r = post("/api/countdown", body, b);
+    TEST_ASSERT_EQUAL_INT(200, r.status);
+    char expect[96];
+    snprintf(expect, sizeof(expect), "{\"status\":\"countdown_set\",\"seconds\":%u}",
+             (unsigned)s);
+    TEST_ASSERT_EQUAL_STRING(expect, r.body.c_str());
+    TEST_ASSERT_EQUAL_UINT8(s, b.countdown);
+  }
+
+  // A setting NVS refused to keep is a 500, not a silent success.
+  b.countdown_saved = false;
+  r = post("/api/countdown", "seconds=10", b);
+  TEST_ASSERT_EQUAL_INT(500, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"countdown_not_saved\"}", r.body.c_str());
+  b.countdown_saved = true;
+
+  TEST_ASSERT_EQUAL_INT(405, get("/api/countdown", nullptr, b).status);
+}
+
 // Every POST control in the registry must reach a handler: a path added to the
 // table with no branch in dispatch() fails here rather than on the bench.
 void test_web_api_every_post_action_is_dispatched(void) {
@@ -578,6 +625,7 @@ void test_web_api_every_post_action_is_dispatched(void) {
       {"/api/audio/test", ""},
       {"/api/view", "view=pilots"},
       {"/api/pilots", "pilots=4"},
+      {"/api/countdown", "seconds=10"},
   };
   int covered = 0;
   for (int i = 0; i < api::kActionCount; ++i) {

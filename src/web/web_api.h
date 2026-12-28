@@ -198,6 +198,8 @@ inline constexpr ActionDef kActions[] = {
      "remember the page view"},
     {"setPilots", "Pilots select / ask at boot / first-run pilot count", "pilots_set", Method::Post,
      "/api/pilots", "pilots to track (1-8) and whether to ask for them at boot"},
+    {"setCountdown", "Start countdown select", "countdown_set", Method::Post, "/api/countdown",
+     "countdown before a race starts: 5, 10 or 15 seconds"},
     // Reads the page polls as part of its normal refresh.
     {"updateData", "status poll", "status", Method::Get, "/api/status",
      "device state"},
@@ -304,6 +306,10 @@ class Backend {
   // (sfos/pilots_ask); the welcome screen's "don't ask again" clears it.
   virtual bool pilotsAsk() const = 0;
   virtual bool setPilotsAsk(bool ask) = 0;
+
+  // Start countdown before a race: 5, 10 or 15 seconds (sfos/countdown).
+  virtual uint8_t countdownSeconds() const = 0;
+  virtual bool setCountdownSeconds(uint8_t seconds) = 0;
 };
 
 namespace detail {
@@ -606,6 +612,25 @@ inline Response dispatch(const Request& req, Backend& backend) {
     w.kvUInt("pilots", backend.seatCount());
     w.ch(',');
     w.kvBool("ask", backend.pilotsAsk());
+    w.ch('}');
+    return detail::okResponse(w);
+  }
+
+  if (!std::strcmp(path, "/api/countdown")) {
+    if (!p.has("seconds")) return detail::errorResponse(400, "missing_seconds");
+    long s = 0;
+    // Only the three offered lengths: the touchscreen and the page both build
+    // their countdown loop from this number.
+    if (!p.getInt("seconds", 0, 255, &s) || (s != 5 && s != 10 && s != 15)) {
+      return detail::errorResponse(400, "invalid_countdown");
+    }
+    if (!backend.setCountdownSeconds(static_cast<uint8_t>(s))) {
+      return detail::errorResponse(500, "countdown_not_saved");
+    }
+    w.ch('{');
+    w.kv("status", "countdown_set");
+    w.ch(',');
+    w.kvUInt("seconds", backend.countdownSeconds());
     w.ch('}');
     return detail::okResponse(w);
   }

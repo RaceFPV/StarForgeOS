@@ -1,0 +1,32 @@
+# Start countdown setting: config page 5/10/15 buttons + the countdown overlay
+# Boot: 3 pilots -> timer
+wait 200
+swipe 160 160 60 160 5 30      # timer -> grid
+wait 150
+swipe 160 160 60 160 5 30      # grid -> config
+wait 200
+swipe 120 330 120 60 8 30      # scroll to the bottom (Countdown box)
+wait 300
+shot cd01_config_bottom        # 5 s lit
+tap 120 287                    # 10 s
+wait 300
+shot cd02_ten_selected
+swipe 40 160 160 160 5 30      # config -> grid
+wait 150
+swipe 40 160 160 160 5 30      # grid -> timer
+wait 150
+tap 120 212                    # START -> overlay counts from 10
+wait 250
+shot cd03_overlay_10
+wait 1200
+shot cd04_overlay_9
+tap 120 259                    # STOP cancels the countdown
+wait 300
+shot cd05_cancelled
+cd 15                          # like the web select changing it behind the UI
+wait 250
+tap 120 212                    # START -> overlay counts from 15
+wait 3400
+shot cd06_overlay_12
+tap 120 259                    # cancel again
+wait 200

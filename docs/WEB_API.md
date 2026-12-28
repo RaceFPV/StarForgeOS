@@ -34,6 +34,7 @@ One row per clickable option in the web UI.
 | Pilots select | `setPilots()` | `pilots_set` | POST | `/api/pilots` |
 | Ask for pilots at boot (checkbox) | `setPilots()` | `pilots_set` | POST | `/api/pilots` |
 | First-run pilot count | `setPilots(n)` | `pilots_set` | POST | `/api/pilots` |
+| Start countdown select | `setCountdown()` | `countdown_set` | POST | `/api/countdown` |
 | Configuration header | `toggleConfig()` | `client_only` | – | – |
 | RSSI slider labels | `updateEnterRssiVisual()` / `updateExitRssiVisual()` | `client_only` | – | – |
 
@@ -188,6 +189,24 @@ a "don't ask again" toggle), and the touchscreen's config page (swipe left:
 timer → grid → config) carries the same stepper plus an **Ask at boot**
 ON/OFF toggle for the same `ask` flag.
 
+### `POST /api/countdown`
+
+How long the "5, 4, … GO!" countdown runs before a race starts, on the
+touchscreen and in the browser dialog. Persisted as `sfos/countdown`.
+
+| Field | Values | Notes |
+|---|---|---|
+| `seconds` | `5`, `10`, `15` | the only three lengths; default 5 |
+
+- `200 {"status":"countdown_set","seconds":10}` — echoes what is in force
+- `400 {"error":"missing_seconds"}` — no `seconds` field
+- `400 {"error":"invalid_countdown"}` — not 5, 10 or 15
+- `500 {"error":"countdown_not_saved"}` — NVS refused the write
+
+The touchscreen's config page has a **Countdown** box with `5 s` / `10 s` /
+`15 s` buttons for the same setting; the web select and the LCD buttons mirror
+each other on the next `/api/status` poll.
+
 ## GET endpoints
 
 ### `GET /api/status`
@@ -205,7 +224,8 @@ per-seat array.
                   "e":128,"x":122,"o":false}],
  "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
  "battery":{"voltage":4.05,"percentage":87,"charging":false},
- "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"firmware":"3.2.0"}
+ "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"countdown":5,
+ "firmware":"3.2.0"}
 ```
 
 Each `seats_detail[]` entry carries the thresholds that seat actually uses:
@@ -214,10 +234,11 @@ the global `enter_rssi`/`exit_rssi` pair. `seat_count` (and `seats`) is the pilo
 (`POST /api/pilots`); `pilots_chosen` is false until a count has been saved at
 least once, which is when the page shows its first-run "How many pilots?"
 prompt; `pilots_ask` is whether the touchscreen welcome screen is shown at the
-next boot (the Configuration "ask at boot" box mirrors it). `receiver`/`seats`/
+next boot (the Configuration "ask at boot" box mirrors it); `countdown` is the
+start countdown in seconds (`POST /api/countdown`). `receiver`/`seats`/
 `receiver_lost` appear when a receiver router exists; `c5` when a link is
 compiled in; `battery` once a reading has been cached. `audio_enabled`, `view`,
-`pilots_chosen`, `pilots_ask` and `firmware` are always present.
+`pilots_chosen`, `pilots_ask`, `countdown` and `firmware` are always present.
 
 ### `GET /api/laps`
 

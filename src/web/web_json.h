@@ -87,6 +87,8 @@ struct StatusView {
   // Whether the touchscreen welcome screen is shown at the next boot
   // (sfos/pilots_ask). The Configuration "Ask at boot" box mirrors it.
   bool pilots_ask = true;
+  // Start countdown before a race: 5, 10 or 15 seconds (sfos/countdown).
+  uint8_t countdown = 5;
   const char* firmware = nullptr;
 };
 
@@ -159,6 +161,7 @@ inline bool formatStatus(const StatusView& v, Writer& w) {
   if (!w.ch(',') || !w.kv("view", v.view ? v.view : "pilots")) return false;
   if (!w.ch(',') || !w.kvBool("pilots_chosen", v.pilots_chosen)) return false;
   if (!w.ch(',') || !w.kvBool("pilots_ask", v.pilots_ask)) return false;
+  if (!w.ch(',') || !w.kvUInt("countdown", v.countdown)) return false;
   if (v.firmware) {
     if (!w.ch(',') || !w.kv("firmware", v.firmware)) return false;
   }

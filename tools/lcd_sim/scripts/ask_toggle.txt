@@ -9,10 +9,10 @@ shot c01_config_top
 swipe 120 330 120 60 8 30      # scroll to the bottom of the config page
 wait 200
 shot c02_config_bottom
-tap 120 296                    # the Ask at boot button (screen x 61..180, y 279..313 at full scroll)
+tap 120 212                    # the Ask at boot button (screen x 61..180, y 195..229 at full scroll)
 wait 200
 shot c03_ask_off
-tap 120 296
+tap 120 212
 wait 200
 shot c04_ask_on
 ask off                        # the web checkbox flips the pref: the button follows

@@ -12,10 +12,12 @@ constexpr char kKeyView[] = "web_view";
 constexpr char kKeyPilots[] = "pilots";
 constexpr char kKeyPilotsSet[] = "pilots_set";
 constexpr char kKeyPilotsAsk[] = "pilots_ask";
+constexpr char kKeyCountdown[] = "countdown";
 
 constexpr uint8_t kMinPilots = 1;
 constexpr uint8_t kMaxPilots = 8;
 constexpr uint8_t kDefaultPilots = 8;
+constexpr uint8_t kDefaultCountdown = 5;
 
 bool g_audio = true;
 bool g_view_pilots = true;
@@ -23,7 +25,14 @@ uint8_t g_pilots = kDefaultPilots;
 bool g_pilots_chosen = false;
 bool g_pilots_ask = true;
 uint32_t g_pilots_rev = 0;
+uint8_t g_countdown = kDefaultCountdown;
 bool (*g_audio_hook)() = nullptr;
+
+// Only the three offered lengths are valid; a blank key or a value from some
+// other build falls back to the 5 s default.
+uint8_t clampCountdown(uint8_t s) {
+    return (s == 5 || s == 10 || s == 15) ? s : kDefaultCountdown;
+}
 
 uint8_t clampPilots(uint8_t n) {
     // A value written by a build that knew more seats (or a blank key) must not
@@ -46,6 +55,7 @@ void load() {
     g_pilots = clampPilots(prefs.getUChar(kKeyPilots, kDefaultPilots));
     g_pilots_chosen = prefs.getUChar(kKeyPilotsSet, 0) != 0;
     g_pilots_ask = prefs.getUChar(kKeyPilotsAsk, 1) != 0;
+    g_countdown = clampCountdown(prefs.getUChar(kKeyCountdown, kDefaultCountdown));
     prefs.close();
 }
 
@@ -98,6 +108,18 @@ bool setAskPilotsOnBoot(bool ask) {
     NvsStore prefs;
     if (!prefs.open(kNamespace, false)) return false;
     const bool ok = prefs.putUChar(kKeyPilotsAsk, ask ? 1 : 0) != 0;
+    prefs.close();
+    return ok;
+}
+
+uint8_t countdownSeconds() { return g_countdown; }
+
+bool setCountdownSeconds(uint8_t seconds) {
+    if (seconds != 5 && seconds != 10 && seconds != 15) return false;
+    g_countdown = seconds;
+    NvsStore prefs;
+    if (!prefs.open(kNamespace, false)) return false;
+    const bool ok = prefs.putUChar(kKeyCountdown, seconds) != 0;
     prefs.close();
     return ok;
 }

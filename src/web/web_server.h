@@ -78,6 +78,8 @@ private:
     bool setPilotCount(uint8_t count) override;
     bool pilotsAsk() const override;
     bool setPilotsAsk(bool ask) override;
+    uint8_t countdownSeconds() const override;
+    bool setCountdownSeconds(uint8_t seconds) override;
 
     // Resolved per call, never cached: the Session/SfLink singletons register
     // themselves in begin() and a stale pointer misreports seat counts.

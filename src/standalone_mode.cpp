@@ -124,9 +124,13 @@ void StandaloneMode::begin() {
         // The config page's "Ask at boot" toggle flips the same flag as the web
         // page's "Ask how many pilots?" checkbox.
         _lcdUI->setAskPilotsCallback([](bool ask) { user_prefs::setAskPilotsOnBoot(ask); });
+        // Config page Countdown buttons: the same sfos/countdown the web page's
+        // select writes; the 100 ms pass feeds the value back to both UIs.
+        _lcdUI->setCountdownCallback([](uint8_t seconds) { user_prefs::setCountdownSeconds(seconds); });
 
         _lcdUI->updateThreshold(enter_rssi);
         _lcdUI->updateAskPilots(user_prefs::askPilotsOnBoot());
+        _lcdUI->updateCountdownSeconds(user_prefs::countdownSeconds());
 
         // "How many pilots?" at every boot, with the stored count already
         // highlighted, until the user ticks "don't ask again".
@@ -207,8 +211,10 @@ void StandaloneMode::process() {
                                                  sess->seatThresholdOverride(i));
                 }
                 _lcdUI->updateThresholdGraph(sess->seat(0).rssi);
-                // Keep the config toggle in step with the web page / welcome.
+                // Keep the config toggle and the countdown pick in step with
+                // the web page / welcome (both live in sfos NVS).
                 _lcdUI->updateAskPilots(user_prefs::askPilotsOnBoot());
+                _lcdUI->updateCountdownSeconds(user_prefs::countdownSeconds());
 
                 uint16_t times[8] = {0};
                 const uint8_t count = sess->lapHistory(sel, times, 8);

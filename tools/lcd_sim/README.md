@@ -45,6 +45,7 @@ stderr prefixed `fw|`; the script echo and probe output go to stdout.
 | `hist T1 .. T5` | the selected pilot's lap-time list (ms) |
 | `thr V` | the sim's global threshold (exit = enter - 20) |
 | `bat P` | feed a battery reading (percent; 0 shows `---`) |
+| `cd N` | set the sim's countdown pref (5 / 10 / 15 s), like the web select |
 
 `scripts/readme_timer.txt`, `readme_grid.txt` and `readme_config.txt` build the
 three screenshots the README shows (`docs/images/screen-*.png`, 2x PNG).

@@ -56,6 +56,7 @@ api::StatusView fullStatus(void) {
   v.view = "timer";
   v.pilots_chosen = true;
   v.pilots_ask = false;
+  v.countdown = 10;
   v.firmware = "3.1.2";
   return v;
 }
@@ -72,7 +73,8 @@ void test_status_minimal_shape(void) {
       "\"enter_rssi\":0,\"exit_rssi\":0,\"threshold\":0,\"crossing\":false,"
       "\"receiver\":\"none\",\"seats\":0,\"receiver_lost\":false,"
       "\"seat_count\":0,\"race_active\":false,\"selected_seat\":0,\"seats_detail\":[],"
-      "\"audio_enabled\":true,\"view\":\"pilots\",\"pilots_chosen\":false,\"pilots_ask\":true}",
+      "\"audio_enabled\":true,\"view\":\"pilots\",\"pilots_chosen\":false,\"pilots_ask\":true,"
+      "\"countdown\":5}",
       buf);
   // The seat model is always there; c5/battery/firmware only when known.
   TEST_ASSERT_NULL(strstr(buf, "\"c5\""));
@@ -103,7 +105,7 @@ void test_status_full_fits_two_kilobytes(void) {
       "\"link_pair\":1,\"frames_ok\":4294967295,\"proto\":\"c5mk\"}"));
   TEST_ASSERT_NOT_NULL(strstr(buf,
       "\"battery\":{\"voltage\":3.85,\"percentage\":68,\"charging\":true}"));
-  TEST_ASSERT_NOT_NULL(strstr(buf, "\"audio_enabled\":false,\"view\":\"timer\",\"pilots_chosen\":true,\"pilots_ask\":false,\"firmware\":\"3.1.2\""));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"audio_enabled\":false,\"view\":\"timer\",\"pilots_chosen\":true,\"pilots_ask\":false,\"countdown\":10,\"firmware\":\"3.1.2\""));
   TEST_ASSERT_EQUAL_CHAR('}', buf[w.size() - 1]);
 }
 

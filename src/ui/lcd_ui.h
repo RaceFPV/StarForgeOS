@@ -30,6 +30,11 @@ public:
     // (the web page's checkbox changes the same flag); the button reports a
     // flip through the callback.
     void updateAskPilots(bool ask);
+    // Start countdown before a race: 5, 10 or 15 seconds (user_prefs is the
+    // source of truth; the 100 ms pass feeds it so the web select and the
+    // config page buttons agree). The buttons report a pick through the callback.
+    void updateCountdownSeconds(uint8_t seconds);
+    void setCountdownCallback(void (*cb)(uint8_t seconds));
     void updateBattery(float voltage, uint8_t percentage, bool isCharging = false);  // For custom PCB with voltage divider
     // Per-lap durations of the selected pilot, oldest first (up to 5 shown).
     void updateLapTimes(const uint16_t* times, uint8_t count);
@@ -159,6 +164,13 @@ private:
     int8_t _ask_pilots_shown_ = -1;   // -1 unknown, 0 off, 1 on
     void (*_askPilotsCallback)(bool) = nullptr;
     static void ask_pilots_event(lv_event_t* e);
+    // Config page Countdown box: 5 s / 10 s / 15 s buttons, the active one lit.
+    uint8_t _countdownSeconds = 5;
+    uint8_t _countdown_shown_ = 0;      // last value painted on the buttons
+    lv_obj_t* countdown_btn_[3] = {};
+    void (*_countdownCallback)(uint8_t) = nullptr;
+    static void countdown_btn_event(lv_event_t* e);
+    void applyCountdownSeconds(uint8_t seconds);
     uint8_t pilot_label_shown_ = 0;
     uint8_t tile_layout_count_ = 0;
     void createPilotWelcome();

@@ -31,6 +31,12 @@ bool setAskPilotsOnBoot(bool ask);
 // web page changes the count while it is on screen.
 uint32_t pilotRevision();
 
+// Start countdown, 5 | 10 | 15 seconds (default 5): how long the "5, 4, ... GO!"
+// countdown runs before a race starts, on the touchscreen and the web page.
+// One of the three lengths only; anything else is refused / falls back to 5.
+uint8_t countdownSeconds();
+bool setCountdownSeconds(uint8_t seconds);
+
 // The device-side test tone. StandaloneMode registers the hook at begin() when
 // the board has an audio output; boards without ENABLE_AUDIO leave it unset and
 // testAudio() answers false (the page still speaks in the browser).
