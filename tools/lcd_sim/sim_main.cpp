@@ -65,6 +65,7 @@ static int sim_y = 0;
 static uint8_t sim_pilots = 3;
 static uint8_t sim_seat = 0;
 static bool sim_racing = false;
+static bool sim_ask = true;          // user_prefs::askPilotsOnBoot()
 static uint8_t sim_threshold = 86;
 static uint8_t sim_rssi[8] = {132, 96, 64, 0, 0, 0, 0, 0};
 static uint16_t sim_laps[8] = {5, 3, 0, 0, 0, 0, 0, 0};
@@ -155,6 +156,7 @@ static void sim_tick() {
     g_ui->updateLapCount(laps[sim_seat < 8 ? sim_seat : 0]);
     g_ui->updateRaceStatus(sim_racing);
     g_ui->updateThreshold(sim_threshold);
+    g_ui->updateAskPilots(sim_ask);
     g_ui->updateLapTimes(sim_lap_hist, sim_seat == 0 ? sim_lap_hist_n : 0);
 }
 
@@ -326,6 +328,11 @@ static bool run_script_file(const char* path) {
             char v[16] = {0}; sscanf(p, "%*s %15s", v);
             sim_racing = !strcmp(v, "on");
             pump_ms(100);
+        } else if (!strcmp(cmd, "ask")) {
+            // Flip the pref behind the UI's back, like the web checkbox does.
+            char v[16] = {0}; sscanf(p, "%*s %15s", v);
+            sim_ask = !strcmp(v, "on");
+            pump_ms(250);
         } else if (!strcmp(cmd, "welcome")) {
             int n = sim_pilots;
             sscanf(p, "%*s %d", &n);
@@ -360,6 +367,10 @@ int main(int argc, char** argv) {
     ui.setSeatApplyCallback([](uint8_t seat, uint16_t mhz) { if (seat < 8) sim_mhz[seat] = mhz; });
     ui.setSeatBumpCallback([](uint8_t, int) {});
     ui.setPilotCountCallback([](uint8_t n, bool) { if (n >= 1 && n <= 8) sim_pilots = n; });
+    ui.setAskPilotsCallback([](bool a) {
+        sim_ask = a;
+        fprintf(stderr, "sim: ask at boot -> %s\n", a ? "ON" : "OFF");
+    });
 
     pump_ms(300);   // let the first updateSeats() pass pick the boot screen
 

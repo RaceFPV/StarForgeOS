@@ -1,0 +1,20 @@
+# "Ask at boot" toggle on the config page (boot: 3 pilots -> grid)
+wait 100
+swipe 160 160 60 160 5 30      # grid -> timer
+wait 100
+swipe 160 160 60 160 5 30      # timer -> config
+wait 100
+shot c01_config_top
+swipe 120 280 120 40 8 30      # scroll to the bottom of the config page
+wait 200
+shot c02_config_bottom
+tap 120 296                    # the Ask at boot button (screen x 61..180, y 279..313 at full scroll)
+wait 200
+shot c03_ask_off
+tap 120 296
+wait 200
+shot c04_ask_on
+ask off                        # the web checkbox flips the pref: the button follows
+shot c05_ask_off_from_web
+ask on
+shot c06_ask_on_from_web

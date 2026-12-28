@@ -398,7 +398,7 @@ void LcdUI::createConfigScreen() {
     lv_obj_set_size(config_screen_, 240, 320);
     lv_obj_set_scroll_dir(config_screen_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(config_screen_, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_content_height(config_screen_, 532);
+    lv_obj_set_content_height(config_screen_, 616);
     lv_obj_clear_flag(config_screen_, LV_OBJ_FLAG_SCROLL_ELASTIC);
 
     // Global configuration: every setting lives on this page, one swipe
@@ -637,6 +637,36 @@ void LcdUI::createConfigScreen() {
     lv_label_set_text(pilot_inc_lbl, "+");
     lv_obj_center(pilot_inc_lbl);
 
+    // "Ask at boot": the LCD half of the web page's "Ask how many pilots?"
+    // checkbox. OFF = the boot welcome's "don't ask again" is remembered (no
+    // prompt next boot); ON = "How many pilots?" comes back at every boot.
+    lv_obj_t* ask_box = lv_obj_create(config_screen_);
+    lv_obj_set_size(ask_box, 220, 78);
+    lv_obj_set_pos(ask_box, 10, 527);
+    lv_obj_set_style_bg_color(ask_box, lv_color_hex(0x1a1a1a), 0);
+    lv_obj_set_style_border_width(ask_box, 1, 0);
+    lv_obj_set_style_border_color(ask_box, lv_color_hex(0x333333), 0);
+    lv_obj_set_style_pad_all(ask_box, 8, 0);
+    lv_obj_clear_flag(ask_box, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* ask_title = lv_label_create(ask_box);
+    lv_label_set_text(ask_title, "Ask at boot");
+    lv_obj_set_style_text_color(ask_title, lv_color_hex(0x888888), 0);
+    lv_obj_set_style_text_font(ask_title, &lv_font_montserrat_14, 0);
+    lv_obj_set_pos(ask_title, 5, 5);
+
+    ask_pilots_btn_ = lv_btn_create(ask_box);
+    lv_obj_set_size(ask_pilots_btn_, 120, 35);
+    lv_obj_set_pos(ask_pilots_btn_, 42, 28);
+    lv_obj_set_style_bg_color(ask_pilots_btn_, lv_color_hex(0x23232c),
+                              (lv_style_selector_t)(LV_PART_MAIN | LV_STATE_DEFAULT));
+    lv_obj_add_event_cb(ask_pilots_btn_, ask_pilots_event, LV_EVENT_CLICKED, this);
+    ask_pilots_label_ = lv_label_create(ask_pilots_btn_);
+    lv_label_set_text(ask_pilots_label_, _ask_pilots_ ? "ON" : "OFF");
+    lv_obj_set_style_text_font(ask_pilots_label_, &lv_font_montserrat_16, 0);
+    lv_obj_center(ask_pilots_label_);
+    _ask_pilots_shown_ = -1;
+    updateAskPilots(_ask_pilots_);
 
     attachPageSwipe(config_screen_);
 }
@@ -735,6 +765,35 @@ void LcdUI::setClearCallback(void (*callback)()) {
 
 void LcdUI::setThresholdCallback(void (*callback)(uint8_t)) {
     _thresholdCallback = callback;
+}
+
+void LcdUI::setAskPilotsCallback(void (*callback)(bool)) {
+    _askPilotsCallback = callback;
+}
+
+// Called from the 100 ms update loop (and once when the config page is built):
+// mirrors user_prefs::askPilotsOnBoot(), so the web page's checkbox and the
+// boot welcome's "don't ask again" keep the button right. Repaints only when
+// the value actually changes.
+void LcdUI::updateAskPilots(bool ask) {
+    _ask_pilots_ = ask;
+    const int8_t want = ask ? 1 : 0;
+    if (_ask_pilots_shown_ == want) return;
+    _ask_pilots_shown_ = want;
+    if (ask_pilots_label_) lv_label_set_text(ask_pilots_label_, ask ? "ON" : "OFF");
+    if (ask_pilots_btn_) {
+        lv_obj_set_style_bg_color(ask_pilots_btn_, lv_color_hex(ask ? 0x3fa9f5 : 0x23232c), 0);
+    }
+}
+
+void LcdUI::ask_pilots_event(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    // A swipe that ended on the button is not a tap on it.
+    if (!ui || ui->_swipe_done_) return;
+    const bool ask = !ui->_ask_pilots_;
+    ui->updateAskPilots(ask);   // optimistic; the 100 ms pass re-syncs
+    if (ui->_askPilotsCallback) ui->_askPilotsCallback(ask);
+    log_fmt("LCD: ask pilots at boot %s\n", ask ? "ON" : "OFF");
 }
 
 // Settings update functions

@@ -107,10 +107,14 @@ void StandaloneMode::begin() {
             if (Session* sess = session_global::instance()) sess->setPilotCount(count);
             if (dont_ask) user_prefs::setAskPilotsOnBoot(false);
         });
+        // The config page's "Ask at boot" toggle flips the same flag as the web
+        // page's "Ask how many pilots?" checkbox.
+        _lcdUI->setAskPilotsCallback([](bool ask) { user_prefs::setAskPilotsOnBoot(ask); });
 
         _lcdUI->updateBandChannel(0, 0);
         _lcdUI->updateFrequency(0);
         _lcdUI->updateThreshold(enter_rssi);
+        _lcdUI->updateAskPilots(user_prefs::askPilotsOnBoot());
 
         // "How many pilots?" at every boot, with the stored count already
         // highlighted, until the user ticks "don't ask again".
@@ -187,6 +191,8 @@ void StandaloneMode::process() {
                 _lcdUI->updateLapCount(active.laps);
                 _lcdUI->updateRaceStatus(sess->raceActive());
                 _lcdUI->updateThreshold(sess->enterRssi());
+                // Keep the config toggle in step with the web page / welcome.
+                _lcdUI->updateAskPilots(user_prefs::askPilotsOnBoot());
 
                 uint16_t times[8] = {0};
                 const uint8_t count = sess->lapHistory(sel, times, 8);

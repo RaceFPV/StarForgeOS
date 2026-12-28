@@ -173,7 +173,8 @@ clears it, and the Configuration checkbox sets it back.
 
 The touchscreen asks the same question at every boot ("How many pilots?" with
 a "don't ask again" toggle), and the touchscreen's config page (swipe left
-past the timer: grid → timer → config) carries the same stepper.
+past the timer: grid → timer → config) carries the same stepper plus an
+**Ask at boot** ON/OFF toggle for the same `ask` flag.
 
 ## GET endpoints
 

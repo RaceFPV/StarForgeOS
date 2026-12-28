@@ -32,8 +32,9 @@ flasher: unplug it from the host, connect its own USB-C, Device →
   count. The same choice lives under **Configuration → Pilots** on the web page
   (tick *Ask "How many pilots?" at the boot* there to clear a remembered
   *don't ask again*) and as the **Pilots** stepper on the touchscreen's config
-  page. Pick 1 for a solo pilot: the timer view is the whole UI, and the
-  daughterboard only scans that many seats.
+  page, with **Ask at boot** right below it (ON brings the welcome back on the
+  next boot, OFF remembers the count). Pick 1 for a solo pilot: the timer view
+  is the whole UI, and the daughterboard only scans that many seats.
 - **Pilots grid**: one tile per pilot. Tap a tile to select it. **Swipe left to
   move on: grid → timer → config** (Pilots count, threshold, brightness, the
   selected pilot's band/channel); **swipe right to walk back**, stopping at the

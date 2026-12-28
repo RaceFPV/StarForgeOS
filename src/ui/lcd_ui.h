@@ -27,6 +27,11 @@ public:
     void updateBandChannel(uint8_t band, uint8_t channel);
     void updateFrequency(uint16_t freq_mhz);
     void updateThreshold(uint8_t threshold);
+    // "Ask how many pilots? at boot" (user_prefs::askPilotsOnBoot()): the
+    // config page toggle mirrors it. updateAskPilots keeps the button in step
+    // (the web page's checkbox changes the same flag); the button reports a
+    // flip through the callback.
+    void updateAskPilots(bool ask);
     void updateBattery(float voltage, uint8_t percentage, bool isCharging = false);  // For custom PCB with voltage divider
     // Per-lap durations of the selected pilot, oldest first (up to 5 shown).
     void updateLapTimes(const uint16_t* times, uint8_t count);
@@ -71,6 +76,8 @@ public:
     void setClearCallback(void (*callback)());
     // Threshold +/- on the timer screen (ENTER only; the host keeps the gap).
     void setThresholdCallback(void (*callback)(uint8_t enter));
+    // Config page "Ask at boot" toggle: true = show the welcome every boot.
+    void setAskPilotsCallback(void (*callback)(bool ask));
     
     // Task handler (runs in separate FreeRTOS task)
     static void uiTask(void* parameter);
@@ -127,6 +134,14 @@ private:
     bool welcome_dont_ask_ = false;
     uint8_t welcome_current_ = 0;
     lv_obj_t* pilot_count_label_ = nullptr;
+    // Config page "Ask at boot" toggle (the LCD half of the web page's
+    // "Ask how many pilots?" checkbox).
+    lv_obj_t* ask_pilots_btn_ = nullptr;
+    lv_obj_t* ask_pilots_label_ = nullptr;
+    bool _ask_pilots_ = true;
+    int8_t _ask_pilots_shown_ = -1;   // -1 unknown, 0 off, 1 on
+    void (*_askPilotsCallback)(bool) = nullptr;
+    static void ask_pilots_event(lv_event_t* e);
     lv_obj_t* btn_seats_label_ = nullptr;
     uint8_t pilot_label_shown_ = 0;
     uint8_t tile_layout_count_ = 0;
