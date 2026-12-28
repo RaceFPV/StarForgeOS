@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>StarForge Race Timer</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/style.css?v=21">
+    <link rel="stylesheet" href="/style.css?v=22">
 </head>
 <body>
     <div class="container">
@@ -36,14 +36,14 @@
                 <h2>How many pilots?</h2>
                 <p>Pick how many pilots you are timing. Change it any time under Configuration.</p>
                 <div class="pilot-count-grid">
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(1)">1</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(2)">2</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(3)">3</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(4)">4</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(5)">5</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(6)">6</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(7)">7</button>
-                    <button type="button" class="pilot-count-btn" onclick="setPilotCount(8)">8</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(1)">1</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(2)">2</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(3)">3</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(4)">4</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(5)">5</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(6)">6</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(7)">7</button>
+                    <button type="button" class="pilot-count-btn" onclick="setPilots(8)">8</button>
                 </div>
             </div>
         </div>
@@ -67,7 +67,7 @@
                 <div class="config-row">
                     <div class="config-item">
                         <label for="pilotSelect">Pilots:</label>
-                        <select id="pilotSelect" onchange="setPilotCount(this.value)">
+                        <select id="pilotSelect" onchange="setPilots()">
                             <option value="1">1 pilot</option>
                             <option value="2">2 pilots</option>
                             <option value="3">3 pilots</option>
@@ -77,6 +77,17 @@
                             <option value="7">7 pilots</option>
                             <option value="8">8 pilots</option>
                         </select>
+                    </div>
+                    <div class="config-item">
+                        <label for="pilotAsk">Pilot count at boot:</label>
+                        <!-- Mirrors sfos/pilots_ask: ticked = the touchscreen asks
+                             "How many pilots?" at every boot; unticked = the boot
+                             welcome's "don't ask again" is remembered. Ticking it
+                             clears that remembered answer. -->
+                        <label class="check-label" for="pilotAsk">
+                            <input type="checkbox" id="pilotAsk" onchange="setPilots()">
+                            <span>Ask "How many pilots?" on the touchscreen at every boot</span>
+                        </label>
                     </div>
                 </div>
                 <div class="config-row">
@@ -181,7 +192,7 @@
         </div>
     </div>
 
-    <script src="/app.js?v=21"></script>
+    <script src="/app.js?v=22"></script>
     <script>
         // Initialize thresholds from server on page load
         async function initializeThresholds() {

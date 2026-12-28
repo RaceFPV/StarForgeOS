@@ -295,6 +295,9 @@ bool WebServerManager::setPilotCount(uint8_t count) {
     return sess && sess->setPilotCount(count);
 }
 
+bool WebServerManager::pilotsAsk() const { return user_prefs::askPilotsOnBoot(); }
+bool WebServerManager::setPilotsAsk(bool ask) { return user_prefs::setAskPilotsOnBoot(ask); }
+
 // --- reads ------------------------------------------------------------------
 
 void WebServerManager::handleGetStatus(HttpRequest* request) {
@@ -359,6 +362,7 @@ void WebServerManager::handleGetStatus(HttpRequest* request) {
     v.audio_enabled = user_prefs::audioEnabled();
     v.view = user_prefs::webView();
     v.pilots_chosen = user_prefs::pilotCountChosen();
+    v.pilots_ask = user_prefs::askPilotsOnBoot();
     v.firmware = SF_FW_VERSION;
 
     api::Writer w(s_response, sizeof(s_response));

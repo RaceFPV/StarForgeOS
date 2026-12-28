@@ -1536,6 +1536,7 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     if (code == LV_EVENT_PRESSED) {
         ui->_tile_press_ms = hal_millis();
         ui->_tile_press_seat = seat;
+        ui->_grid_swiped_ = false;
         return;
     }
 
@@ -1549,6 +1550,18 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     }
     ui->_tile_press_seat = 0xFF;
 
+    // A drag that became a grid swipe also ends with a RELEASED on the tile it
+    // started on: that is the swipe, not a tap.
+    if (ui->_grid_swiped_) return;
+
+    // A flick fast enough to skip every PRESSING sample still lands here far
+    // from where it started: same swipe, same screen change.
+    if (lv_indev_t* indev = lv_indev_get_act()) {
+        lv_point_t p;
+        lv_indev_get_point(indev, &p);
+        if (ui->gridSwipeCheck(p)) return;
+    }
+
     // A tap opens the pilot. There is no hold gesture: nothing on this panel
     // hints at one, and the retune buttons on the pilot screen are visible.
     const uint32_t held = hal_millis() - ui->_tile_press_ms;
@@ -1556,6 +1569,52 @@ void LcdUI::tileEventCb(lv_event_t* e) {
     ui->setSelectedSeat(seat);
     if (ui->_seatSelectCallback) ui->_seatSelectCallback(seat);
     ui->showPilotScreen(seat);
+}
+
+// Grid swipe: once the finger has travelled GRID_SWIPE_PX from where it landed
+// and is clearly moving horizontally, leave the pilot grid for the timer
+// screen - the settings (Pilots stepper, threshold, band/channel, brightness)
+// are one swipe away instead of tile -> pilot screen -> TIMER. The NP button on
+// the timer screen and tapping a tile still go back / open a pilot.
+//
+// This is deliberately not LVGL's LV_EVENT_GESTURE: that compares the per-read
+// vector against gesture_min_velocity (3 px) and zeroes its running sum when a
+// read moves less, so a finger that pauses, or a touch controller that repeats
+// a sample, resets it and the swipe never reaches gesture_limit. Total travel
+// from the press point has no such reset.
+bool LcdUI::gridSwipeCheck(const lv_point_t& p) {
+    if (!_swipe_active_ || _grid_swiped_) return false;
+    const int dx = (int)p.x - (int)_swipe_start_x;
+    const int dy = (int)p.y - (int)_swipe_start_y;
+    if (LV_ABS(dx) < GRID_SWIPE_PX || LV_ABS(dx) <= 2 * LV_ABS(dy)) return false;
+    _grid_swiped_ = true;
+    log_fmt("LCD: grid swipe %s -> timer\n", dx < 0 ? "left" : "right");
+    showMainScreen();
+    return true;
+}
+
+void LcdUI::seatsSwipeCb(lv_event_t* e) {
+    LcdUI* ui = static_cast<LcdUI*>(lv_event_get_user_data(e));
+    if (!ui) return;
+    lv_indev_t* indev = lv_indev_get_act();
+    if (!indev) return;
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+    const lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) {
+        // A press that started on the screen itself re-enters here when the
+        // drag crosses onto a tile: keep the original start point.
+        if (!ui->_swipe_active_) {
+            ui->_swipe_active_ = true;
+            ui->_grid_swiped_ = false;
+            ui->_swipe_start_x = p.x;
+            ui->_swipe_start_y = p.y;
+        }
+    } else if (code == LV_EVENT_PRESSING) {
+        ui->gridSwipeCheck(p);
+    } else if (code == LV_EVENT_RELEASED) {
+        ui->_swipe_active_ = false;
+    }
 }
 
 static void fmtLapMs(char* out, size_t n, uint16_t ms) {
@@ -1720,6 +1779,11 @@ void LcdUI::createSeatsScreen() {
     lv_obj_set_style_bg_color(seats_screen_, lv_color_hex(0x000000), 0);
     lv_obj_set_style_pad_all(seats_screen_, 0, 0);
     lv_obj_clear_flag(seats_screen_, LV_OBJ_FLAG_SCROLLABLE);
+    // The tiles carry LV_OBJ_FLAG_EVENT_BUBBLE, so the press events of a drag
+    // that starts on a tile reach the screen's swipe tracker below.
+    lv_obj_add_event_cb(seats_screen_, seatsSwipeCb, LV_EVENT_PRESSED, this);
+    lv_obj_add_event_cb(seats_screen_, seatsSwipeCb, LV_EVENT_PRESSING, this);
+    lv_obj_add_event_cb(seats_screen_, seatsSwipeCb, LV_EVENT_RELEASED, this);
 
     for (int i = 0; i < 8; ++i) {
         const int col = i % 2;
@@ -1735,6 +1799,9 @@ void LcdUI::createSeatsScreen() {
         lv_obj_set_style_pad_all(tile, 0, 0);
         lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
+        // Bubble press events to the grid screen so its swipe tracker sees a
+        // drag that starts on a tile.
+        lv_obj_add_flag(tile, LV_OBJ_FLAG_EVENT_BUBBLE);
         // PRESSED/RELEASED rather than CLICKED/LONG_PRESSED: the hold is timed
         // here, so the gesture does not depend on LVGL's long-press timer.
         lv_obj_add_event_cb(tile, tileEventCb, LV_EVENT_PRESSED, this);

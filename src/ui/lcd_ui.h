@@ -80,6 +80,16 @@ private:
     lv_obj_t* tiles_[8] = {};
     uint32_t _tile_press_ms = 0;
     uint8_t _tile_press_seat = 0xFF;
+    // Grid swipe state. Finger travel is measured from where the press landed
+    // (not LVGL's LV_EVENT_GESTURE: it zeroes its running sum whenever a
+    // single 30 ms read moves under 3 px, so a pause or a repeated touch
+    // sample kills it and the swipe never fires on this panel).
+    int16_t _swipe_start_x = 0;
+    int16_t _swipe_start_y = 0;
+    bool _swipe_active_ = false;
+    // Set once the swipe has switched screens: the release that ends the drag
+    // is not a tile tap (it would open the pilot screen on top of the timer).
+    bool _grid_swiped_ = false;
     lv_obj_t* seat_rssi_[8] = {};
     lv_obj_t* seat_bar_[8] = {};
     lv_obj_t* seat_laps_[8] = {};
@@ -121,6 +131,13 @@ private:
     bool seats_forced_main_ = false;   // user asked for the main screen
     lv_obj_t* btn_seats_ = nullptr;    // "8P" on the main screen
     static void tileEventCb(lv_event_t* e);
+    // Horizontal swipe on the pilot grid: leaves for the timer screen (where
+    // the settings live) without going through a tile and the TIMER button.
+    // Registered for PRESSED/PRESSING/RELEASED on the grid screen; the tiles
+    // carry LV_OBJ_FLAG_EVENT_BUBBLE so a drag that starts on one arrives here.
+    static void seatsSwipeCb(lv_event_t* e);
+    bool gridSwipeCheck(const lv_point_t& p);
+    static constexpr int GRID_SWIPE_PX = 40;
     // Pilot screen: one seat, visible controls.
     lv_obj_t* pilot_screen_ = nullptr;
     lv_obj_t* pilot_title_ = nullptr;

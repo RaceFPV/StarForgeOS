@@ -29,8 +29,9 @@ One row per clickable option in the web UI.
 | Measure noise floor | `calibrateNow()` | `calibrate` | POST | `/api/calibrate` |
 | Pilot tile | `raceTimer.selectSeat()` | `select_seat` | POST | `/api/select_seat` |
 | Pilots / Timer toggle | `setView()` | `view_set` | POST | `/api/view` |
-| Pilots select | `setPilotCount()` | `pilots_set` | POST | `/api/pilots` |
-| First-run pilot count | `setPilotCount()` | `pilots_set` | POST | `/api/pilots` |
+| Pilots select | `setPilots()` | `pilots_set` | POST | `/api/pilots` |
+| Ask for pilots at boot (checkbox) | `setPilots()` | `pilots_set` | POST | `/api/pilots` |
+| First-run pilot count | `setPilots(n)` | `pilots_set` | POST | `/api/pilots` |
 | Configuration header | `toggleConfig()` | `client_only` | – | – |
 | RSSI slider labels | `updateEnterRssiVisual()` / `updateExitRssiVisual()` | `client_only` | – | – |
 
@@ -148,23 +149,31 @@ without `ENABLE_AUDIO` (the page still speaks the sample time in the browser).
 
 ### `POST /api/pilots`
 
-How many pilots the board tracks, 1–8. Persisted (`sfos/pilots`); the number
-of tiles, `seat_count` and the seat table sent to the daughterboard all follow
-it. Seats past the count are sent to the node as "off" (frequency 0) so it
-stops hopping them, and their lap state is dropped. The first write also sets
+How many pilots the board tracks, 1–8, and whether the touchscreen asks for it
+at boot. Both fields are optional, but at least one is required (the
+Configuration row posts them together; the first-run buttons post `pilots`
+only). `pilots` is persisted as `sfos/pilots`: the number of tiles,
+`seat_count` and the seat table sent to the daughterboard all follow it. Seats
+past the count are sent to the node as "off" (frequency 0) so it stops hopping
+them, and their lap state is dropped. The first write also sets
 `pilots_chosen`, which is what makes the page's first-run prompt stop asking.
+`ask` is persisted as `sfos/pilots_ask`: true (default) shows the "How many
+pilots?" welcome screen at every boot; the welcome's "don't ask again" toggle
+clears it, and the Configuration checkbox sets it back.
 
-| Field | Range | Notes |
+| Field | Values | Notes |
 |---|---|---|
 | `pilots` | 1–8 | number of pilots |
+| `ask` | `1`/`0`/`true`/`false`/`on`/`off` | ask "How many pilots?" at boot |
 
-- `200 {"status":"pilots_set","pilots":3}`
-- `400 {"error":"missing_pilots"}` / `{"error":"invalid_pilots"}`
-- `500 {"error":"pilots_not_saved"}` — NVS refused the write
+- `200 {"status":"pilots_set","pilots":3,"ask":true}` — echoes what is in force
+- `400 {"error":"missing_pilots"}` — neither field given
+- `400 {"error":"invalid_pilots"}` / `{"error":"invalid_ask"}`
+- `500 {"error":"pilots_not_saved"}` / `{"error":"pilots_ask_not_saved"}` — NVS refused the write
 
 The touchscreen asks the same question at every boot ("How many pilots?" with
-a "don't ask again" toggle, `sfos/pilots_ask`), and the timer screen's settings
-section carries the same stepper.
+a "don't ask again" toggle), and the timer screen's settings section carries
+the same stepper.
 
 ## GET endpoints
 
@@ -182,16 +191,17 @@ per-seat array.
  "seats_detail":[{"s":0,"rssi":118,"laps":0,"peak":0,"mhz":5658,"last_lap_ms":0,"best_lap_ms":0}],
  "c5":{"connected":true,"fw":"2.3.4","seats_max":8,"seats_active":8,"link_pair":1,"frames_ok":900,"proto":"sflink"},
  "battery":{"voltage":4.05,"percentage":87,"charging":false},
- "audio_enabled":true,"view":"pilots","pilots_chosen":true,"firmware":"3.2.0"}
+ "audio_enabled":true,"view":"pilots","pilots_chosen":true,"pilots_ask":true,"firmware":"3.2.0"}
 ```
 
 `seat_count` (and `seats`) is the pilot count the board was set to
 (`POST /api/pilots`); `pilots_chosen` is false until a count has been saved at
 least once, which is when the page shows its first-run "How many pilots?"
-prompt. `receiver`/`seats`/`receiver_lost` appear when a receiver router
-exists; `c5` when a link is compiled in; `battery` once a reading has been
-cached. `audio_enabled`, `view`, `pilots_chosen` and `firmware` are always
-present.
+prompt; `pilots_ask` is whether the touchscreen welcome screen is shown at the
+next boot (the Configuration "ask at boot" box mirrors it). `receiver`/`seats`/
+`receiver_lost` appear when a receiver router exists; `c5` when a link is
+compiled in; `battery` once a reading has been cached. `audio_enabled`, `view`,
+`pilots_chosen`, `pilots_ask` and `firmware` are always present.
 
 ### `GET /api/laps`
 

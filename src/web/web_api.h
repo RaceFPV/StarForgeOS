@@ -196,8 +196,8 @@ inline constexpr ActionDef kActions[] = {
      "choose the pilot the settings act on"},
     {"setView", "Pilots/Timer toggle", "view_set", Method::Post, "/api/view",
      "remember the page view"},
-    {"setPilotCount", "Pilots select / first-run pilot count", "pilots_set", Method::Post,
-     "/api/pilots", "how many pilots to track (1-8)"},
+    {"setPilots", "Pilots select / ask at boot / first-run pilot count", "pilots_set", Method::Post,
+     "/api/pilots", "pilots to track (1-8) and whether to ask for them at boot"},
     // Reads the page polls as part of its normal refresh.
     {"updateData", "status poll", "status", Method::Get, "/api/status",
      "device state"},
@@ -294,6 +294,10 @@ class Backend {
   // How many pilots the board tracks (1..8). Persisted; the seat table sent to
   // the daughterboard and the number of tiles both follow it.
   virtual bool setPilotCount(uint8_t count) = 0;
+  // Whether the touchscreen asks "How many pilots?" at every boot
+  // (sfos/pilots_ask); the welcome screen's "don't ask again" clears it.
+  virtual bool pilotsAsk() const = 0;
+  virtual bool setPilotsAsk(bool ask) = 0;
 };
 
 namespace detail {
@@ -522,16 +526,29 @@ inline Response dispatch(const Request& req, Backend& backend) {
   }
 
   if (!std::strcmp(path, "/api/pilots")) {
+    const bool has_count = p.has("pilots");
+    const bool has_ask = p.has("ask");
+    if (!has_count && !has_ask) return detail::errorResponse(400, "missing_pilots");
     long n = 0;
-    if (!p.has("pilots")) return detail::errorResponse(400, "missing_pilots");
-    if (!p.getInt("pilots", 1, 8, &n)) return detail::errorResponse(400, "invalid_pilots");
-    if (!backend.setPilotCount(static_cast<uint8_t>(n))) {
+    if (has_count && !p.getInt("pilots", 1, 8, &n)) {
+      return detail::errorResponse(400, "invalid_pilots");
+    }
+    bool ask = true;
+    if (has_ask && !p.getFlag("ask", &ask)) return detail::errorResponse(400, "invalid_ask");
+    // Validate both before applying either, so a bad "ask" cannot leave a
+    // half-applied count behind.
+    if (has_count && !backend.setPilotCount(static_cast<uint8_t>(n))) {
       return detail::errorResponse(500, "pilots_not_saved");
+    }
+    if (has_ask && !backend.setPilotsAsk(ask)) {
+      return detail::errorResponse(500, "pilots_ask_not_saved");
     }
     w.ch('{');
     w.kv("status", "pilots_set");
     w.ch(',');
-    w.kvUInt("pilots", static_cast<uint32_t>(n));
+    w.kvUInt("pilots", backend.seatCount());
+    w.ch(',');
+    w.kvBool("ask", backend.pilotsAsk());
     w.ch('}');
     return detail::okResponse(w);
   }

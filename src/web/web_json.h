@@ -78,6 +78,9 @@ struct StatusView {
   // False until the user has picked a pilot count at least once; the page's
   // first-run "How many pilots?" prompt keys off it.
   bool pilots_chosen = false;
+  // Whether the touchscreen welcome screen is shown at the next boot
+  // (sfos/pilots_ask). The Configuration "Ask at boot" box mirrors it.
+  bool pilots_ask = true;
   const char* firmware = nullptr;
 };
 
@@ -146,6 +149,7 @@ inline bool formatStatus(const StatusView& v, Writer& w) {
   if (!w.ch(',') || !w.kvBool("audio_enabled", v.audio_enabled)) return false;
   if (!w.ch(',') || !w.kv("view", v.view ? v.view : "pilots")) return false;
   if (!w.ch(',') || !w.kvBool("pilots_chosen", v.pilots_chosen)) return false;
+  if (!w.ch(',') || !w.kvBool("pilots_ask", v.pilots_ask)) return false;
   if (v.firmware) {
     if (!w.ch(',') || !w.kv("firmware", v.firmware)) return false;
   }

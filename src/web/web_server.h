@@ -75,6 +75,8 @@ private:
     const char* view() const override;
     bool setView(const char* view) override;
     bool setPilotCount(uint8_t count) override;
+    bool pilotsAsk() const override;
+    bool setPilotsAsk(bool ask) override;
 
     // Resolved per call, never cached: the Session/SfLink singletons register
     // themselves in begin() and a stale pointer misreports seat counts.

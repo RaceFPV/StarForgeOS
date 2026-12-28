@@ -28,6 +28,8 @@ struct FakeBackend : api::Backend {
   std::string view_ = "pilots";
   uint8_t pilots = 8;
   bool pilot_saved = true;
+  bool pilots_ask = true;
+  bool ask_saved = true;
 
   uint8_t seatCount() const override { return seat_count; }
   void startRace() override { ++starts; }
@@ -68,6 +70,13 @@ struct FakeBackend : api::Backend {
   bool setPilotCount(uint8_t count) override {
     if (!pilot_saved) return false;
     pilots = count;
+    seat_count = count;  // the real backend reports the new count as seat_count
+    return true;
+  }
+  bool pilotsAsk() const override { return pilots_ask; }
+  bool setPilotsAsk(bool ask) override {
+    if (!ask_saved) return false;
+    pilots_ask = ask;
     return true;
   }
 };
@@ -429,20 +438,50 @@ void test_web_api_pilots(void) {
   TEST_ASSERT_EQUAL_INT(400, post("/api/pilots", "pilots=3a", b).status);
   TEST_ASSERT_EQUAL_UINT8(8, b.pilots);  // nothing reached the backend
 
+  // ask is a flag; a bad one rejects the whole request before the count is
+  // applied (no half-applied settings).
+  r = post("/api/pilots", "pilots=3&ask=maybe", b);
+  TEST_ASSERT_EQUAL_INT(400, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"invalid_ask\"}", r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(8, b.pilots);
+  TEST_ASSERT_TRUE(b.pilots_ask);
+
   r = post("/api/pilots", "pilots=1", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
-  TEST_ASSERT_EQUAL_STRING("{\"status\":\"pilots_set\",\"pilots\":1}", r.body.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"pilots_set\",\"pilots\":1,\"ask\":true}", r.body.c_str());
   TEST_ASSERT_EQUAL_UINT8(1, b.pilots);
 
   r = post("/api/pilots", "pilots=8", b);
   TEST_ASSERT_EQUAL_INT(200, r.status);
   TEST_ASSERT_EQUAL_UINT8(8, b.pilots);
 
-  // A count NVS refused to keep is a 500, not a silent success.
+  // ask only: the count is left alone, the response echoes what is in force.
+  r = post("/api/pilots", "ask=0", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"pilots_set\",\"pilots\":8,\"ask\":false}",
+                           r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(8, b.pilots);
+  TEST_ASSERT_FALSE(b.pilots_ask);
+
+  // Both together, the way the Configuration row posts them.
+  r = post("/api/pilots", "pilots=4&ask=1", b);
+  TEST_ASSERT_EQUAL_INT(200, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"status\":\"pilots_set\",\"pilots\":4,\"ask\":true}",
+                           r.body.c_str());
+  TEST_ASSERT_EQUAL_UINT8(4, b.pilots);
+  TEST_ASSERT_TRUE(b.pilots_ask);
+
+  // A setting NVS refused to keep is a 500, not a silent success.
   b.pilot_saved = false;
   r = post("/api/pilots", "pilots=3", b);
   TEST_ASSERT_EQUAL_INT(500, r.status);
   TEST_ASSERT_EQUAL_STRING("{\"error\":\"pilots_not_saved\"}", r.body.c_str());
+  b.pilot_saved = true;
+  b.ask_saved = false;
+  r = post("/api/pilots", "ask=1", b);
+  TEST_ASSERT_EQUAL_INT(500, r.status);
+  TEST_ASSERT_EQUAL_STRING("{\"error\":\"pilots_ask_not_saved\"}", r.body.c_str());
+  b.ask_saved = true;
 
   TEST_ASSERT_EQUAL_INT(405, get("/api/pilots", nullptr, b).status);
 }

@@ -369,22 +369,44 @@ renderSeats(data) {
         }
     }
 
-    // How many pilots the board tracks (1..8). The firmware persists it, sends
-    // only that many seats to the daughterboard and reports it back as
-    // seat_count; one tap is all the first-run prompt needs.
+    // Configuration -> Pilots row: one POST carries the select's count and the
+    // "ask at boot" checkbox (which is how a remembered "don't ask again" is
+    // cleared again). setPilots() with no argument is what the page calls.
+    applyPilotConfig() {
+        const sel = document.getElementById('pilotSelect');
+        const ask = document.getElementById('pilotAsk');
+        const parts = [];
+        const n = sel ? Number(sel.value) : 0;
+        if (Number.isInteger(n) && n >= 1 && n <= 8) parts.push('pilots=' + n);
+        if (ask) parts.push('ask=' + (ask.checked ? '1' : '0'));
+        if (!parts.length) return Promise.resolve(null);
+        return this.postPilots(parts.join('&'));
+    }
+
+    // First-run welcome button: the count only, never the ask-at-boot flag.
     setPilotCount(value) {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1 || n > 8) return Promise.resolve(null);
+        return this.postPilots('pilots=' + n);
+    }
+
+    // The firmware persists the count, sends only that many seats to the
+    // daughterboard, and reports it back as seat_count + pilots_ask.
+    postPilots(body) {
         return fetch('/api/pilots', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'pilots=' + n
+            body: body
         }).then(function (r) { return r.json(); }).then(function (data) {
             if (data && data.pilots) {
                 const welcome = document.getElementById('pilotWelcome');
                 if (welcome) welcome.style.display = 'none';
                 const sel = document.getElementById('pilotSelect');
                 if (sel) sel.value = String(data.pilots);
+            }
+            if (data && typeof data.ask === 'boolean') {
+                const ask = document.getElementById('pilotAsk');
+                if (ask) ask.checked = data.ask;
             }
             return data;
         }).catch(function (e) { console.error('Error setting pilots:', e); });
@@ -497,6 +519,14 @@ renderSeats(data) {
         if (pilotSelect && Number(data.seat_count) > 0 &&
             pilotSelect.value !== String(data.seat_count) && document.activeElement !== pilotSelect) {
             pilotSelect.value = String(data.seat_count);
+        }
+
+        // "Ask at boot" mirrors the device's welcome-screen setting, so ticking
+        // "don't ask again" on the touchscreen unticks this box here.
+        const pilotAsk = document.getElementById('pilotAsk');
+        if (pilotAsk && typeof data.pilots_ask === 'boolean' &&
+            document.activeElement !== pilotAsk) {
+            pilotAsk.checked = data.pilots_ask;
         }
 
         // First-run prompt: a board that has never saved a count asks once,
@@ -1306,8 +1336,13 @@ function setView(name) {
     if (window.raceTimer) window.raceTimer.setView(name);
 }
 
-function setPilotCount(value) {
-    if (window.raceTimer) window.raceTimer.setPilotCount(value);
+// Inline handlers in index.html resolve against window, not the class.
+// setPilots(n) from the first-run buttons sets the count only; setPilots()
+// from the Configuration row posts the select + the "ask at boot" box together.
+function setPilots(value) {
+    if (!window.raceTimer) return;
+    if (value === undefined) window.raceTimer.applyPilotConfig();
+    else window.raceTimer.setPilotCount(value);
 }
 
 // Lap times come from the firmware in milliseconds.

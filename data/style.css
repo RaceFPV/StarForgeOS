@@ -1117,3 +1117,31 @@ body.view-pilots .laps-section { display: none; }
     color: #ff7b00;
     outline: none;
 }
+
+/* Configuration checkbox (the "ask at boot" box beside the Pilots select).
+   The generic .config-item input rule is for text inputs and sliders; a
+   checkbox wants its native box and the orange accent. */
+.config-item input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: none;
+    accent-color: #ff7b00;
+    flex: none;
+    cursor: pointer;
+}
+.config-item label.check-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 0;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 400;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #b8c0d0;
+    cursor: pointer;
+}
