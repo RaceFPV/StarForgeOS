@@ -209,6 +209,28 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Kick the browser-flasher deploy in the private starforge-ota repo, only
+  # after the release job has attached all seven zips. The token is a
+  # fine-grained PAT scoped to starforge-ota (Contents: read and write); this
+  # public repo holds no AWS credentials. See docs/RELEASING.md step 6.
+  notify-flash-site:
+    needs: release
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Dispatch flash-site deploy
+      env:
+        TOKEN: ${{ secrets.FLASH_SITE_DISPATCH_TOKEN }}
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        curl -fsS -X POST \
+          -H "Authorization: Bearer $TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2022-11-28" \
+          https://api.github.com/repos/RaceFPV/starforge-ota/dispatches \
+          -d "{\"event_type\":\"starforgeos-release\",\"client_payload\":{\"tag\":\"$TAG\"}}"
+
   # Summary job to show build status
   summary:
     needs: build

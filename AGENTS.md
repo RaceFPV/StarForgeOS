@@ -199,14 +199,17 @@ FreeRTOS/ESP-IDF. Check the case count printed by the run when you add one.
   version on every screen: `LCDSIM_UPDATE_GOLDENS=1 tools/lcd_sim/build/lcdsim
   tools/lcd_sim/scripts/goldens.txt`, then run `scripts/selfcheck.txt` (it
   asserts `4.0.0-alpha`, which survives a bump).
-- Publishing a GitHub release triggers `build.yml` (the esp32-s3-touch zip).
+- Publishing a GitHub release triggers `build.yml`: it builds all seven
+  `StarForge-<env>.zip` assets and, once they are attached, its
+  `notify-flash-site` job dispatches the flash-site deploy in `starforge-ota`
+  (secret `FLASH_SITE_DISPATCH_TOKEN`; no AWS credentials live in this repo).
   `promo-site.yml` publishes the static promo page in `promo/` to GitHub Pages.
   The browser flasher itself is published to https://starforge.racefpv.io/
-  (CloudFront + S3) from a starforge-ota checkout with
-  `infra/scripts/deploy-flash-site.sh [tag ...]` - run it after **every**
-  release tag: a tag is not done until the flasher serves it (check
-  `versions.json`). Check the asset list and `strings` a shipped `firmware.bin`
-  for the new version.
+  (CloudFront + S3) by that workflow; by hand it is
+  `infra/scripts/deploy-flash-site.sh [tag ...]` from a starforge-ota checkout
+  or `gh workflow run deploy-flash-site.yml -R RaceFPV/starforge-ota`. A tag
+  is not done until the flasher serves it (check `versions.json`). Check the
+  asset list and `strings` a shipped `firmware.bin` for the new version.
 - The flasher is `flash_web/` (esp-web-tools over WebSerial, static, no
   Electron), one page with a Device picker: StarForgeOS host for all seven
   boards (`manifests/<env>/<tag>.json`, `firmware/<env>/<tag>/`, shared

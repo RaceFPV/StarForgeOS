@@ -30,12 +30,15 @@ A minor bump for a capability, a patch for a fix. The release tag is `v<x.y.z>`
    PlatformIO Firmware** (`build.yml`), which builds one `StarForge-<env>.zip`
    per host board (bootloader, partitions, firmware, spiffs). Check the asset
    list and `strings` a shipped `firmware.bin` for the new version.
-6. Publish the browser flasher from a `starforge-ota` checkout — **a release
-   tag is not finished until the flasher serves it**:
-   `./infra/scripts/deploy-flash-site.sh` — it takes the newest published
-   release carrying `StarForge-esp32-s3-touch.zip` and uploads the site to
-   https://starforge.racefpv.io/ (CloudFront + S3). Confirm
-   `https://starforge.racefpv.io/versions.json` lists the new tag.
+6. The browser flasher follows automatically: when the release build finishes
+   (all seven zips attached), `build.yml`'s `notify-flash-site` job dispatches
+   `deploy-flash-site.yml` in `starforge-ota`, which publishes
+   https://starforge.racefpv.io/ (CloudFront + S3) and invalidates it.
+   Confirm `https://starforge.racefpv.io/versions.json` lists the new tag —
+   **a release tag is not finished until the flasher serves it**. If the
+   dispatch did not fire, or the flasher page changed without a release, run
+   `./infra/scripts/deploy-flash-site.sh` from a `starforge-ota` checkout or
+   `gh workflow run deploy-flash-site.yml -R RaceFPV/starforge-ota`.
 
 ## Maintenance branches
 
