@@ -55,7 +55,7 @@ Scrollable (`content_height` 536):
   one number (ENTER; EXIT is derived 6 below it, `sf::kExitGap`). Below it, P1's
   live RSSI trace with the ENTER level as a flat red line and an RSSI bar; the
   caption reads `P1 128 global` (or `own` when P1 has its own override).
-- **Brightness** slider (10–100 %; saved to SPIFFS `/brightness.txt`; dims the
+- **Brightness** slider (10–100 %; saved to NVS a second after the last change; dims the
   backlight after 60 s without a touch, a touch restores it).
 - **Pilots** stepper (1–8).
 - **Ask at boot** toggle: show the "How many pilots?" screen again next boot.
@@ -75,7 +75,7 @@ Scrollable (`content_height` 536):
 ### Welcome ("How many pilots?")
 
 Shown at boot while `sfos/pilots_ask` is set and the question is still pending
-(`user_prefs::pilotsPending()`, `showPilotWelcome`): 1–8 buttons with the
+(`settings::pilotsPending()`, `showPilotWelcome`): 1–8 buttons with the
 remembered count highlighted, plus a `DON'T ASK AGAIN` toggle. A number tap
 reports the count and leaves for the timer. The config page's **Ask at boot**
 toggle and the web page's checkbox flip the same pref. The web page asks the
@@ -118,7 +118,7 @@ two views" note in `docs/WEB_API.md`.
   `updateAskPilots`, `updateCountdownSeconds`, `updateLapTimes`. Widgets repaint
   only when a value actually changes.
 - Every control reports through a callback that `standalone_mode` wires to
-  `Session` / `user_prefs` — the same stores the web API writes: start / stop /
+  `Session` / `settings::` — the same stores the web API writes: start / stop /
   clear, global threshold (derives EXIT), seat select, seat apply (MHz), seat
   threshold override, pilot count / don't-ask, ask-at-boot, countdown,
   brightness.

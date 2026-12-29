@@ -20,9 +20,17 @@
 // Dropped at 4.0: esp32-s2, esp32dev-2mb, and the C3 variants that were only
 // ever distinct for a status LED / OLED (nuclearcounter, c3-zero, c3-supermini).
 
-// Hardware pin definitions - board-specific
+// This file is what a board or a build can change. Product-wide limits (seats,
+// frequency range, countdown choices) are in limits.h, what the user changes at
+// run time is in settings/settings.h, and the ESP-IDF side (Wi-Fi buffers, TCP
+// windows) is in sdkconfig.defaults.
+
+// Hardware pin definitions - board-specific.
+// BOARD_NAME is printed on the boot banner; the web flasher's "Detect board"
+// matches on it (flash_web/index.html, BANNER_BOARDS).
 #if defined(CONFIG_IDF_TARGET_ESP32C6)
     // ESP32-C6 (WiFi 6, single-core RISC-V)
+    #define BOARD_NAME          "ESP32-C6"
     #define RSSI_HISTORY_SIZE   4000
     // C5 link: ex-RX5808 CLK/DATA pins are the UART; ex-RSSI/SEL the controls.
     #define C5_LINK_TX_PIN      6
@@ -31,6 +39,7 @@
     #define C5_BOOT_PIN         5
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
     // ESP32-C3 (generic target: SuperMini, C3 DevKit, ...)
+    #define BOARD_NAME          "ESP32-C3"
     #define RSSI_HISTORY_SIZE   4000
     #define C5_LINK_TX_PIN      6
     #define C5_LINK_RX_PIN      7
@@ -40,6 +49,7 @@
     // Waveshare ESP32-S3-Touch-LCD-2 (2" ST7789T3 240x320, CST816D touch)
     // Display: 1 (BL), 38 (MOSI), 39 (SCLK), 40 (MISO), 42 (DC), 45 (CS)
     // Touch I2C: 47 (SCL), 48 (SDA)
+    #define BOARD_NAME          "Waveshare ESP32-S3-Touch-LCD-2"
     #define POWER_BUTTON_PIN    0     // boot button (long press = deep sleep)
     #define RSSI_HISTORY_SIZE   10000
     // The C5 wiring that exists today: host UART0 pins 43/44 -> XIAO D4/D5.
@@ -50,6 +60,7 @@
 #elif defined(BOARD_JC2432W328C)
     // JC2432W328C (CYD) - ESP32-D0WD-V3, ST7789 240x320, CST820 touch
     // Broken-out GPIOs: 35, 22, 21, 16, 4, 17 (35 is input-only -> never a control)
+    #define BOARD_NAME          "JC2432W328C"
     #define USB_DETECT_PIN      22
     #define RSSI_HISTORY_SIZE   4000
     #define C5_LINK_TX_PIN      16
@@ -59,6 +70,7 @@
 #elif defined(BOARD_T_ENERGY)
     // LilyGo T-Energy (ESP32-S3 with built-in battery)
     // Available GPIOs: 1-21, 35-48 (avoid 43-46 if using USB/JTAG)
+    #define BOARD_NAME          "LilyGo T-Energy (ESP32-S3)"
     #define BATTERY_ADC_PIN             3
     #define BATTERY_VOLTAGE_DIVIDER     2.0
     #define BATTERY_ADC_CALIBRATION     1.0
@@ -75,6 +87,7 @@
     #define C5_BOOT_PIN                 4
 #elif defined(BOARD_ESP32_S3_DEVKITC)
     // ESP32-S3-DevKitC-1
+    #define BOARD_NAME          "ESP32-S3-DevKitC-1"
     #define RSSI_HISTORY_SIZE   8000
     #define C5_LINK_TX_PIN      11
     #define C5_LINK_RX_PIN      12
@@ -82,6 +95,7 @@
     #define C5_BOOT_PIN         4
 #else
     // Generic ESP32 DevKit / ESP32-WROOM-32 (esp32dev)
+    #define BOARD_NAME          "Generic ESP32"
     #define RSSI_HISTORY_SIZE   4000
     #define C5_LINK_TX_PIN      23
     #define C5_LINK_RX_PIN      18
@@ -90,17 +104,27 @@
 #endif
 
 // Timing / thresholds
-#define TIMING_INTERVAL_MS  1
 #define ENTER_RSSI          120   // pass thresholds pushed to the node; calibrate derives its own
 #define EXIT_RSSI           100
 #define MIN_LAP_TIME_MS     3000  // bounce guard between crossings; a shorter one is not a lap
 #define MAX_LAPS_STORED     50
 
-// Wi-Fi / web
+// Wi-Fi access point
 #define WIFI_AP_SSID_PREFIX "SFOS"
 #define WIFI_AP_PASSWORD    ""    // 8-63 chars = WPA2-PSK; empty = open AP
+#define WIFI_AP_CHANNEL     1
+#define WIFI_AP_MAX_CLIENTS 4
+#define WIFI_AP_IDLE_SEC    120   // free the slot of a phone that walked away (IDF default 300)
+#define WIFI_AP_START_MS    3000  // give up waiting for the AP to come up
+
+// Web server. One task serves every client, so one stalled phone holds up all
+// the others for as long as these timeouts allow.
 #define WEB_SERVER_PORT     80
 #define MDNS_HOSTNAME       "sfos"
+#define WEB_RECV_TIMEOUT_S  5
+#define WEB_SEND_TIMEOUT_S  5
+#define WEB_TASK_STACK      8192
+#define WEB_BUFFER_SIZE     4096  // response buffer; longer bodies stream through it
 
 // LCD UI
 #ifndef ENABLE_LCD_UI
@@ -185,16 +209,6 @@
 #ifndef ENABLE_POWER_BUTTON
 #define ENABLE_POWER_BUTTON 0
 #endif
-#ifndef ENABLE_AUDIO
-#define ENABLE_AUDIO 0
-#define AUDIO_DAC_PIN -1
-#endif
-
-// The host has no audio output any more: the page speaks in the browser.
-#if ENABLE_AUDIO
-    #error "4.x has no device-side audio: the lap announcements are browser speech"
-#endif
-
 #if defined(ENABLE_BATTERY_MONITOR) && ENABLE_BATTERY_MONITOR
     #ifndef BATTERY_VOLTAGE_DIVIDER
         #define BATTERY_VOLTAGE_DIVIDER     2.0
@@ -216,19 +230,8 @@
 // RSSI history for the export trace: the selected seat's smoothed level, one
 // sample per Session update (20 Hz). Heap-allocated by Session::beginHistory()
 // after Wi-Fi is up; the per-board size above keeps C3/C6/ESP32 honest.
-#define RSSI_HISTORY_ENABLED 1
 #ifndef RSSI_HISTORY_SIZE
 #define RSSI_HISTORY_SIZE   4000
-#endif
-
-// Debug
-#define DEBUG_SERIAL        0
-#if DEBUG_SERIAL
-  #define DEBUG_PRINT(x)    log_raw(x)
-  #define DEBUG_PRINTLN(x)  log_line(x)
-#else
-  #define DEBUG_PRINT(x)
-  #define DEBUG_PRINTLN(x)
 #endif
 
 // Defaults for anything a board did not define (sf_link reads these)

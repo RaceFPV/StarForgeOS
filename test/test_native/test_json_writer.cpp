@@ -133,10 +133,21 @@ void test_writer_key_value_helpers(void) {
   TEST_ASSERT_TRUE(w.ch('}'));
   TEST_ASSERT_EQUAL_STRING("{\"on\":true,\"name\":\"starter\",\"n\":4294967295,\"v\":3.70}", buf);
 
+  // The same without a single explicit comma, nested.
   api::Writer s(buf, sizeof(buf));
-  TEST_ASSERT_TRUE(s.sep(true));
-  TEST_ASSERT_TRUE(s.raw("a"));
-  TEST_ASSERT_TRUE(s.sep(false));
-  TEST_ASSERT_TRUE(s.raw("b"));
-  TEST_ASSERT_EQUAL_STRING("a,b", buf);
+  s.obj();
+  s.kvInt("a", -7);
+  s.arr("b");
+  s.value(0);
+  s.value(4294967295ul);
+  s.ch(']');
+  s.obj("c");
+  s.ch('}');
+  s.arr("d");
+  s.obj();
+  s.ch('}');
+  s.obj();
+  s.ch('}');
+  TEST_ASSERT_TRUE(s.raw("]}"));
+  TEST_ASSERT_EQUAL_STRING("{\"a\":-7,\"b\":[0,4294967295],\"c\":{},\"d\":[{},{}]}", buf);
 }

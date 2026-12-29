@@ -35,7 +35,7 @@ stderr prefixed `fw|`; the script echo and probe output go to stdout.
 | `pilots N` | fake session: pilot count 1..8 |
 | `sel N` | fake session: selected pilot (0-based) |
 | `race on|off` | fake session: race armed |
-| `ask on|off` | fake `user_prefs::askPilotsOnBoot()` (like the web checkbox) |
+| `ask on|off` | fake `settings::askPilotsOnBoot()` (like the web checkbox) |
 | `welcome [N]` | show the "How many pilots?" screen |
 | `probe X Y` | print which object the hit test would pick at X,Y |
 | `tree` | dump the active screen's object tree (coords, clickable, hidden, bubble) |

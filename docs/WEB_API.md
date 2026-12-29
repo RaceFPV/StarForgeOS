@@ -37,8 +37,9 @@ One row per clickable option in the web UI.
 | Configuration header | `toggleConfig()` | `client_only` | – | – |
 | Threshold slider label | `updateThresholdVisual()` | `client_only` | – | – |
 
-The page also polls `/api/status` and `/api/laps` (every 250 ms),
-`/api/seat_laps` when the total lap count moves, and `/api/get_channels` at
+The page also polls `/api/status` (250 ms after the last answer, slower in the
+background or while the board does not answer), fetches `/api/laps` when the
+selected pilot or its lap count changes, `/api/seat_laps` when any count moves, and `/api/get_channels` at
 load.
 
 Client-only is not a gap: the Configuration accordion and the slider labels are
@@ -264,13 +265,15 @@ reading has been cached. `audio_enabled`, `view`, `pilots_chosen`,
 
 ### `GET /api/laps`
 
-Array of up to `MAX_LAPS_STORED` (50) laps, oldest first.
+Array of up to `MAX_LAPS_STORED` (50) laps, oldest first; older ones drop
+out and the rest keep their `lap_number`.
 
 ```json
 [{"lap_number":1,"timestamp_ms":14500,"peak_rssi":210,"lap_time_ms":4500}]
 ```
 
-The first lap is measured from the race start, later laps from the lap before.
+The first crossing starts the clock; each lap is measured from the one before.
+`timestamp_ms` is the race start plus the laps up to and including this one.
 
 ### `GET /api/seat_laps`
 
@@ -312,16 +315,17 @@ JSON:
 ```
 
 Timestamps are the device's uptime clock in milliseconds (no RTC, no NTP),
-which `"clock":"uptime_ms"` says out loud. Batches are sized to the 32 KB
-response buffer: the sample count is capped by `api::maxExportSamples()`, and
-`rssiSampleTotal` tells a consumer how many the device actually holds.
+which `"clock":"uptime_ms"` says out loud. The response is streamed, so it
+carries the whole trace the device holds (`rssiSampleCount` = `rssiSampleTotal`);
+once the ring has wrapped, the oldest sixteenth is left out because it is about to
+be overwritten. A transfer that breaks off ends without the closing chunk.
 
 `400 {"error":"invalid_format"}` for any other `format`.
 
 ### `GET /api/rssi_history`
 
-`{"count":N,"samples":[{"t":0,"r":118}]}` — up to what fits the 32 KB buffer
-(`api::maxRssiHistorySamples()`); `501` when `RSSI_HISTORY_ENABLED` is 0.
+`{"count":N,"samples":[{"t":0,"r":118}]}` — the same trace as the
+export.
 Diagnostic endpoint: the page no longer calls it (the export does).
 
 ### `GET /api/spiffs_info`
@@ -339,7 +343,7 @@ not part of the control registry.
 | 405 | path exists, wrong verb |
 | 409 | valid request, the device cannot do it right now (`link_not_c5`, `no_seats`) |
 | 500 | the device failed (`response_too_large`, `calibration_failed`, `view_not_saved`, `pilots_not_saved`, `countdown_not_saved`) |
-| 501 | not built into this firmware (RSSI history off — `GET /api/rssi_history` only) |
+| 413 | `body_too_large` (512 bytes or more) |
 | 503 | `no_session` |
 
 Every error body is `{"error":"<code>"}`. Numbers are parsed strictly: a

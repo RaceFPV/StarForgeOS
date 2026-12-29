@@ -8,13 +8,9 @@
 
 #if ENABLE_LCD_UI
 
-#include "../config/config_globals.h"
 #include "../hardware/CST820.h"
 #include "../hardware/lcd_panel.h"
-#include "platform/spiffs_vfs.h"
-#if ENABLE_AUDIO
-#include "../hardware/audio_output.h"
-#endif
+#include "settings/settings.h"
 
 // Static member initialization
 LcdUI* LcdUI::_instance = nullptr;
@@ -38,7 +34,7 @@ LcdUI::LcdUI() : touch(nullptr),
                  brightness_slider(nullptr), brightness_label(nullptr),
                  lap_times_box(nullptr), lap_times_labels{nullptr, nullptr, nullptr, nullptr, nullptr},
                  countdown_overlay(nullptr), countdown_label(nullptr),
-                 _countdownActive(false), _countdownValue(5), _countdownStartTime(0), _lastBeepValue(-1),
+                 _countdownActive(false), _countdownValue(5), _countdownStartTime(0),
                  finish_overlay(nullptr), finish_label(nullptr),
                  _finishActive(false), _finishStartTime(0),
                  _startCallback(nullptr), _stopCallback(nullptr), _clearCallback(nullptr),
@@ -58,8 +54,8 @@ bool LcdUI::begin() {
     log_line("====================================\n");
     
     // Initialize backlight
-    hal_gpio_output(g_lcd_backlight);
-    hal_gpio_write(g_lcd_backlight, 0);  // Turn off first
+    hal_gpio_output(LCD_BACKLIGHT);
+    hal_gpio_write(LCD_BACKLIGHT, 0);  // Turn off first
     log_line("LCD: Backlight OFF (initializing)");
     
     // Initialize display (board-specific)
@@ -76,14 +72,13 @@ bool LcdUI::begin() {
     }
     
     // Turn on backlight AFTER display init (use PWM for brightness control)
-    hal_gpio_output(g_lcd_backlight);
+    hal_gpio_output(LCD_BACKLIGHT);
     
-    // Load user brightness preference from SPIFFS
-    loadBrightnessFromSPIFFS();
+    _userBrightness = settings::brightness();
     
     // Convert percentage (10-100%) to PWM value (25-255)
     uint8_t pwm_value = hal_map(_userBrightness, 10, 100, 25, 255);
-    hal_pwm_write(g_lcd_backlight, pwm_value);
+    hal_pwm_write(LCD_BACKLIGHT, pwm_value);
     log_fmt("LCD: Backlight ON (%d%% brightness)\n", _userBrightness);
     _lastTouchTime = hal_millis();  // Initialize touch timer
     _screenDimmed = false;
@@ -137,7 +132,7 @@ bool LcdUI::begin() {
     
     // Initialize touch
     log_line("LCD: Initializing CST820 touch...");
-    touch = new CST820(g_lcd_i2c_sda, g_lcd_i2c_scl, LCD_TOUCH_RST, LCD_TOUCH_INT);
+    touch = new CST820(LCD_I2C_SDA, LCD_I2C_SCL, LCD_TOUCH_RST, LCD_TOUCH_INT);
     touch->begin();
     
     lv_indev_drv_init(&indev_drv);
@@ -677,7 +672,13 @@ void LcdUI::createConfigScreen() {
     attachPageSwipe(config_screen_);
 }
 
-// Update functions (called from standalone mode)
+// The 10 Hz feed repeats values that rarely change, and lv_label_set_text() and
+// the style setters redraw their area even when nothing did.
+static void setLabelText(lv_obj_t* label, const char* text) {
+    if (label && strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
+}
+
+// Update functions (called from standalone mode, with mutex() held)
 void LcdUI::updateRSSI(uint8_t rssi) {
     // Throttle RSSI updates to prevent overwhelming LVGL during scrolling
     // Update at same rate as graph (every 150ms) to prevent race conditions
@@ -702,57 +703,40 @@ void LcdUI::updateRSSI(uint8_t rssi) {
 }
 
 void LcdUI::updateLapCount(uint16_t laps) {
-    if (lap_count_label) {
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%d", laps);
-        lv_label_set_text(lap_count_label, buf);
-    }
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%u", (unsigned)laps);
+    setLabelText(lap_count_label, buf);
 }
 
 void LcdUI::updateRaceStatus(bool racing) {
-    if (status_label) {
-        if (racing) {
-            lv_label_set_text(status_label, "RACING");
-            lv_obj_set_style_text_color(status_label, lv_color_hex(0xff0000), 0);  // Red when racing
-        } else {
-            lv_label_set_text(status_label, "READY");
-            lv_obj_set_style_text_color(status_label, lv_color_hex(0x00ff00), 0);  // Green when ready
-        }
-    }
+    if (!status_label || _racing_shown_ == (int8_t)racing) return;
+    _racing_shown_ = racing;
+    lv_label_set_text(status_label, racing ? "RACING" : "READY");
+    lv_obj_set_style_text_color(status_label, lv_color_hex(racing ? 0xff0000 : 0x00ff00), 0);
 }
 
-void LcdUI::updateLapTimes(const uint16_t* times, uint8_t count) {
-    if (!lap_times_box || !lap_times_labels[0]) return;
+void LcdUI::updateLapTimes(const uint16_t* times, uint8_t count, uint16_t first_lap) {
+    if (!lap_times_box) return;
     if (!times) count = 0;
+    if (count > LAP_ROWS) {   // newest rows only, the most recent last
+        times += count - LAP_ROWS;
+        first_lap += count - LAP_ROWS;
+        count = LAP_ROWS;
+    }
 
-    // Show last 5 lap times (or fewer if less than 5 laps)
-    const uint8_t numLapsToShow = count > 5 ? 5 : count;
-
-    for (int i = 0; i < 5; i++) {
-        if (lap_times_labels[i]) {
-            if (i < numLapsToShow) {
-                // Which lap to show (most recent last, the box reads top-down)
-                const uint8_t lapIndex = (uint8_t)(count - numLapsToShow + i);
-                const uint32_t lapTimeMs = times[lapIndex];
-                const uint32_t minutes = lapTimeMs / 60000;
-                const uint32_t seconds = (lapTimeMs % 60000) / 1000;
-                const uint32_t milliseconds = lapTimeMs % 1000;
-
-                char buf[24];
-                if (minutes > 0) {
-                    snprintf(buf, sizeof(buf), "Lap %u: %lu:%02lu.%03lu",
-                             (unsigned)(lapIndex + 1), minutes, seconds, milliseconds);
-                } else {
-                    snprintf(buf, sizeof(buf), "Lap %u: %lu.%03lu s",
-                             (unsigned)(lapIndex + 1), seconds, milliseconds);
-                }
-
-                lv_label_set_text(lap_times_labels[i], buf);
-                lv_obj_set_style_text_color(lap_times_labels[i], lv_color_hex(0xcccccc), 0);
+    for (uint8_t i = 0; i < LAP_ROWS; i++) {
+        char buf[32] = "";
+        if (i < count) {
+            const unsigned ms = times[i];
+            const unsigned lap = first_lap + i;
+            if (ms >= 60000) {
+                snprintf(buf, sizeof(buf), "Lap %u: %u:%02u.%03u", lap, ms / 60000,
+                         (ms % 60000) / 1000, ms % 1000);
             } else {
-                lv_label_set_text(lap_times_labels[i], "");
+                snprintf(buf, sizeof(buf), "Lap %u: %u.%03u s", lap, ms / 1000, ms % 1000);
             }
         }
+        setLabelText(lap_times_labels[i], buf);
     }
 }
 
@@ -778,7 +762,7 @@ void LcdUI::setAskPilotsCallback(void (*callback)(bool)) {
 }
 
 // Called from the 100 ms update loop (and once when the config page is built):
-// mirrors user_prefs::askPilotsOnBoot(), so the web page's checkbox and the
+// mirrors settings::askPilotsOnBoot(), so the web page's checkbox and the
 // boot welcome's "don't ask again" keep the button right. Repaints only when
 // the value actually changes.
 void LcdUI::updateAskPilots(bool ask) {
@@ -805,7 +789,7 @@ void LcdUI::ask_pilots_event(lv_event_t* e) {
 void LcdUI::setCountdownCallback(void (*cb)(uint8_t)) { _countdownCallback = cb; }
 
 // Called from the 100 ms pass (and once when the config page is built) with
-// user_prefs::countdownSeconds(); repaints the buttons only when the value
+// settings::countdownSeconds(); repaints the buttons only when the value
 // actually changes.
 void LcdUI::updateCountdownSeconds(uint8_t seconds) {
     if (seconds != 5 && seconds != 10 && seconds != 15) return;
@@ -1310,7 +1294,6 @@ void LcdUI::startCountdown() {
     log_fmt("LCD: Starting %u-second countdown\n", (unsigned)_countdownSeconds);
     _countdownActive = true;
     _countdownValue = (int8_t)_countdownSeconds;
-    _lastBeepValue = -1;
     _countdownStartTime = hal_millis();
     
     // Create countdown overlay (full screen semi-transparent black)
@@ -1343,9 +1326,6 @@ void LcdUI::startCountdown() {
     lv_obj_align(countdown_label, LV_ALIGN_CENTER, 0, 0);
     
     // Play first beep
-#if ENABLE_AUDIO
-    playCountdownBeep(800, 150);
-#endif
 }
 
 void LcdUI::updateCountdown() {
@@ -1354,7 +1334,7 @@ void LcdUI::updateCountdown() {
     unsigned long now = hal_millis();
     unsigned long elapsed = now - _countdownStartTime;
     
-    // Countdown length is user_prefs::countdownSeconds() (5, 10 or 15): the
+    // Countdown length is settings::countdownSeconds() (5, 10 or 15): the
     // numbers count down one per second from that, then GO! for 600 ms.
     const unsigned long total = (unsigned long)_countdownSeconds * 1000UL;
     int expectedValue;
@@ -1385,12 +1365,6 @@ void LcdUI::updateCountdown() {
             lv_label_set_text(countdown_label, "GO!");
             lv_obj_set_style_text_color(countdown_label, lv_color_hex(0x00ff88), 0);  // Green
             lv_obj_align(countdown_label, LV_ALIGN_CENTER, 0, 0);
-#if ENABLE_AUDIO
-            if (_lastBeepValue != 0) {  // Only beep once for GO!
-                playCountdownBeep(1200, 600);  // Longer, higher-pitched beep for GO!
-                _lastBeepValue = 0;
-            }
-#endif
         } else {
             // Show number
             char buf[6];
@@ -1398,14 +1372,6 @@ void LcdUI::updateCountdown() {
             lv_label_set_text(countdown_label, buf);
             lv_obj_set_style_text_color(countdown_label, lv_color_hex(0xff7b00), 0);  // Orange
             lv_obj_align(countdown_label, LV_ALIGN_CENTER, 0, 0);
-            
-            // Play beep for this number (only once per number)
-            if (_lastBeepValue != expectedValue) {
-#if ENABLE_AUDIO
-                playCountdownBeep(800, 150);
-                _lastBeepValue = expectedValue;
-#endif
-            }
         }
     }
 }
@@ -1426,25 +1392,6 @@ void LcdUI::stopCountdown() {
     }
 }
 
-#if ENABLE_AUDIO
-void LcdUI::playCountdownBeep(int frequency, int durationMs) {
-    // Use simple blocking beep (similar to playLapBeep but with custom frequency/duration)
-    const int samples = (frequency * durationMs) / 1000;
-    const float period = 1000000.0 / frequency;  // Period in microseconds
-    
-    if (samples <= 0 || durationMs <= 0) return;
-    
-    hal_gpio_output(AUDIO_DAC_PIN);
-    unsigned long start = hal_micros();
-    for (int i = 0; i < samples; i++) {
-        // Generate square wave
-        int phase = (int)((hal_micros() - start) / (period / 2)) % 2;
-        hal_dac_write(AUDIO_DAC_PIN, phase ? 200 : 55);  // DAC range 0-255
-        hal_delay_us(period / 2);
-    }
-    hal_dac_write(AUDIO_DAC_PIN, 0);  // Silence
-}
-#endif
 
 // Finish methods
 void LcdUI::showFinish() {
@@ -1522,11 +1469,10 @@ void LcdUI::uiTick() {
         updateFinish();
     }
 
-    // Screen loads come from both tasks: swipes / button callbacks run inside
-    // this one (via lv_timer_handler), but standalone_mode::process() loads
-    // the grid at boot and the welcome dismissal from the other task. LVGL's
-    // _lv_inv_area() silently drops an invalidation that lands while a render
-    // is in progress, so the new screen's full-screen invalidate could be lost
+    // A screen can be loaded from inside this pass (swipes and button callbacks
+    // run in lv_timer_handler). LVGL's _lv_inv_area() silently drops an
+    // invalidation that lands while a render is in progress, so the new
+    // screen's full-screen invalidate could be lost
     // and the old screen's pixels left in the gaps (the timer buttons showing
     // through the empty quadrant of a 3-pilot grid). Re-invalidating the active
     // screen here, between LVGL passes, guarantees the whole frame is repainted.
@@ -1566,10 +1512,11 @@ void LcdUI::uiTick() {
 void LcdUI::uiTask(void* parameter) {
     LcdUI* ui = (LcdUI*)parameter;
     while (true) {
-        ui->uiTick();
-        // 5ms delay to prevent race conditions in LVGL (not thread-safe)
-        // Longer delay = more stable during rapid scrolling, still 200Hz update rate
-        vTaskDelay(pdMS_TO_TICKS(5));
+        {
+            std::lock_guard<std::mutex> lock(ui->mutex_);
+            ui->uiTick();
+        }
+        hal_delay_ms(5);  // one tick; the lock is free while this sleeps
     }
 }
 
@@ -1577,11 +1524,16 @@ void LcdUI::uiTask(void* parameter) {
 void LcdUI::updateScreenBrightness() {
     unsigned long now = hal_millis();
     unsigned long timeSinceTouch = now - _lastTouchTime;
+
+    if (_brightnessDirty && timeSinceTouch >= BRIGHTNESS_SAVE_DELAY) {
+        _brightnessDirty = false;
+        settings::setBrightness(_userBrightness);
+    }
     
     // Check if we should dim the screen
     if (!_screenDimmed && timeSinceTouch >= SCREEN_DIM_TIMEOUT) {
         // Time to dim
-        hal_pwm_write(g_lcd_backlight, SCREEN_DIM_BRIGHTNESS);
+        hal_pwm_write(LCD_BACKLIGHT, SCREEN_DIM_BRIGHTNESS);
         _screenDimmed = true;
         log_line("LCD: Screen dimmed (power save)");
     }
@@ -1609,41 +1561,7 @@ void LcdUI::setBrightness(uint8_t percent) {
     
     // Convert percentage (10-100%) to PWM value (25-255)
     uint8_t pwm_value = hal_map(percent, 10, 100, 25, 255);
-    hal_pwm_write(g_lcd_backlight, pwm_value);
-}
-
-// Load brightness from SPIFFS
-void LcdUI::loadBrightnessFromSPIFFS() {
-    char path[64];
-    spiffs_vfs_path("/brightness.txt", path, sizeof(path));
-    FILE* file = fopen(path, "r");
-    if (file) {
-        int value = 100;
-        if (fscanf(file, "%d", &value) == 1) {
-            _userBrightness = (uint8_t)value;
-        }
-        if (_userBrightness < 10 || _userBrightness > 100) {
-            _userBrightness = 100;
-        }
-        fclose(file);
-        log_fmt("LCD: Loaded brightness from SPIFFS: %d%%\n", _userBrightness);
-    } else {
-        _userBrightness = 100;
-        log_line("LCD: No saved brightness, using default 100%");
-    }
-}
-
-void LcdUI::saveBrightnessToSPIFFS() {
-    char path[64];
-    spiffs_vfs_path("/brightness.txt", path, sizeof(path));
-    FILE* file = fopen(path, "w");
-    if (file) {
-        fprintf(file, "%u\n", _userBrightness);
-        fclose(file);
-        log_fmt("LCD: Saved brightness to SPIFFS: %d%%\n", _userBrightness);
-    } else {
-        log_line("LCD: Failed to save brightness to SPIFFS");
-    }
+    hal_pwm_write(LCD_BACKLIGHT, pwm_value);
 }
 
 // Brightness slider event
@@ -1663,8 +1581,9 @@ void LcdUI::brightness_slider_event(lv_event_t* e) {
     // Apply brightness immediately
     _instance->setBrightness((uint8_t)value);
     
-    // Save to SPIFFS
-    _instance->saveBrightnessToSPIFFS();
+    // Saved by uiTick() once the finger rests: this event fires for every step of
+    // a drag, and each save is a flash write that stalls the whole board.
+    _instance->_brightnessDirty = true;
     
     // Reset dim timer (keep screen on while adjusting)
     _instance->_lastTouchTime = hal_millis();

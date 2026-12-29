@@ -1,5 +1,4 @@
 #include "battery_monitor.h"
-#include "config/config_globals.h"
 #include "hardware/battery_math.h"
 
 #include <cmath>
@@ -13,13 +12,13 @@ BatteryMonitor::BatteryMonitor() {
 void BatteryMonitor::begin() {
     // Initialize ADC for battery monitoring
     // Match PhobosLT's simple approach - just set pin as INPUT
-    hal_gpio_input(g_battery_adc_pin);
+    hal_gpio_input(BATTERY_ADC_PIN);
 
 #if defined(USB_DETECT_PIN)
     // Initialize USB detection pin (D+ line monitoring)
-    hal_gpio_input(g_usb_detect_pin);
+    hal_gpio_input(USB_DETECT_PIN);
     log_fmt("USB detection enabled on GPIO%d (connect D+ -> 100kΩ -> GPIO%d)\n",
-                  g_usb_detect_pin, g_usb_detect_pin);
+                  USB_DETECT_PIN, USB_DETECT_PIN);
 #endif
 }
 
@@ -34,7 +33,7 @@ float BatteryMonitor::readVoltage() {
     if (!initialized) {
         // Initialize with first readings
         for (int i = 0; i < BATTERY_SAMPLES; i++) {
-            int adc_value = hal_adc_read(g_battery_adc_pin);
+            int adc_value = hal_adc_read(BATTERY_ADC_PIN);
             if (adc_value >= 0 && adc_value <= 4095) {
                 measurements[i] = adc_value;
                 average_sum += adc_value;
@@ -45,7 +44,7 @@ float BatteryMonitor::readVoltage() {
     }
     
     // Read new value
-    int adc_value = hal_adc_read(g_battery_adc_pin);
+    int adc_value = hal_adc_read(BATTERY_ADC_PIN);
     if (adc_value < 0 || adc_value > 4095) {
         adc_value = 0;  // Invalid reading, use 0
     }
@@ -88,7 +87,7 @@ bool BatteryMonitor::isUSBConnected() {
 
     // Take multiple samples to filter out data pulses
     for (int i = 0; i < USB_DETECT_SAMPLES; i++) {
-        if (hal_gpio_read(g_usb_detect_pin) == 1) {
+        if (hal_gpio_read(USB_DETECT_PIN) == 1) {
             highCount++;
         }
         hal_delay_us(100);  // Small delay between samples to avoid catching same pulse

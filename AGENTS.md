@@ -21,6 +21,8 @@ not add back a second receiver path.
 | Task | Command |
 |---|---|
 | Host tests (required before any commit) | `pio test -e native` — under a second, no hardware |
+| Compatibility with the daughterboard firmware (run after touching `src/link` or `src/session`) | `test/compat/run.sh [path/to/starforge-legacy]` — a few seconds, no hardware |
+| Web server, page and thread safety (run after touching `src/web`, `src/session`, `src/settings` or `data/`) | `test/web/run.sh [path/to/starforge-legacy]` — under a minute, no hardware |
 | Build the firmware | `pio run -e esp32-s3-touch` |
 | Build the web filesystem image | `pio run -e esp32-s3-touch -t buildfs` |
 | Run the flash from the CLI | `esptool -p <port> -b 921600 write-flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 firmware.bin 0x290000 spiffs.bin` |
@@ -43,15 +45,19 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 | Path | What |
 |---|---|
 | `src/main.cpp`, `src/standalone_mode.cpp` | wiring and orchestration; `StandaloneMode` owns the LCD |
-| `src/session/session.*`, `lap_timer.h` | **the** state model: seats, pilot count (1-8, `user_prefs::pilotCount()`), race arm, thresholds, laps, RSSI trace |
+| `src/session/session.*`, `lap_timer.h` | **the** state model: seats, pilot count (1-8, `settings::pilotCount()`), race arm, thresholds, laps, RSSI trace |
 | `src/link/sf_link.*`, `frame.h`, `c5mk_proto.h`, `seat_health.h` | C5 link: framing, two wire protocols (sflink / C5MK), seat health |
 | `src/ui/lcd_ui.*` | LVGL touch UI: timer (boot page), grid, config (global settings), pilot screen, boot "How many pilots?" welcome; swipe chain **timer → grid → config** going left, back to the right with no wrap; a header strip (`addHeader`) on every screen — see `docs/LCD_UI.md` |
 | `tools/lcd_sim/` | host build of the real `lcd_ui.cpp` + LVGL: scripted taps/swipes, screenshots, `expect`/`waitfor` checks, golden frame hashes, pixel `diff` |
 | `src/web/web_server.*`, `web_api.h`, `web_json.h`, `race_export.h`, `json_writer.h`, `calibration.h` | HTTP server; the control API and its registry; response formatters |
+| `src/config/config.h` | everything a board or a build can change: pins, features, Wi-Fi AP, web server; product limits (seats, frequency range, countdowns) are in `limits.h` |
+| `src/settings/settings.*` | everything the board remembers across a reboot (NVS namespace `sfos`), one getter/setter pair each |
 | `src/config/bands.h` | the only band/channel table (A B E F R L + the HD row) |
-| `src/hardware/`, `src/settings/`, `src/platform/` | board peripherals, NVS settings/prefs, HAL/SPIFFS/httpd wrappers |
+| `src/hardware/`, `src/platform/` | board peripherals; HAL/NVS/SPIFFS/httpd wrappers |
 | `data/` | the web page (SPIFFS) — `index.html`, `app.js`, `style.css` |
 | `test/test_native/` | host tests (Unity) |
+| `test/web/` | the real web server on a PC socket: endpoints, thread sanitizer, the page in jsdom |
+| `test/compat/` | races the real `SfLink` + `Session` against the real starforge-legacy node code, on the host |
 | `docs/` | `QUICKSTART.md`, `WEB_API.md`, `LCD_UI.md`, `TESTING.md`, `TEST_AUDIT.md`, `RELEASING.md`, `DAUGHTERBOARD_PROTOCOL.md`, `C5_DAUGHTERBOARD.md`, `boards/`, `decisions/0001-session-layer.md` |
 
 ## The C5 link and on-host flashing
@@ -84,14 +90,24 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
   `api::Backend` and registers its POST routes from the same table. Responses
   are built by `web_json.h` / `race_export.h` formatters over a bounded
   `api::Writer` — an append that does not fit fails the request (500), it never
-  truncates.
+  truncates. `HttpRequest::stream()` runs a formatter through one shared 4 KB
+  buffer, so a long response (the export) needs no buffer of its own size.
 - **`SfLink` holds `mu_` for its whole `handleFrame` switch** — never call
   `send()` or `log_fmt` from inside it; both can block with the lock held and
   wedge every reader (symptom: task-watchdog backtrace in `Session::update` and
   `daughterboard lost (3001 ms)`). `Session` reads the link through **one**
   `snapshot()` at ~20 Hz, never field by field.
-- **`Session::seat()` copies under a spinlock** — the main loop writes the
-  seat array, the HTTP task reads it. Do not read `seats_` any other way.
+- **Seats, lap timers and the RSSI ring are shared by three tasks** (main loop,
+  HTTP, LCD). Every access in `session.cpp` holds a `Guard`; nothing that can
+  block (the link, the log, NVS) runs under it. A change to a saved setting also
+  holds `change_mu_`, so state, NVS and daughterboard get the same value.
+- **LVGL is not thread-safe.** `LcdUI::uiTask` holds `LcdUI::mutex()` for each
+  tick; anything else that touches the UI takes it first. UI callbacks already
+  run with it held.
+- **The tick is 100 Hz.** `vTaskDelay(pdMS_TO_TICKS(5))` is `vTaskDelay(0)` and
+  does not sleep. Use `hal_delay_ms()`, which rounds up.
+- **Generated `sdkconfig.<env>` files win over `sdkconfig.defaults`.** Delete them
+  after changing a default, or the change silently does nothing.
 
 ## Rules that came out of real failures
 
@@ -103,8 +119,8 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
   a middle dot renders as a missing-glyph box. `grep -cP "[^\x00-\x7F]"
   src/ui/lcd_ui.cpp` must be 0.
 - **Build tiles with `createElement`/`textContent`** — never `innerHTML +=` in an
-  update path (it leaks nodes and drops scroll position). The lap list still
-  assembles its rows with `innerHTML`; new code does not.
+  update path (it leaks nodes and drops scroll position). Keep it
+  that way.
 - **Bump `?v=` in `data/index.html` whenever `app.js` or `style.css` change** —
   and bump both together (`test_web_contract.cpp` asserts they match). The
   stylesheet and script are served `immutable` and `index.html` for 5 minutes,
@@ -112,7 +128,7 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 - **A list that grows must not move the page**: fixed `height` + `overflow-y`,
   not `max-height`.
 - **Inline `onclick` resolves against `window`**, so a class method needs a
-  global wrapper (`function setView(n){ window.raceTimer.setView(n) }`).
+  global wrapper (the "window handlers" section of `app.js`).
 - **Every `#if` on a misspelt macro is silently false.** Copy macro names from
   `config.h` rather than typing them.
 - **`snprintf` returns what it would have written**: never `len += snprintf(...)`
@@ -139,7 +155,7 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 1. Add the control to `data/index.html` (and its handler to `app.js`).
 2. Add a row to `api::kActions[]` in `src/web/web_api.h` — `handler`, `action`,
    `method`, `path`, `summary`.
-3. Serve it: a branch in `api::dispatch()` for a POST, or a formatter in
+3. Serve it: a handler in `detail::kHandlers[]` for a POST, or a formatter in
    `web_json.h` for a read. Add a `Backend` method if it needs firmware state.
 4. `pio test -e native`: `test_web_contract.cpp` fails if a handler in the page
    has no row, or the page calls an `/api/` path that is not registered (both
@@ -155,8 +171,8 @@ two views disagree. The pattern:
    100 ms pass repaints only on change.
 2. A `set*Callback()` on `LcdUI` (`src/ui/lcd_ui.h`) and a lambda in
    `StandaloneMode` (`src/standalone_mode.cpp`) that writes `Session` /
-   `user_prefs` — never a private LcdUI-only copy of the state.
-3. Expose it: `Session`/`user_prefs` → `/api/status` (or a POST endpoint) so the
+   `settings::` — never a private LcdUI-only copy of the state.
+3. Expose it: `Session`/`settings::` → `/api/status` (or a POST endpoint) so the
    web page shows it, plus the reverse feed in the 100 ms pass
    (`updateThreshold`, `updateAskPilots`, `updateCountdownSeconds`, …).
 4. Drive it in `tools/lcd_sim/`: add script lines to `scripts/selfcheck.txt`

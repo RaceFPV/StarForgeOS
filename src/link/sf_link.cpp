@@ -26,6 +26,7 @@ constexpr uint32_t C5MK_HEARTBEAT_MS = 1000;
 constexpr uint32_t C5MK_P_RETRY_MS = 350;
 constexpr uint32_t C5MK_SF_DEFER_MS = 150;
 constexpr uint32_t LOSS_TIMEOUT_MS = 3000;
+constexpr uint8_t kSeats = cfg::kMaxSeats;
 
 // Raceband R1..R8, from config/bands.h.
 const uint16_t* const kDefaultFreqs = sf::kBandTable[sf::kBandR];
@@ -46,7 +47,7 @@ void SfLink::begin() {
   started_ = true;
   sflink_global::setInstance(this);
 
-  for (uint8_t i = 0; i < 8; ++i) {
+  for (uint8_t i = 0; i < kSeats; ++i) {
     c5mk_smoothers_[i].reset();
     c5mk_detectors_[i].reset(true);
   }
@@ -80,25 +81,23 @@ void SfLink::begin() {
 }
 
 void SfLink::poll() {
-  const uint32_t now = now_ms();
-
+  uint32_t now;
   bool connected;
   uint8_t transport;
-  uint32_t last_rx;
   bool scan_dirty = false;
   bool gain_dirty = false;
   bool retry_p = false;
   bool adopt_deferred = false;
   c5mk::StatusMsg deferred_msg;
-  uint16_t table[8] = {};
-  uint8_t active = 8;
+  uint16_t table[kSeats] = {};
+  uint8_t active = kSeats;
   uint8_t target_gain = c5mk::kDefaultGain;
 
   {
     std::lock_guard<std::recursive_mutex> lock(mu_);
+    now = now_ms();
     connected = st_.connected;
     transport = st_.transport;
-    last_rx = st_.last_rx_ms;
     if (!connected && c5mk_have_deferred_ &&
         static_cast<int32_t>(now - c5mk_defer_until_ms_) >= 0) {
       adopt_deferred = true;
@@ -111,7 +110,7 @@ void SfLink::poll() {
       retry_p = c5mk_awaiting_scan_ack_ &&
                 (now - c5mk_last_p_ms_ >= C5MK_P_RETRY_MS);
       if (scan_dirty || retry_p) {
-        for (uint8_t i = 0; i < 8; ++i) {
+        for (uint8_t i = 0; i < kSeats; ++i) {
           table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
         }
         active = active_seats_;
@@ -165,19 +164,35 @@ void SfLink::poll() {
     }
   }
 
-  if (now - last_rx > LOSS_TIMEOUT_MS) {
+  // Read the clock and last_rx_ms under the same lock. The RX task stamps
+  // last_rx_ms from its own core: against a `now` taken earlier it can be a
+  // millisecond in the future, and the unsigned difference then read as 49 days
+  // of silence - a spurious "lost", which costs every pilot their lap baseline.
+  uint32_t silent_ms = 0;
+  {
     std::lock_guard<std::recursive_mutex> lock(mu_);
-    if (st_.connected) {
-      st_.connected = false;
-      st_.transport = SfLinkStatus::TRANSPORT_NONE;
-      c5mk_awaiting_scan_ack_ = false;
-      c5mk_scan_dirty_ = false;
-      c5mk_gain_dirty_ = false;
-      c5mk_have_deferred_ = false;
-      for (uint8_t i = 0; i < 8; ++i) level_[i] = 1;
-      log_fmt("daughterboard lost (%u ms without a frame)\n", now - last_rx);
-    }
+    if (!st_.connected) return;
+    silent_ms = sflink::silentMs(now_ms(), st_.last_rx_ms);
+    if (silent_ms <= LOSS_TIMEOUT_MS) return;
+    st_.connected = false;
+    st_.transport = SfLinkStatus::TRANSPORT_NONE;
+    c5mk_awaiting_scan_ack_ = false;
+    c5mk_scan_dirty_ = false;
+    c5mk_gain_dirty_ = false;
+    c5mk_have_deferred_ = false;
+    for (uint8_t i = 0; i < kSeats; ++i) level_[i] = 1;
   }
+  log_fmt("daughterboard lost (%u ms without a frame)\n", (unsigned)silent_ms);
+}
+
+bool SfLink::connected() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return st_.connected;
+}
+
+bool SfLink::isC5mk() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return st_.transport == SfLinkStatus::TRANSPORT_C5MK;
 }
 
 SfLinkStatus SfLink::status() const {
@@ -221,15 +236,15 @@ bool SfLink::sendC5mkGain(uint8_t gain) {
 }
 
 bool SfLink::sendC5mkScanList(const uint16_t* mhz, uint8_t count) {
-  if (!mhz || count == 0 || count > 8) return false;
-  uint16_t full[8] = {};
+  if (!mhz || count == 0 || count > kSeats) return false;
+  uint16_t full[kSeats] = {};
   uint8_t mask = 0;
   for (uint8_t i = 0; i < count; ++i) {
     full[i] = mhz[i];
     if (full[i] != 0) mask |= static_cast<uint8_t>(1u << i);
   }
   char buf[80];
-  const size_t n = c5mk::encodeScanList(full, 8, buf, sizeof(buf));
+  const size_t n = c5mk::encodeScanList(full, kSeats, buf, sizeof(buf));
   if (n == 0) return false;
   {
     std::lock_guard<std::recursive_mutex> lk(mu_);
@@ -254,7 +269,7 @@ bool SfLink::sendHello() { return send(sflink::T_HELLO, nullptr, 0); }
 
 void SfLink::setActiveSeatCount(uint8_t n) {
   if (n < 1) n = 1;
-  if (n > 8) n = 8;
+  if (n > kSeats) n = kSeats;
   std::lock_guard<std::recursive_mutex> lk(mu_);
   active_seats_ = n;
 }
@@ -265,7 +280,7 @@ uint8_t SfLink::activeSeatCount() const {
 }
 
 bool SfLink::pushSeatTable() {
-  uint16_t table[8];
+  uint16_t table[kSeats];
   uint8_t active;
   uint8_t transport;
   {
@@ -276,7 +291,7 @@ bool SfLink::pushSeatTable() {
     // Active seats get their remembered frequency (Raceband default when it
     // was never set); the unused tail goes out as 0, which the node treats as
     // "off" - its sampler skips a seat with no frequency without hopping to it.
-    for (uint8_t i = 0; i < 8; ++i) {
+    for (uint8_t i = 0; i < kSeats; ++i) {
       if (i >= active) {
         table[i] = 0;
       } else {
@@ -295,10 +310,10 @@ bool SfLink::pushSeatTable() {
   // tail off (0 disables a seat and stops the sampler hopping it), then tell
   // the node N seats are in play - its level report and HELLO_ACK stop
   // advertising the disabled tail as well.
-  uint8_t p[1 + 8 * 2];
-  uint8_t len = sflink::setSeatsPayload(p, sizeof(p), table, 8);
+  uint8_t p[1 + kSeats * 2];
+  uint8_t len = sflink::setSeatsPayload(p, sizeof(p), table, kSeats);
   bool ok = len && send(sflink::T_SET_SEATS, p, len);
-  if (active < 8) {
+  if (active < kSeats) {
     len = sflink::setSeatsPayload(p, sizeof(p), table, active);
     ok = (len && send(sflink::T_SET_SEATS, p, len)) || ok;
   }
@@ -306,16 +321,16 @@ bool SfLink::pushSeatTable() {
 }
 
 bool SfLink::setFrequency(uint8_t seat, uint16_t mhz) {
-  if (seat >= 8) return false;
+  if (seat >= kSeats) return false;
 
   uint8_t transport;
-  uint8_t active = 8;
-  uint16_t table[8] = {};
+  uint8_t active = kSeats;
+  uint16_t table[kSeats] = {};
   {
     std::lock_guard<std::recursive_mutex> lk(mu_);
     transport = st_.transport;
     if (transport == SfLinkStatus::TRANSPORT_C5MK) {
-      for (uint8_t i = 0; i < 8; ++i) {
+      for (uint8_t i = 0; i < kSeats; ++i) {
         table[i] = mhz_[i] ? mhz_[i] : kDefaultFreqs[i];
       }
       table[seat] = mhz;
@@ -350,7 +365,7 @@ bool SfLink::setThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
       enter_ = enter;
       exit_ = exit;
     }
-    if (seat < 8) {
+    if (seat < kSeats) {
       c5mk_detectors_[seat].setThresholds(enter, exit);
     }
   }
@@ -363,57 +378,14 @@ bool SfLink::setThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
   return len && send(sflink::T_SET_THRESHOLDS, p, len);
 }
 
-bool SfLink::arm() {
-  uint8_t transport;
-  {
+bool SfLink::setArmed(bool on) {
+  if (isC5mk()) {
+    // Pass detection runs on this side: just drop any half-finished crossing.
     std::lock_guard<std::recursive_mutex> lk(mu_);
-    transport = st_.transport;
-    if (transport == SfLinkStatus::TRANSPORT_C5MK) {
-      for (uint8_t i = 0; i < 8; ++i) c5mk_detectors_[i].clearCrossing();
-    }
+    for (uint8_t i = 0; i < kSeats; ++i) c5mk_detectors_[i].clearCrossing();
+    return true;
   }
-  if (transport == SfLinkStatus::TRANSPORT_C5MK) return true;
-  return send(sflink::T_ARM, nullptr, 0);
-}
-
-bool SfLink::disarm() {
-  uint8_t transport;
-  {
-    std::lock_guard<std::recursive_mutex> lk(mu_);
-    transport = st_.transport;
-    if (transport == SfLinkStatus::TRANSPORT_C5MK) {
-      for (uint8_t i = 0; i < 8; ++i) c5mk_detectors_[i].clearCrossing();
-    }
-  }
-  if (transport == SfLinkStatus::TRANSPORT_C5MK) return true;
-  return send(sflink::T_DISARM, nullptr, 0);
-}
-
-bool SfLink::timeSync(uint32_t host_us) {
-  uint8_t transport;
-  {
-    std::lock_guard<std::recursive_mutex> lk(mu_);
-    transport = st_.transport;
-  }
-  if (transport == SfLinkStatus::TRANSPORT_C5MK) return true;
-  uint8_t p[4];
-  const uint8_t len = sflink::timeSyncPayload(p, sizeof(p), host_us);
-  return len && send(sflink::T_TIME_SYNC, p, len);
-}
-
-void SfLink::describe(char* out, unsigned cap) const {
-  const SfLinkStatus s = status();
-  if (!out || !cap) return;
-  if (!s.connected) {
-    std::snprintf(out, cap, "RF board: not found");
-    return;
-  }
-  const char* pair = (s.link_pair == sflink::LINK_PAIR_STANDARD) ? "GPIO11-12"
-                     : (s.link_pair == sflink::LINK_PAIR_LEGACY) ? "GPIO23-24"
-                                                                 : "GPIO4-5";
-  const char* proto = (s.transport == SfLinkStatus::TRANSPORT_C5MK) ? " c5mk" : "";
-  std::snprintf(out, cap, "RF board: C5 %u.%u.%u%s / %u seats / %s", s.fw_major,
-                s.fw_minor, s.fw_patch, proto, s.seats_active, pair);
+  return send(on ? sflink::T_ARM : sflink::T_DISARM, nullptr, 0);
 }
 
 void SfLink::rxTask(void* arg) {
@@ -550,9 +522,9 @@ void SfLink::handleC5mkStatus(const c5mk::StatusMsg& msg) {
         st_.seats_max = c5mk::kMaxSlots;
         if (!was) {
           // C5MK boots with 0 programmed slots until P arrives; report 8 seats
-          // immediately so ReceiverRouter/Session brings up the full 8-seat grid.
+          // immediately so Session brings up the full 8-seat grid.
           st_.seats_active = c5mk_want_mask_ ? c5mk::popcount8(c5mk_want_mask_) : 8;
-          for (uint8_t i = 0; i < 8; ++i) {
+          for (uint8_t i = 0; i < kSeats; ++i) {
             c5mk_smoothers_[i].reset();
             c5mk_detectors_[i].reset(true);
             if (enter_ != 0) c5mk_detectors_[i].setThresholds(enter_, exit_);
@@ -566,6 +538,11 @@ void SfLink::handleC5mkStatus(const c5mk::StatusMsg& msg) {
         } else if (was && std::strcmp(msg.state, "ERR_FREQ") == 0 &&
                    c5mk_want_mask_ != 0 && !c5mk_awaiting_scan_ack_) {
           // C5MK rebooted mid-session and cleared its scan list - re-push P.
+          // Its clock started over too, so a pass in progress is void.
+          if (!c5mk_scan_dirty_) {
+            ++node_boots_;
+            for (auto& d : c5mk_detectors_) d.reset(true);
+          }
           c5mk_scan_dirty_ = true;
         }
         if (msg.gain >= 0 && msg.gain != c5mk_target_gain_) {
@@ -604,7 +581,7 @@ void SfLink::handleC5mkScan(const c5mk::ScanRecord& rec) {
 
   st_.seats_active = rec.mask ? c5mk::popcount8(rec.mask) : 8;
 
-  for (uint8_t i = 0; i < 8; ++i) {
+  for (uint8_t i = 0; i < kSeats; ++i) {
     if (!(rec.mask & (1u << i))) {
       level_[i] = 1;
       continue;
@@ -644,44 +621,10 @@ void SfLink::handleC5mkSingle(const c5mk::SingleSample& sample) {
   }
 }
 
-uint8_t SfLink::level(uint8_t seat) const {
-  if (seat >= 8) return 0;
-  std::lock_guard<std::recursive_mutex> lk(mu_);
-  return level_[seat];
-}
-
-uint16_t SfLink::laps(uint8_t seat) const {
-  if (seat >= 8) return 0;
-  std::lock_guard<std::recursive_mutex> lk(mu_);
-  return laps_[seat];
-}
-
-uint8_t SfLink::peak(uint8_t seat) const {
-  if (seat >= 8) return 0;
-  std::lock_guard<std::recursive_mutex> lk(mu_);
-  return peak_[seat];
-}
-
-uint32_t SfLink::lastPassMs(uint8_t seat) const {
-  if (seat >= 8) return 0;
-  std::lock_guard<std::recursive_mutex> lk(mu_);
-  return pass_ms_[seat];
-}
-
 uint16_t SfLink::seatMHz(uint8_t seat) const {
-  if (seat >= 8) return 0;
+  if (seat >= kSeats) return 0;
   std::lock_guard<std::recursive_mutex> lk(mu_);
   return mhz_[seat];
-}
-
-uint8_t SfLink::enterThreshold() const {
-  std::lock_guard<std::recursive_mutex> lk(mu_);
-  return enter_;
-}
-
-uint8_t SfLink::exitThreshold() const {
-  std::lock_guard<std::recursive_mutex> lk(mu_);
-  return exit_;
 }
 
 void SfLink::snapshot(SfLinkSnapshot& out) const {
@@ -695,9 +638,10 @@ void SfLink::snapshot(SfLinkSnapshot& out) const {
   out.seats_active = st_.seats_active;
   out.seats_max = st_.seats_max;
   out.link_pair = st_.link_pair;
+  out.node_boots = node_boots_;
   out.enter = enter_;
   out.exit = exit_;
-  for (uint8_t i = 0; i < 8; ++i) {
+  for (uint8_t i = 0; i < kSeats; ++i) {
     out.level[i] = level_[i];
     out.laps[i] = laps_[i];
     out.peak[i] = peak_[i];

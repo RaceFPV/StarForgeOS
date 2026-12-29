@@ -63,3 +63,4 @@ secrets.h
 credentials.h
 config_local.h
 
+node_modules/

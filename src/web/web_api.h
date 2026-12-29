@@ -2,10 +2,8 @@
 //
 // One action per control the page offers. `kActions` is the registry: the
 // page's onclick/onchange handlers resolve to an ActionDef here, and each
-// ActionDef with a path is served either by dispatch() (POST controls, plus
-// the two small GET state reads /api/audio and /api/view) or by the formatters
-// in web_json.h (the response-sized reads). Two host tests keep the halves
-// honest:
+// ActionDef with a path is served either by dispatch() (POST controls) or by the
+// formatters in web_json.h (the reads). Two host tests keep the halves honest:
 //
 //   test/test_native/test_web_contract.cpp  walks data/index.html + app.js and
 //       fails when a control has no API entry, or the page calls an /api/ path
@@ -22,6 +20,7 @@
 #include <string>
 
 #include "config/bands.h"
+#include "config/limits.h"
 #include "config/settings_rules.h"
 #include "web/calibration.h"
 #include "web/json_writer.h"
@@ -29,11 +28,6 @@
 namespace api {
 
 enum class Method : uint8_t { Get = 0, Post = 1 };
-
-// The range the C5 node accepts for one seat (T_SET_FREQ). Wider than the
-// RX5808-era 5645..5945 window because LowRace starts at 5362.
-inline constexpr int kSeatFreqMin = 5000;
-inline constexpr int kSeatFreqMax = 6000;
 
 // --- form-encoded parameters ------------------------------------------------
 
@@ -312,340 +306,276 @@ class Backend {
   virtual bool setCountdownSeconds(uint8_t seconds) = 0;
 };
 
+// --- actions ----------------------------------------------------------------
+// One function per POST action. A reply is `Reply r("status_word")`, the fields,
+// and `return r.done()`; a refusal is `return fail(400, "code")`.
+
 namespace detail {
 
-inline Response errorResponse(int status, const char* code) {
+inline Response fail(int status, const char* code) {
   Response r;
-  r.status = status;
   char buf[96];
   Writer w(buf, sizeof(buf));
-  w.ch('{');
+  w.obj();
   w.kv("error", code);
   w.ch('}');
+  r.status = status;
   r.body = w.c_str();
   return r;
 }
 
-inline Response okResponse(const Writer& w) {
-  Response r;
-  if (!w.ok()) {
-    r.status = 500;
-    r.body = "{\"error\":\"response_too_large\"}";
+class Reply {
+ public:
+  explicit Reply(const char* status) : w(buf_, sizeof(buf_)) {
+    w.obj();
+    if (status) w.kv("status", status);
+  }
+  Response done() {
+    w.ch('}');
+    if (!w.ok()) return fail(500, "response_too_large");
+    Response r;
+    r.status = 200;
+    r.body = w.c_str();
     return r;
   }
-  r.status = 200;
-  r.body = w.c_str();
-  return r;
+
+ private:
+  char buf_[224];
+
+ public:
+  Writer w;
+};
+
+inline Response startRace(const Params&, Backend& b) {
+  b.startRace();
+  return Reply("race_started").done();
 }
+
+inline Response stopRace(const Params&, Backend& b) {
+  b.stopRace();
+  return Reply("race_stopped").done();
+}
+
+inline Response clearLaps(const Params&, Backend& b) {
+  b.clearLaps();
+  return Reply("laps_cleared").done();
+}
+
+inline bool getSeat(const Params& p, long* seat) {
+  return p.getInt("seat", 0, cfg::kMaxSeats - 1, seat);
+}
+
+// A valid frequency the link could not deliver is a link problem, not a bad
+// parameter: 409, for the selected pilot and for an explicit seat alike.
+inline Response setFrequency(const Params& p, Backend& b) {
+  long mhz = 0;
+  if (!p.has("frequency")) return fail(400, "missing_frequency");
+  if (!p.getInt("frequency", cfg::kSeatFreqMin, cfg::kSeatFreqMax, &mhz)) {
+    return fail(400, "invalid_frequency");
+  }
+  if (!b.setFrequency(static_cast<uint16_t>(mhz))) return fail(409, "link_not_c5");
+  Reply r("frequency_set");
+  r.w.kvInt("frequency", mhz);
+  return r.done();
+}
+
+inline Response setSeatFrequency(const Params& p, Backend& b) {
+  long seat = -1;
+  long mhz = 0;
+  if (!p.has("seat") || !p.has("frequency")) return fail(400, "missing_seat_or_frequency");
+  if (!getSeat(p, &seat)) return fail(400, "invalid_seat");
+  if (!p.getInt("frequency", cfg::kSeatFreqMin, cfg::kSeatFreqMax, &mhz)) {
+    return fail(400, "invalid_frequency");
+  }
+  if (!b.setSeatFrequency(static_cast<uint8_t>(seat), static_cast<uint16_t>(mhz))) {
+    return fail(409, "link_not_c5");
+  }
+  Reply r("seat_frequency_set");
+  r.w.kvInt("seat", seat);
+  r.w.kvInt("frequency", mhz);
+  return r.done();
+}
+
+// seat=N makes the request that pilot's own override instead of the global
+// pair; clear=1 (with seat) drops the override so the seat follows the global
+// pair again.
+inline Response setThreshold(const Params& p, Backend& b) {
+  long seat = -1;
+  if (p.has("seat") && !getSeat(p, &seat)) return fail(400, "invalid_seat");
+  const uint8_t seat8 = static_cast<uint8_t>(seat);
+  bool clear = false;
+  if (p.has("clear") && !p.getFlag("clear", &clear)) return fail(400, "invalid_clear");
+
+  bool pushed = false;
+  if (seat >= 0 && clear) {
+    if (!b.setSeatThresholds(seat8, 0, 0, &pushed)) return fail(409, "seat_not_active");
+    Reply r("seat_threshold_cleared");
+    r.w.kvInt("seat", seat);
+    r.w.kvBool("override", false);
+    r.w.kvBool("pushed", pushed);
+    return r.done();
+  }
+
+  long enter = 0;
+  long exit = 0;
+  bool single = false;
+  if (p.has("enter_rssi") && p.has("exit_rssi")) {
+    // Raw pair, kept for scripts and experiments (the UI never sends it).
+    if (!p.getInt("enter_rssi", 0, 255, &enter) || !p.getInt("exit_rssi", 0, 255, &exit)) {
+      return fail(400, "invalid_threshold");
+    }
+  } else if (p.has("threshold")) {
+    // The setting as the user sees it: ONE number, ENTER = threshold and
+    // EXIT = threshold - kExitGap (the gap calibration derives as well).
+    long t = 0;
+    if (!p.getInt("threshold", 0, 255, &t)) return fail(400, "invalid_threshold");
+    const sf::StoredThresholds pair = sf::thresholdsFromEnter(static_cast<uint8_t>(t));
+    enter = pair.enter;
+    exit = pair.exit;
+    single = true;
+  } else {
+    return fail(400, "missing_threshold");
+  }
+  if (enter <= exit) return fail(400, "invalid_threshold");  // no hysteresis at all
+
+  const uint8_t enter8 = static_cast<uint8_t>(enter);
+  const uint8_t exit8 = static_cast<uint8_t>(exit);
+  if (seat >= 0) {
+    if (!b.setSeatThresholds(seat8, enter8, exit8, &pushed)) return fail(409, "seat_not_active");
+  } else {
+    b.setThresholds(enter8, exit8, &pushed);
+  }
+  Reply r(seat >= 0 ? "seat_threshold_set" : "threshold_set");
+  if (seat >= 0) {
+    r.w.kvInt("seat", seat);
+    r.w.kvBool("override", true);
+  }
+  if (single) r.w.kvInt("threshold", enter);
+  r.w.kvInt("enter_rssi", enter);
+  r.w.kvInt("exit_rssi", exit);
+  r.w.kvBool("pushed", pushed);
+  return r.done();
+}
+
+inline Response calibrate(const Params&, Backend& b) {
+  if (b.seatCount() == 0) return fail(409, "no_seats");
+  uint8_t floor_rssi = 0;
+  sf::ThresholdPair pair;
+  if (!b.calibrate(&floor_rssi, &pair)) return fail(500, "calibration_failed");
+  Reply r("calibrated");
+  r.w.kvUInt("floor_rssi", floor_rssi);
+  r.w.kvInt("enter_rssi", pair.enter);
+  r.w.kvInt("exit_rssi", pair.exit);
+  if (pair.floor_high) r.w.kv("warning", "floor_high");
+  return r.done();
+}
+
+inline Response selectSeat(const Params& p, Backend& b) {
+  long seat = -1;
+  if (!getSeat(p, &seat) || seat >= b.seatCount()) return fail(400, "invalid_seat");
+  if (!b.selectSeat(static_cast<uint8_t>(seat))) return fail(503, "no_session");
+  Reply r(nullptr);
+  r.w.kvInt("selected_seat", seat);
+  return r.done();
+}
+
+inline Response setAudio(const Params& p, Backend& b) {
+  bool on = false;
+  if (!p.has("enabled")) return fail(400, "missing_enabled");
+  if (!p.getFlag("enabled", &on)) return fail(400, "invalid_enabled");
+  b.setAudioEnabled(on);
+  Reply r("audio_set");
+  r.w.kvBool("enabled", b.audioEnabled());
+  return r.done();
+}
+
+inline Response testAudio(const Params&, Backend& b) {
+  Reply r("audio_test");
+  r.w.kvBool("played", b.testAudio());
+  return r.done();
+}
+
+inline Response setView(const Params& p, Backend& b) {
+  const char* v = p.getString("view");
+  if (!v) return fail(400, "missing_view");
+  if (std::strcmp(v, "pilots") != 0 && std::strcmp(v, "timer") != 0) {
+    return fail(400, "invalid_view");
+  }
+  if (!b.setView(v)) return fail(500, "view_not_saved");
+  Reply r("view_set");
+  r.w.kv("view", b.view() ? b.view() : "pilots");
+  return r.done();
+}
+
+inline Response setPilots(const Params& p, Backend& b) {
+  const bool has_count = p.has("pilots");
+  const bool has_ask = p.has("ask");
+  long n = 0;
+  bool ask = true;
+  // Validate both before applying either, so a bad "ask" cannot leave a
+  // half-applied count behind.
+  if (!has_count && !has_ask) return fail(400, "missing_pilots");
+  if (has_count && !p.getInt("pilots", 1, cfg::kMaxSeats, &n)) return fail(400, "invalid_pilots");
+  if (has_ask && !p.getFlag("ask", &ask)) return fail(400, "invalid_ask");
+  if (has_count && !b.setPilotCount(static_cast<uint8_t>(n))) return fail(500, "pilots_not_saved");
+  if (has_ask && !b.setPilotsAsk(ask)) return fail(500, "pilots_ask_not_saved");
+  Reply r("pilots_set");
+  r.w.kvUInt("pilots", b.seatCount());
+  r.w.kvBool("ask", b.pilotsAsk());
+  return r.done();
+}
+
+inline Response setCountdown(const Params& p, Backend& b) {
+  long s = 0;
+  if (!p.has("seconds")) return fail(400, "missing_seconds");
+  if (!p.getInt("seconds", 0, 255, &s) || !cfg::isCountdown(static_cast<uint8_t>(s))) {
+    return fail(400, "invalid_countdown");
+  }
+  if (!b.setCountdownSeconds(static_cast<uint8_t>(s))) return fail(500, "countdown_not_saved");
+  Reply r("countdown_set");
+  r.w.kvUInt("seconds", b.countdownSeconds());
+  return r.done();
+}
+
+struct Handler {
+  const char* action;  // ActionDef::action
+  Response (*run)(const Params&, Backend&);
+};
+
+inline constexpr Handler kHandlers[] = {
+    {"start_race", startRace},
+    {"stop_race", stopRace},
+    {"clear_laps", clearLaps},
+    {"set_frequency", setFrequency},
+    {"set_seat_frequency", setSeatFrequency},
+    {"set_threshold", setThreshold},
+    {"calibrate", calibrate},
+    {"select_seat", selectSeat},
+    {"audio_set", setAudio},
+    {"audio_test", testAudio},
+    {"view_set", setView},
+    {"pilots_set", setPilots},
+    {"countdown_set", setCountdown},
+};
 
 }  // namespace detail
 
-// Serves every POST action in the registry, plus GET /api/audio and
-// GET /api/view. Bodies that need a response-sized buffer (status, laps,
-// seat_laps, RSSI history, channels, export) are built by web_json.h instead.
+// Serves every POST action in the registry. The reads are built by the
+// formatters in web_json.h, never here.
 inline Response dispatch(const Request& req, Backend& backend) {
   const char* path = req.path ? req.path : "";
-  const bool post = req.method == Method::Post;
-
   // A registered path answers 405 to the wrong verb; an unregistered one 404.
-  if (!findAnyActionByPath(path)) return detail::errorResponse(404, "not_found");
-  if (!findActionByPath(req.method, path)) return detail::errorResponse(405, "method_not_allowed");
+  if (!findAnyActionByPath(path)) return detail::fail(404, "not_found");
+  const ActionDef* action = findActionByPath(req.method, path);
+  if (!action) return detail::fail(405, "method_not_allowed");
 
   Params p;
   p.parse(req.body);   // body first, so a form field beats a duplicate in the query
   p.parse(req.query);
-
-  char buf[224];
-  Writer w(buf, sizeof(buf));
-
-  if (!std::strcmp(path, "/api/start_race")) {
-    backend.startRace();
-    w.ch('{');
-    w.kv("status", "race_started");
-    w.ch('}');
-    return detail::okResponse(w);
+  for (const detail::Handler& h : detail::kHandlers) {
+    if (!std::strcmp(h.action, action->action)) return h.run(p, backend);
   }
-
-  if (!std::strcmp(path, "/api/stop_race")) {
-    backend.stopRace();
-    w.ch('{');
-    w.kv("status", "race_stopped");
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/clear_laps")) {
-    backend.clearLaps();
-    w.ch('{');
-    w.kv("status", "laps_cleared");
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/set_frequency")) {
-    if (!p.has("frequency")) return detail::errorResponse(400, "missing_frequency");
-    long mhz = 0;
-    if (!p.getInt("frequency", kSeatFreqMin, kSeatFreqMax, &mhz)) {
-      return detail::errorResponse(400, "invalid_frequency");
-    }
-    // A valid frequency the link could not deliver is a link problem, not a
-    // bad parameter: the same 409 the seat variant answers.
-    if (!backend.setFrequency(static_cast<uint16_t>(mhz))) {
-      return detail::errorResponse(409, "link_not_c5");
-    }
-    w.ch('{');
-    w.kv("status", "frequency_set");
-    w.ch(',');
-    w.kvInt("frequency", mhz);
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/set_seat_frequency")) {
-    if (!p.has("seat") || !p.has("frequency")) {
-      return detail::errorResponse(400, "missing_seat_or_frequency");
-    }
-    long seat = -1;
-    long mhz = 0;
-    if (!p.getInt("seat", 0, 7, &seat)) return detail::errorResponse(400, "invalid_seat");
-    if (!p.getInt("frequency", kSeatFreqMin, kSeatFreqMax, &mhz)) {
-      return detail::errorResponse(400, "invalid_frequency");
-    }
-    if (!backend.setSeatFrequency(static_cast<uint8_t>(seat), static_cast<uint16_t>(mhz))) {
-      return detail::errorResponse(409, "link_not_c5");
-    }
-    w.ch('{');
-    w.kv("status", "seat_frequency_set");
-    w.ch(',');
-    w.kvInt("seat", seat);
-    w.ch(',');
-    w.kvInt("frequency", mhz);
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/set_threshold")) {
-    // seat=N makes the request that pilot's own override instead of the
-    // global pair; clear=1 (with seat) drops the override so the seat follows
-    // the global pair again.
-    long seat = -1;
-    if (p.has("seat") && !p.getInt("seat", 0, 7, &seat)) {
-      return detail::errorResponse(400, "invalid_seat");
-    }
-    bool clear = false;
-    if (p.has("clear") && !p.getFlag("clear", &clear)) {
-      return detail::errorResponse(400, "invalid_clear");
-    }
-    if (seat >= 0 && clear) {
-      bool pushed = false;
-      if (!backend.setSeatThresholds(static_cast<uint8_t>(seat), 0, 0, &pushed)) {
-        return detail::errorResponse(409, "seat_not_active");
-      }
-      w.ch('{');
-      w.kv("status", "seat_threshold_cleared");
-      w.ch(',');
-      w.kvInt("seat", seat);
-      w.ch(',');
-      w.kvBool("override", false);
-      w.ch(',');
-      w.kvBool("pushed", pushed);
-      w.ch('}');
-      return detail::okResponse(w);
-    }
-    long enter = 0;
-    long exit = 0;
-    bool single = false;
-    if (p.has("enter_rssi") && p.has("exit_rssi")) {
-      // Raw pair, kept for scripts and experiments (the UI never sends it).
-      if (!p.getInt("enter_rssi", 0, 255, &enter) || !p.getInt("exit_rssi", 0, 255, &exit) ||
-          enter <= exit) {
-        return detail::errorResponse(400, "invalid_threshold");
-      }
-    } else if (p.has("threshold")) {
-      // The setting as the user sees it: ONE number, ENTER = threshold and
-      // EXIT = threshold - kExitGap (the gap calibration derives as well).
-      // Anything that would leave enter == exit (threshold 0) is refused.
-      long t = 0;
-      if (!p.getInt("threshold", 0, 255, &t)) {
-        return detail::errorResponse(400, "invalid_threshold");
-      }
-      const sf::StoredThresholds pair = sf::thresholdsFromEnter(static_cast<uint8_t>(t));
-      enter = pair.enter;
-      exit = pair.exit;
-      if (enter <= exit) {
-        return detail::errorResponse(400, "invalid_threshold");
-      }
-      single = true;
-    } else {
-      return detail::errorResponse(400, "missing_threshold");
-    }
-    bool pushed = false;
-    if (seat >= 0) {
-      if (!backend.setSeatThresholds(static_cast<uint8_t>(seat), static_cast<uint8_t>(enter),
-                                     static_cast<uint8_t>(exit), &pushed)) {
-        return detail::errorResponse(409, "seat_not_active");
-      }
-      w.ch('{');
-      w.kv("status", "seat_threshold_set");
-      w.ch(',');
-      w.kvInt("seat", seat);
-      w.ch(',');
-      w.kvBool("override", true);
-      if (single) {
-        w.ch(',');
-        w.kvInt("threshold", enter);
-      }
-      w.ch(',');
-      w.kvInt("enter_rssi", enter);
-      w.ch(',');
-      w.kvInt("exit_rssi", exit);
-      w.ch(',');
-      w.kvBool("pushed", pushed);
-      w.ch('}');
-      return detail::okResponse(w);
-    }
-    backend.setThresholds(static_cast<uint8_t>(enter), static_cast<uint8_t>(exit), &pushed);
-    w.ch('{');
-    w.kv("status", "threshold_set");
-    if (single) {
-      w.ch(',');
-      w.kvInt("threshold", enter);
-    }
-    w.ch(',');
-    w.kvInt("enter_rssi", enter);
-    w.ch(',');
-    w.kvInt("exit_rssi", exit);
-    w.ch(',');
-    w.kvBool("pushed", pushed);
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/calibrate")) {
-    if (backend.seatCount() == 0) return detail::errorResponse(409, "no_seats");
-    uint8_t floor_rssi = 0;
-    sf::ThresholdPair pair;
-    if (!backend.calibrate(&floor_rssi, &pair)) {
-      return detail::errorResponse(500, "calibration_failed");
-    }
-    w.ch('{');
-    w.kv("status", "calibrated");
-    w.ch(',');
-    w.kvUInt("floor_rssi", floor_rssi);
-    w.ch(',');
-    w.kvInt("enter_rssi", pair.enter);
-    w.ch(',');
-    w.kvInt("exit_rssi", pair.exit);
-    if (pair.floor_high) {
-      w.ch(',');
-      w.kv("warning", "floor_high");
-    }
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/select_seat")) {
-    long seat = -1;
-    if (!p.has("seat") || !p.getInt("seat", 0, 7, &seat) || seat >= backend.seatCount()) {
-      return detail::errorResponse(400, "invalid_seat");
-    }
-    if (!backend.selectSeat(static_cast<uint8_t>(seat))) {
-      return detail::errorResponse(503, "no_session");
-    }
-    w.ch('{');
-    w.kvInt("selected_seat", seat);
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/audio")) {
-    bool on = false;
-    if (!p.has("enabled")) return detail::errorResponse(400, "missing_enabled");
-    if (!p.getFlag("enabled", &on)) return detail::errorResponse(400, "invalid_enabled");
-    backend.setAudioEnabled(on);
-    w.ch('{');
-    w.kv("status", "audio_set");
-    w.ch(',');
-    w.kvBool("enabled", backend.audioEnabled());
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/audio/test")) {
-    const bool played = backend.testAudio();
-    w.ch('{');
-    w.kv("status", "audio_test");
-    w.ch(',');
-    w.kvBool("played", played);
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/view")) {
-    const char* v = p.getString("view");
-    if (!v) return detail::errorResponse(400, "missing_view");
-    if (std::strcmp(v, "pilots") != 0 && std::strcmp(v, "timer") != 0) {
-      return detail::errorResponse(400, "invalid_view");
-    }
-    if (!backend.setView(v)) return detail::errorResponse(500, "view_not_saved");
-    w.ch('{');
-    w.kv("status", "view_set");
-    w.ch(',');
-    w.kv("view", backend.view() ? backend.view() : "pilots");
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/pilots")) {
-    const bool has_count = p.has("pilots");
-    const bool has_ask = p.has("ask");
-    if (!has_count && !has_ask) return detail::errorResponse(400, "missing_pilots");
-    long n = 0;
-    if (has_count && !p.getInt("pilots", 1, 8, &n)) {
-      return detail::errorResponse(400, "invalid_pilots");
-    }
-    bool ask = true;
-    if (has_ask && !p.getFlag("ask", &ask)) return detail::errorResponse(400, "invalid_ask");
-    // Validate both before applying either, so a bad "ask" cannot leave a
-    // half-applied count behind.
-    if (has_count && !backend.setPilotCount(static_cast<uint8_t>(n))) {
-      return detail::errorResponse(500, "pilots_not_saved");
-    }
-    if (has_ask && !backend.setPilotsAsk(ask)) {
-      return detail::errorResponse(500, "pilots_ask_not_saved");
-    }
-    w.ch('{');
-    w.kv("status", "pilots_set");
-    w.ch(',');
-    w.kvUInt("pilots", backend.seatCount());
-    w.ch(',');
-    w.kvBool("ask", backend.pilotsAsk());
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  if (!std::strcmp(path, "/api/countdown")) {
-    if (!p.has("seconds")) return detail::errorResponse(400, "missing_seconds");
-    long s = 0;
-    // Only the three offered lengths: the touchscreen and the page both build
-    // their countdown loop from this number.
-    if (!p.getInt("seconds", 0, 255, &s) || (s != 5 && s != 10 && s != 15)) {
-      return detail::errorResponse(400, "invalid_countdown");
-    }
-    if (!backend.setCountdownSeconds(static_cast<uint8_t>(s))) {
-      return detail::errorResponse(500, "countdown_not_saved");
-    }
-    w.ch('{');
-    w.kv("status", "countdown_set");
-    w.ch(',');
-    w.kvUInt("seconds", backend.countdownSeconds());
-    w.ch('}');
-    return detail::okResponse(w);
-  }
-
-  // Registered but served by a formatter (status, laps, seat_laps, channels,
-  // race_export, rssi_history) - dispatch is never the handler for those.
-  return detail::errorResponse(404, "not_found");
+  return detail::fail(404, "not_found");
 }
 
 }  // namespace api

@@ -179,3 +179,12 @@ void test_frame_decoder_two_frames_back_to_back(void) {
   }
   TEST_ASSERT_EQUAL_INT(2, hits);
 }
+
+// The receive task can stamp a frame between the main loop reading the clock and
+// comparing it. Unsigned, that is a silence of 49 days and a lost daughterboard.
+void test_silence_never_goes_negative(void) {
+    TEST_ASSERT_EQUAL_UINT32(0, sflink::silentMs(1000, 1010));
+    TEST_ASSERT_EQUAL_UINT32(0, sflink::silentMs(1000, 1000));
+    TEST_ASSERT_EQUAL_UINT32(3001, sflink::silentMs(4001, 1000));
+    TEST_ASSERT_EQUAL_UINT32(20, sflink::silentMs(10, 0xFFFFFFFFu - 9u));   // millis() wrap
+}

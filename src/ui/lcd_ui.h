@@ -7,7 +7,7 @@
 
 #include "platform/hal.h"
 #include <lvgl.h>
-#include <vector>
+#include <mutex>
 
 // Forward declaration of CST820 class
 class CST820;
@@ -20,24 +20,31 @@ public:
     // Initialize LCD and LVGL
     bool begin();
     
+    // LVGL is not thread-safe. The UI task holds this for each uiTick(); any
+    // other task must hold it around every call below once the task is running.
+    // Callbacks fire with it already held - do not take it there.
+    std::mutex& mutex() { return mutex_; }
+
     // Update UI with current state (called by standalone mode)
     void updateRSSI(uint8_t rssi);
     void updateLapCount(uint16_t laps);
     void updateRaceStatus(bool racing);
     void updateThreshold(uint8_t threshold);
-    // "Ask how many pilots? at boot" (user_prefs::askPilotsOnBoot()): the
+    // "Ask how many pilots? at boot" (settings::askPilotsOnBoot()): the
     // config page toggle mirrors it. updateAskPilots keeps the button in step
     // (the web page's checkbox changes the same flag); the button reports a
     // flip through the callback.
     void updateAskPilots(bool ask);
-    // Start countdown before a race: 5, 10 or 15 seconds (user_prefs is the
+    // Start countdown before a race: 5, 10 or 15 seconds (settings:: is the
     // source of truth; the 100 ms pass feeds it so the web select and the
     // config page buttons agree). The buttons report a pick through the callback.
     void updateCountdownSeconds(uint8_t seconds);
     void setCountdownCallback(void (*cb)(uint8_t seconds));
     void updateBattery(float voltage, uint8_t percentage, bool isCharging = false);  // For custom PCB with voltage divider
-    // Per-lap durations of the selected pilot, oldest first (up to 5 shown).
-    void updateLapTimes(const uint16_t* times, uint8_t count);
+    // Per-lap durations of the selected pilot, oldest first; the newest LAP_ROWS
+    // are shown. first_lap is the lap number of times[0].
+    static constexpr uint8_t LAP_ROWS = 5;
+    void updateLapTimes(const uint16_t* times, uint8_t count, uint16_t first_lap = 1);
 
     // Pilot grid. count <= 1 hides the grid button (no seats from the node).
     void updateSeats(const uint8_t* rssi, const uint16_t* laps,
@@ -106,7 +113,9 @@ public:
     static void uiTask(void* parameter);
     
 private:
+    std::mutex mutex_;
     CST820* touch;
+    int8_t _racing_shown_ = -1;   // -1 unknown, 0 READY, 1 RACING
 
     void createSeatsScreen();
     void createConfigScreen();
@@ -126,8 +135,8 @@ private:
     enum : uint8_t { PAGE_TIMER = 0, PAGE_GRID = 1, PAGE_CONFIG = 2, PAGE_OTHER = 0xFF };
     uint8_t _page = PAGE_OTHER;
     // Set by every screen load; uiTick() re-invalidates the active screen once
-    // it is set. The load can come from standalone_mode::process (the other
-    // task) while LVGL is rendering, and _lv_inv_area() silently drops
+    // it is set. The load can come from an event while LVGL is rendering, and
+    // _lv_inv_area() silently drops
     // invalidations during a render - without this the new screen's background
     // was never painted and the old screen's pixels showed in the gaps.
     volatile bool _repaint_pending_ = false;
@@ -277,7 +286,7 @@ private:
     
     // Lap times display (at bottom of screen)
     lv_obj_t* lap_times_box;
-    lv_obj_t* lap_times_labels[5];  // Labels for last 5 lap times
+    lv_obj_t* lap_times_labels[LAP_ROWS];
     
     // Countdown overlay (for race start)
     lv_obj_t* countdown_overlay;
@@ -285,7 +294,6 @@ private:
     bool _countdownActive;
     int8_t _countdownValue;  // Current countdown value (5, 4, 3, 2, 1, 0 for GO)
     unsigned long _countdownStartTime;
-    int8_t _lastBeepValue;  // Track which number we last beeped for (to avoid repeat beeps)
     static const unsigned long COUNTDOWN_INTERVAL = 1000;  // 1 second per number
     
     // Finish overlay (for race stop)
@@ -302,9 +310,6 @@ private:
     void showFinish();
     void updateFinish();
     void stopFinish();
-#if ENABLE_AUDIO
-    void playCountdownBeep(int frequency, int durationMs);
-#endif
     
     // Callbacks for button events
     void (*_startCallback)();
@@ -330,8 +335,8 @@ private:
     void updateScreenBrightness();
     void wakeScreen();
     void setBrightness(uint8_t percent);  // Set user brightness (10-100%)
-    void loadBrightnessFromSPIFFS();
-    void saveBrightnessToSPIFFS();
+    bool _brightnessDirty = false;                          // moved, not saved yet
+    static const unsigned long BRIGHTNESS_SAVE_DELAY = 1000;
     
     // LVGL display buffer
     static lv_disp_draw_buf_t draw_buf;
