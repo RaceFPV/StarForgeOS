@@ -40,19 +40,20 @@ void LinkStub::begin(unsigned long baud, int, int rx, int tx) {
 }
 int LinkStub::available() { return wired ? static_cast<int>(to_node.size()) : 0; }
 int LinkStub::read() {
-    const uint8_t b = to_node.front();
-    to_node.pop_front();
+    uint8_t b = 0;
+    to_node.read(&b, 1);
     return b;
 }
 size_t LinkStub::write(const uint8_t* data, size_t len) {
     if (!wired) return len;
     if (len > 3 && data[0] == 0xA5 && data[1] == 0x5A && data[3] == 0x86) ++node::frames_nak;
-    to_host.insert(to_host.end(), data, data + len);
+    to_host.write(data, len);
     return len;
 }
 
 namespace node {
-bool powered = false;
+std::atomic<bool> powered{false};
+std::atomic<bool> c5mk_only{false};
 uint32_t frames_nak = 0;
 
 void boot(uint32_t clock_us) {
@@ -66,8 +67,16 @@ void boot(uint32_t clock_us) {
     link_node->begin(rh.get(), sampler.get());
     powered = true;
 }
-void tick() { if (powered) link_node->tick(); }
-void level(unsigned seat, uint8_t rssi) { if (powered) rh->sample(seat, rssi, clockUs()); }
+void tick() {
+    if (!powered) return;
+    sampler->endSweep();
+    link_node->tick();
+}
+void level(unsigned seat, uint8_t rssi) {
+    if (!powered) return;
+    rh->sample(seat, rssi, clockUs());
+    if (rh->engine().enabled(seat)) sampler->set(seat, rssi * 4, clockUs());
+}
 uint16_t frequency(unsigned seat) { return rh->engine().frequency(seat); }
 uint8_t enter(unsigned seat) { return rh->engine().enter(seat); }
 uint8_t exit(unsigned seat) { return rh->engine().exit(seat); }

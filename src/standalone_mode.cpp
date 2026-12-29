@@ -176,8 +176,9 @@ void StandaloneMode::updateLcd() {
         last_ms[i] = seat.last_lap_ms;
         best_ms[i] = seat.best_lap_ms;
         // Each seat's effective pair (override, else global).
-        lcd_->updateSeatThresholds(i, sess->seatEnterRssi(i), sess->seatExitRssi(i),
-                                   sess->seatThresholdOverride(i));
+        bool own = false;
+        const sf::StoredThresholds thr = sess->seatThresholds(i, &own);
+        lcd_->updateSeatThresholds(i, thr.enter, thr.exit, own);
     }
     lcd_->updateSeats(rssi, laps, mhz, last_ms, best_ms, n);
 
@@ -198,7 +199,7 @@ void StandaloneMode::updateLcd() {
 
     // The config page: the global threshold, P1's level for its graph, and the
     // two settings the web page can change behind its back.
-    lcd_->updateThreshold(sess->enterRssi());
+    lcd_->updateThreshold(sess->thresholds().enter);
     lcd_->updateThresholdGraph(rssi[0]);
     lcd_->updateAskPilots(settings::askPilotsOnBoot());
     lcd_->updateCountdownSeconds(settings::countdownSeconds());

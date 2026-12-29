@@ -1,5 +1,7 @@
 #pragma once
 
+#include <mutex>
+
 #include "esp_http_server.h"
 #include "web/web_api.h"
 #include "web/web_json.h"
@@ -71,6 +73,7 @@ private:
     bool setCountdownSeconds(uint8_t seconds) override;
 
     httpd_handle_t server_ = nullptr;
+    std::mutex battery_mu_;  // written by the main loop
     api::BatteryStatus battery_;
     bool has_battery_ = false;
 };

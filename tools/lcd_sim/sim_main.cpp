@@ -72,7 +72,7 @@ static bool sim_racing = false;
 static bool sim_ask = true;          // settings::askPilotsOnBoot()
 static uint8_t sim_threshold = 86;
 // Per-pilot threshold overrides (0 = the pilot follows the global pair);
-// mirrors Session::seatEnterRssi()/seatExitRssi().
+// mirrors Session::seatThresholds().
 static uint8_t sim_thr_own_e[8] = {0};
 static uint8_t sim_thr_own_x[8] = {0};
 static uint8_t sim_battery_pct = 0;  // 0 = no battery (grey "0%" in the header)

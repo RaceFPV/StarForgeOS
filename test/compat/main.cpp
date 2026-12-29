@@ -1,78 +1,15 @@
-#include <cstdarg>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <map>
-#include <string>
 
 #include "config/bands.h"
-#include "driver/uart.h"
-#include "glue.h"
 #include "link/sf_link.h"
-#include "platform/hal.h"
-#include "platform/nvs_store.h"
-#include "platform/spiffs_vfs.h"
+#include "platform.h"
 #include "session/session.h"
 #include "settings/settings.h"
-
-int64_t sim_us = 5000000;
-std::deque<uint8_t> to_node, to_host;
-
-// --- the host's platform -----------------------------------------------------
-namespace {
-struct NoMoreData {};               // unwinds the endless receive task
-void (*rx_task)(void*) = nullptr;
-void* rx_arg = nullptr;
-std::map<std::string, uint32_t> nvs;
-bool verbose = false;
-}  // namespace
-
-int64_t esp_timer_get_time() { return sim_us; }
-uint32_t hal_millis() { return static_cast<uint32_t>(sim_us / 1000); }
-void log_line(const char* s) { if (verbose) printf("  | %s\n", s); }
-void log_fmt(const char* f, ...) {
-    if (!verbose) return;
-    va_list ap;
-    va_start(ap, f);
-    printf("  | ");
-    vprintf(f, ap);
-    va_end(ap);
-}
-int xTaskCreate(void (*fn)(void*), const char*, int, void* arg, int, void*) {
-    rx_task = fn;
-    rx_arg = arg;
-    return 1;
-}
-int uart_write_bytes(int, const void* data, size_t len) {
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    if (node::powered) to_node.insert(to_node.end(), p, p + len);
-    return static_cast<int>(len);
-}
-int uart_read_bytes(int, void* out, size_t cap, unsigned) {
-    if (to_host.empty()) throw NoMoreData{};
-    size_t n = 0;
-    for (; n < cap && !to_host.empty(); ++n) {
-        static_cast<uint8_t*>(out)[n] = to_host.front();
-        to_host.pop_front();
-    }
-    return static_cast<int>(n);
-}
-NvsStore::NvsStore(const char*, bool) { open_ = true; }
-bool NvsStore::close() { return true; }
-uint8_t NvsStore::getUChar(const char* k, uint8_t d) const { return nvs.count(k) ? nvs[k] : d; }
-uint32_t NvsStore::getUInt(const char* k, uint32_t d) const { return nvs.count(k) ? nvs[k] : d; }
-void NvsStore::putUChar(const char* k, uint8_t v) { nvs[k] = v; }
-void NvsStore::putUInt(const char* k, uint32_t v) { nvs[k] = v; }
-bool spiffs_ready() { return false; }
-bool spiffs_exists(const char*) { return false; }
-void spiffs_vfs_path(const char*, char* out, size_t n) { snprintf(out, n, "/nonexistent"); }
 
 // --- the race ----------------------------------------------------------------
 namespace {
 SfLink host_link;
 Session session;
-uint8_t floor_level = 60;
-int64_t pass_at[8] = {};            // centre of the pass a seat is flying, 0 = none
 int failures = 0;
 
 #define CHECK(cond) \
@@ -81,13 +18,7 @@ int failures = 0;
 // Everything both boards do, one millisecond at a time.
 void run(uint32_t ms) {
     for (uint32_t i = 0; i < ms; ++i) {
-        sim_us += 1000;
-        for (unsigned s = 0; s < 8; ++s) {
-            // A quad flies in and out over ~400 ms around the centre.
-            const int64_t off = llabs(sim_us - pass_at[s]) / 1000;
-            node::level(s, off < 200 ? static_cast<uint8_t>(210 - off * 150 / 200) : floor_level);
-        }
-        node::tick();
+        airMillisecond();
         try { rx_task(rx_arg); } catch (const NoMoreData&) {}
         if (sim_us / 1000 % 10 == 0) {
             host_link.poll();
@@ -127,7 +58,7 @@ int main(int argc, char**) {
     CHECK(node::frequency(0) == sf::kBandTable[sf::kBandR][0]);
     CHECK(node::frequency(2) == sf::kBandTable[sf::kBandR][2]);
     for (unsigned s = 3; s < 8; ++s) CHECK(node::frequency(s) == 0);
-    CHECK(node::enter(0) == session.enterRssi() && node::exit(0) == session.exitRssi());
+    CHECK(node::enter(0) == session.thresholds().enter && node::exit(0) == session.thresholds().exit);
 
     puts("retune, global threshold, one pilot's own threshold, pilot count");
     CHECK(session.setSeatFrequency(1, 5800));
@@ -211,6 +142,44 @@ int main(int argc, char**) {
     }
     CHECK(node::frames_nak == 0);
     CHECK(host_link.status().frames_bad == 0);
+
+    puts("a node that only speaks C5MK: found, tuned, raced across the clock wrap");
+    node::c5mk_only = true;
+    node::powered = false;
+    to_host.clear();
+    run(5000);
+    CHECK(!session.linkConnected());
+    node::boot(0xFFFFFFFFu - 75000000u);
+    run(6000);
+    CHECK(session.linkConnected());
+    CHECK(host_link.status().transport == SfLinkStatus::TRANSPORT_C5MK);
+    CHECK(node::frequency(1) == 5800 && node::frequency(3) == 0);
+    CHECK(near(session.seat(0).rssi, 60));
+    CHECK(session.setSeatFrequency(0, 5865));
+    run(500);
+    CHECK(node::frequency(0) == 5865 && node::frequency(1) == 5800);
+    session.startRace();
+    run(500);
+    for (int lap = 0; lap <= 20; ++lap) {
+        pass(0);
+        pass(1);
+        pass(2);
+        run(7000);
+    }
+    for (unsigned s = 0; s < 3; ++s) {
+        CHECK(session.seat(s).laps == 20);
+        CHECK(near(session.seat(s).last_lap_ms, 10000));
+        CHECK(near(session.seat(s).best_lap_ms, 10000));
+    }
+
+    puts("C5MK node reboots inside the loss timeout: laps go on");
+    node::boot(0);
+    run(8000);
+    CHECK(node::frequency(0) == 5865);
+    pass(0);
+    run(9000);
+    pass(0);
+    CHECK(session.seat(0).laps == 21);
 
     printf(failures ? "%d check(s) FAILED\n" : "compatible: all checks passed\n", failures);
     return failures ? 1 : 0;

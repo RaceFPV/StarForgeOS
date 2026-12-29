@@ -22,6 +22,7 @@ not add back a second receiver path.
 |---|---|
 | Host tests (required before any commit) | `pio test -e native` — under a second, no hardware |
 | Compatibility with the daughterboard firmware (run after touching `src/link` or `src/session`) | `test/compat/run.sh [path/to/starforge-legacy]` — a few seconds, no hardware |
+| Web server, page and thread safety (run after touching `src/web`, `src/session`, `src/settings` or `data/`) | `test/web/run.sh [path/to/starforge-legacy]` — under a minute, no hardware |
 | Build the firmware | `pio run -e esp32-s3-touch` |
 | Build the web filesystem image | `pio run -e esp32-s3-touch -t buildfs` |
 | Run the flash from the CLI | `esptool -p <port> -b 921600 write-flash 0x0 bootloader.bin 0x8000 partitions.bin 0x10000 firmware.bin 0x290000 spiffs.bin` |
@@ -55,6 +56,7 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
 | `src/hardware/`, `src/platform/` | board peripherals; HAL/NVS/SPIFFS/httpd wrappers |
 | `data/` | the web page (SPIFFS) — `index.html`, `app.js`, `style.css` |
 | `test/test_native/` | host tests (Unity) |
+| `test/web/` | the real web server on a PC socket: endpoints, thread sanitizer, the page in jsdom |
 | `test/compat/` | races the real `SfLink` + `Session` against the real starforge-legacy node code, on the host |
 | `docs/` | `QUICKSTART.md`, `WEB_API.md`, `LCD_UI.md`, `TESTING.md`, `TEST_AUDIT.md`, `RELEASING.md`, `DAUGHTERBOARD_PROTOCOL.md`, `C5_DAUGHTERBOARD.md`, `boards/`, `decisions/0001-session-layer.md` |
 
@@ -97,7 +99,8 @@ registered in `test/test_native/main.cpp` or it silently never runs.**
   `snapshot()` at ~20 Hz, never field by field.
 - **Seats, lap timers and the RSSI ring are shared by three tasks** (main loop,
   HTTP, LCD). Every access in `session.cpp` holds a `Guard`; nothing that can
-  block (the link, the log, NVS) runs under it.
+  block (the link, the log, NVS) runs under it. A change to a saved setting also
+  holds `change_mu_`, so state, NVS and daughterboard get the same value.
 - **LVGL is not thread-safe.** `LcdUI::uiTask` holds `LcdUI::mutex()` for each
   tick; anything else that touches the UI takes it first. UI callbacks already
   run with it held.

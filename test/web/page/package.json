@@ -1,0 +1,7 @@
+{
+  "name": "starforge-page-test",
+  "private": true,
+  "description": "jsdom for test/web/page/page.js. Never shipped to a board.",
+  "engines": { "node": ">=18" },
+  "devDependencies": { "jsdom": "22.1.0" }
+}

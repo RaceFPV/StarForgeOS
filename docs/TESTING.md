@@ -62,8 +62,19 @@ test/compat/run.sh [path/to/starforge-legacy]
 Links the real `SfLink` + `Session` with the real node code of a
 `starforge-legacy` checkout over a simulated UART and clock: discovery, seat
 table, thresholds, a race across the node's 71.6-minute clock wrap, a node reboot
-and an unplugged node. Run it after any change to `src/link` or `src/session`, on
+and an unplugged node, then the same over the C5MK protocol. Run it after any change to `src/link` or `src/session`, on
 either side.
+
+## The web server and the page
+
+```bash
+test/web/run.sh [path/to/starforge-legacy]
+```
+
+Serves the real web server on a local socket: every endpoint after a long race, all
+tasks at once under the thread sanitizer, and the real page in jsdom. See
+[test/web/README.md](../test/web/README.md). Run it after any change to `src/web`,
+`src/session`, `src/settings` or `data/`.
 
 ## 2. LCD simulator — scripted checks for the touchscreen
 

@@ -6,10 +6,13 @@
 // arm state, the pass thresholds, the selected pilot and the RSSI trace.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 
 #include "config/config.h"
 #include "config/limits.h"
+#include "config/settings_rules.h"
 #include "session/lap_timer.h"
 
 class SfLink;
@@ -63,25 +66,22 @@ class Session {
   // them. The one path for the web, the LCD and calibration. Pushed again on every
   // reconnect, so a node reboot does not silently revert to its own defaults.
   bool setThresholds(uint8_t enter, uint8_t exit);
-  uint8_t enterRssi() const { return enter_; }
-  uint8_t exitRssi() const { return exit_; }
+  sf::StoredThresholds thresholds() const;
 
   // Per-pilot threshold override. A seat without an override follows the
-  // global pair above (the fallback). seatEnterRssi()/seatExitRssi() always
-  // return what a seat actually uses, and every push to the node goes through
-  // them, so a global edit still reaches the seats that follow global while an
+  // global pair above (the fallback). seatThresholds() always returns what a
+  // seat actually uses (`own` tells which), and every push to the node goes
+  // through it, so a global edit still reaches the seats that follow global while an
   // overridden seat keeps its own pair. enter == 0 clears the override. Saved.
   bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit, bool* pushed = nullptr);
-  uint8_t seatEnterRssi(uint8_t seat) const;
-  uint8_t seatExitRssi(uint8_t seat) const;
-  bool seatThresholdOverride(uint8_t seat) const;
+  sf::StoredThresholds seatThresholds(uint8_t seat, bool* own = nullptr) const;
   // Race state. Arming is per-race, not per-seat: the node arms every seat at
   // once, and laps only count while armed.
   void startRace();
   void stopRace();
   void clearLaps();
-  bool raceActive() const { return armed_; }
-  uint32_t raceStartMs() const { return race_start_ms_; }
+  bool raceActive() const;
+  uint32_t raceStartMs() const;
 
   // The last `max` laps of a seat, oldest of them first, with the peak recorded
   // for each and where the window starts. Returns how many were written.
@@ -122,11 +122,21 @@ class Session {
   void recordHistory(uint32_t now);
   SfLink* activeLink() const;
 
-  uint8_t seat_count_ = cfg::kMaxSeats;
-  uint32_t last_ms_ = 0;
-  bool primed_ = false;
-  uint8_t selected_ = 0;
+  // Everything below is shared by the main loop, the HTTP task and the LCD
+  // task. State is read and written under the Guard in session.cpp; the fields
+  // marked "main loop" are touched by update() alone.
+  //
+  // A settings change is three steps (state, NVS, daughterboard) that must not
+  // interleave with another one, or the board would end up running a different
+  // value from the one saved. Taken before the Guard, never inside it.
+  std::mutex change_mu_;
+
+  std::atomic<uint8_t> seat_count_{cfg::kMaxSeats};
+  uint32_t last_ms_ = 0;              // main loop
+  bool primed_ = false;               // main loop
+  std::atomic<uint8_t> selected_{0};
   uint16_t node_laps_[cfg::kMaxSeats] = {};      // last count the node reported
+  uint8_t node_boots_ = 0;                       // main loop: reboots seen by the link
   sf::LapTimer lap_[cfg::kMaxSeats];             // per-seat timing, best/last and history
   bool armed_ = false;
   bool link_was_connected_ = false;   // to push thresholds once per connection
@@ -140,12 +150,10 @@ class Session {
   // Sending on the link from the HTTP task reboots the board.
   int8_t pending_arm_ = 0;
   uint32_t race_start_ms_ = 0;
-  uint8_t enter_ = ENTER_RSSI;
-  uint8_t exit_ = EXIT_RSSI;
-  // Per-pilot override pairs; seat_enter_[i] == 0 means "no override, follow
-  // the global pair".
-  uint8_t seat_enter_[cfg::kMaxSeats] = {};
-  uint8_t seat_exit_[cfg::kMaxSeats] = {};
+  sf::StoredThresholds thr_{ENTER_RSSI, EXIT_RSSI};
+  // Per-pilot override pairs; enter == 0 means "no override, follow the global
+  // pair".
+  sf::StoredThresholds seat_thr_[cfg::kMaxSeats];
 
   RssiSample* hist_ = nullptr;        // RSSI_HISTORY_SIZE entries, heap
   uint32_t hist_total_ = 0;           // samples written since the last clear

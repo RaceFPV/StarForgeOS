@@ -538,6 +538,11 @@ void SfLink::handleC5mkStatus(const c5mk::StatusMsg& msg) {
         } else if (was && std::strcmp(msg.state, "ERR_FREQ") == 0 &&
                    c5mk_want_mask_ != 0 && !c5mk_awaiting_scan_ack_) {
           // C5MK rebooted mid-session and cleared its scan list - re-push P.
+          // Its clock started over too, so a pass in progress is void.
+          if (!c5mk_scan_dirty_) {
+            ++node_boots_;
+            for (auto& d : c5mk_detectors_) d.reset(true);
+          }
           c5mk_scan_dirty_ = true;
         }
         if (msg.gain >= 0 && msg.gain != c5mk_target_gain_) {
@@ -633,6 +638,7 @@ void SfLink::snapshot(SfLinkSnapshot& out) const {
   out.seats_active = st_.seats_active;
   out.seats_max = st_.seats_max;
   out.link_pair = st_.link_pair;
+  out.node_boots = node_boots_;
   out.enter = enter_;
   out.exit = exit_;
   for (uint8_t i = 0; i < kSeats; ++i) {

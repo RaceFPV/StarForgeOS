@@ -201,6 +201,7 @@ void WebServerManager::startMdns() {
 }
 
 void WebServerManager::updateBattery(const api::BatteryStatus& battery) {
+    std::lock_guard<std::mutex> lock(battery_mu_);
     battery_ = battery;
     has_battery_ = true;
 }
@@ -224,8 +225,9 @@ void WebServerManager::status(HttpRequest& r) {
         const SeatSnapshot active = s->seat(sel);
         v.rssi = active.rssi;
         v.frequency = active.mhz;
-        v.enter_rssi = s->enterRssi();
-        v.exit_rssi = s->exitRssi();
+        const sf::StoredThresholds global = s->thresholds();
+        v.enter_rssi = global.enter;
+        v.exit_rssi = global.exit;
         v.racing = v.race_active = s->raceActive();
         v.lap_count = s->totalLaps();
         v.receiver = s->source();
@@ -244,9 +246,9 @@ void WebServerManager::status(HttpRequest& r) {
             d.mhz = seat.mhz;
             d.last_lap_ms = seat.last_lap_ms;
             d.best_lap_ms = seat.best_lap_ms;
-            d.enter_rssi = s->seatEnterRssi(i);
-            d.exit_rssi = s->seatExitRssi(i);
-            d.thr_override = s->seatThresholdOverride(i);
+            const sf::StoredThresholds thr = s->seatThresholds(i, &d.thr_override);
+            d.enter_rssi = thr.enter;
+            d.exit_rssi = thr.exit;
         }
     }
 
@@ -264,8 +266,11 @@ void WebServerManager::status(HttpRequest& r) {
         v.c5.transport = s.transport;
     }
 
-    v.has_battery = has_battery_;
-    v.battery = battery_;
+    {
+        std::lock_guard<std::mutex> lock(battery_mu_);
+        v.has_battery = has_battery_;
+        v.battery = battery_;
+    }
     v.audio_enabled = settings::audioEnabled();
     v.view = settings::webView();
     v.pilots_chosen = settings::pilotCountChosen();
@@ -342,8 +347,9 @@ void WebServerManager::raceExport(HttpRequest& r) {
     api::ExportView v;
     v.firmware = SF_FW_VERSION;
     v.race_start_ms = s->raceStartMs();
-    v.enter_rssi = s->enterRssi();
-    v.exit_rssi = s->exitRssi();
+    const sf::StoredThresholds global = s->thresholds();
+    v.enter_rssi = global.enter;
+    v.exit_rssi = global.exit;
     v.frequency_mhz = s->seat(sel).mhz;
     v.racing = s->raceActive();
     v.seat_count = s->seatCount();

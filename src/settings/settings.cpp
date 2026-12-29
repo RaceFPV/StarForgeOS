@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 #include "config/config.h"
 #include "platform/hal.h"
@@ -29,6 +30,12 @@ constexpr char kKeyBrightness[] = "lcd_bright";
 constexpr uint32_t kMagic = 0x53464F53;  // "SFOS"
 constexpr uint8_t kSeats = cfg::kMaxSeats;
 
+// The HTTP and LCD tasks both write, everyone reads. Held across the NVS write
+// too, so the value in memory and the one in flash cannot end up different.
+// Nothing here calls out to anything that takes another lock.
+std::mutex g_mu;
+using Lock = std::lock_guard<std::mutex>;
+
 sf::StoredThresholds g_thr{ENTER_RSSI, EXIT_RSSI};
 sf::StoredThresholds g_seat_thr[kSeats];
 bool g_audio = true;
@@ -53,6 +60,7 @@ bool save(const char* key, uint8_t value) {
 }
 
 bool usablePair(uint8_t enter, uint8_t exit) { return enter != 0 && enter > exit; }
+
 bool usableBrightness(int percent) { return percent >= 10 && percent <= 100; }
 
 void loadThresholds(const NvsStore& nvs) {
@@ -80,6 +88,7 @@ void loadThresholds(const NvsStore& nvs) {
 namespace settings {
 
 void load() {
+    Lock lock(g_mu);
     // Read-only: a namespace that does not exist yet is the normal first boot.
     NvsStore nvs(kNamespace, true);
     if (nvs.isOpen()) {
@@ -99,9 +108,13 @@ void load() {
     g_pilots_pending = g_pilots_ask;
 }
 
-sf::StoredThresholds thresholds() { return g_thr; }
+sf::StoredThresholds thresholds() {
+    Lock lock(g_mu);
+    return g_thr;
+}
 
 bool setThresholds(uint8_t enter, uint8_t exit) {
+    Lock lock(g_mu);
     g_thr = {enter, exit};
     NvsStore nvs(kNamespace, false);
     nvs.putUInt(kKeyMagic, kMagic);
@@ -112,12 +125,14 @@ bool setThresholds(uint8_t enter, uint8_t exit) {
 }
 
 sf::StoredThresholds seatThresholds(uint8_t seat) {
+    Lock lock(g_mu);
     return seat < kSeats ? g_seat_thr[seat] : sf::StoredThresholds{};
 }
 
 bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
     if (seat >= kSeats || (enter != 0 && !usablePair(enter, exit))) return false;
     if (enter == 0) exit = 0;
+    Lock lock(g_mu);
     g_seat_thr[seat] = {enter, exit};
     NvsStore nvs(kNamespace, false);
     // The magic also gates the global pair. Written alone it would make the
@@ -132,14 +147,34 @@ bool setSeatThresholds(uint8_t seat, uint8_t enter, uint8_t exit) {
     return nvs.close();
 }
 
-uint8_t pilotCount() { return g_pilots; }
-bool pilotCountChosen() { return g_pilots_chosen; }
-bool askPilotsOnBoot() { return g_pilots_ask; }
-bool pilotsPending() { return g_pilots_pending; }
-uint32_t pilotRevision() { return g_pilots_rev; }
+uint8_t pilotCount() {
+    Lock lock(g_mu);
+    return g_pilots;
+}
+
+bool pilotCountChosen() {
+    Lock lock(g_mu);
+    return g_pilots_chosen;
+}
+
+bool askPilotsOnBoot() {
+    Lock lock(g_mu);
+    return g_pilots_ask;
+}
+
+bool pilotsPending() {
+    Lock lock(g_mu);
+    return g_pilots_pending;
+}
+
+uint32_t pilotRevision() {
+    Lock lock(g_mu);
+    return g_pilots_rev;
+}
 
 bool setPilotCount(uint8_t n) {
     if (n < 1 || n > kSeats) return false;
+    Lock lock(g_mu);
     g_pilots = n;
     g_pilots_chosen = true;
     g_pilots_pending = false;   // answered the boot question, on either UI
@@ -151,38 +186,52 @@ bool setPilotCount(uint8_t n) {
 }
 
 bool setAskPilotsOnBoot(bool ask) {
+    Lock lock(g_mu);
     g_pilots_ask = ask;
     g_pilots_pending = false;   // any pilot-setting write resolves this boot's prompt
     ++g_pilots_rev;
     return save(kKeyPilotsAsk, ask ? 1 : 0);
 }
 
-uint8_t countdownSeconds() { return g_countdown; }
+uint8_t countdownSeconds() {
+    Lock lock(g_mu);
+    return g_countdown;
+}
 
 bool setCountdownSeconds(uint8_t seconds) {
     if (!cfg::isCountdown(seconds)) return false;
+    Lock lock(g_mu);
     g_countdown = seconds;
     return save(kKeyCountdown, seconds);
 }
 
-bool audioEnabled() { return g_audio; }
+bool audioEnabled() {
+    Lock lock(g_mu);
+    return g_audio;
+}
 
 bool setAudioEnabled(bool on) {
+    Lock lock(g_mu);
     g_audio = on;
     return save(kKeyAudio, on ? 1 : 0);
 }
 
-const char* webView() { return g_view_pilots ? "pilots" : "timer"; }
+const char* webView() {
+    Lock lock(g_mu);
+    return g_view_pilots ? "pilots" : "timer";
+}
 
 bool setWebView(const char* view) {
     if (!view) return false;
     const bool pilots = std::strcmp(view, "pilots") == 0;
     if (!pilots && std::strcmp(view, "timer") != 0) return false;
+    Lock lock(g_mu);
     g_view_pilots = pilots;
     return save(kKeyView, pilots ? 1 : 0);
 }
 
 uint8_t brightness() {
+    Lock lock(g_mu);
     if (usableBrightness(g_brightness)) return g_brightness;
     // Up to 4.0.0-alpha.6 this was a text file next to the web page, which every
     // filesystem flash erased. Honour one that is still there.
@@ -199,6 +248,7 @@ uint8_t brightness() {
 
 bool setBrightness(uint8_t percent) {
     if (!usableBrightness(percent)) return false;
+    Lock lock(g_mu);
     g_brightness = percent;
     return save(kKeyBrightness, percent);
 }

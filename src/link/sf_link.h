@@ -41,6 +41,8 @@ struct SfLinkSnapshot {
   uint8_t fw_major = 0, fw_minor = 0, fw_patch = 0;
   uint8_t seats_active = 0, seats_max = 0;
   uint8_t link_pair = 0;
+  // Counts node reboots that never broke the link. Its clock started over.
+  uint8_t node_boots = 0;
   uint8_t enter = 0, exit = 0;
   uint8_t level[cfg::kMaxSeats] = {};
   uint16_t laps[cfg::kMaxSeats] = {};
@@ -125,6 +127,7 @@ class SfLink {
   uint8_t c5mk_want_mask_ = 0;
   bool c5mk_awaiting_scan_ack_ = false;
   bool c5mk_scan_dirty_ = false;
+  uint8_t node_boots_ = 0;
   bool c5mk_gain_dirty_ = false;
   uint32_t c5mk_last_p_ms_ = 0;
   uint8_t c5mk_target_gain_ = c5mk::kDefaultGain;

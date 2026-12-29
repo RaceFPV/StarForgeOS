@@ -1,7 +1,8 @@
 # Refactor handoff (temporary - delete before merging to main)
 
 For an AI or person reviewing branch `refactor`. Base: `main` at `e77e40d`
-(4.0.0-alpha.6). The work is commit `7ac87c2`; this file was added after it.
+(4.0.0-alpha.6). The refactor is commit `7ac87c2`; the last commit on the branch
+closes the gaps an earlier version of this file listed.
 
 **Status: builds and passes every host check. Never run on real hardware.**
 Read `AGENTS.md` first; its rules apply and were updated here.
@@ -32,11 +33,16 @@ and web code fast, clean and stable, and raise anything very concerning.
   signed comparison in `lap_timer.h`.
 - **Node reboot inside the 3 s loss timeout lost the thresholds**: only the seat
   table was re-sent. See `Session::nodeRestarted()`. Found by `test/compat`.
+- **The same reboot in C5MK mode stopped lap counting for good**: the host kept
+  lap baselines from the node's old clock. `SfLinkSnapshot::node_boots` now tells
+  Session to rebase. Found by racing C5MK in `test/compat`.
 - **Spurious "daughterboard lost"**: unsigned subtraction against a timestamp from
   another task. See `sflink::silentMs()`.
 - **LVGL was called from three tasks unlocked**: `LcdUI::mutex()`.
-- **Lap timers and the RSSI ring were read across tasks unlocked**: `Guard` in
-  `session.cpp`.
+- **Laps, race state, thresholds, saved settings and the battery reading were
+  shared across tasks unlocked**: `Guard` and `change_mu_` in `session.cpp`, one
+  mutex in `settings.cpp`, `battery_mu_` in the web server. The thread sanitizer
+  gave 53 reports before the last of these and none after.
 - **`vTaskDelay(pdMS_TO_TICKS(5))` is 0 ticks at 100 Hz**, so loops spun:
   `hal_delay_ms()` rounds up; the main loop sleeps one tick per pass.
 - **HTTP**: split POST bodies were truncated, a POST with a query string got 404,
@@ -62,40 +68,36 @@ and web code fast, clean and stable, and raise anything very concerning.
 |---|---|
 | `pio test -e native` | 119/119 |
 | `test/compat/run.sh [path/to/starforge-legacy]` | pass |
+| `test/web/run.sh [path/to/starforge-legacy]` (endpoints, thread sanitizer, page) | pass |
 | `tools/lcd_sim/build.sh`, then `lcdsim` with `selfcheck.txt` and `goldens.txt` | pass, goldens unchanged |
 | `pio run` for all 7 envs, from clean copies | pass |
 | `buildfs` for esp32-s3-touch and jc2432w328c | pass |
 | `python3 tools/check_board_matrix.py` | pass |
 
 `test/compat` links the real `SfLink` + `Session` + `settings` with the real legacy
-`SfLinkNode` + `SeatEngine` over a simulated UART. It covers the binary (sflink)
-protocol only: the radio sampler is a stub and C5MK mode is not raced.
+`SfLinkNode` + `SeatEngine` over a simulated UART, and races both the binary and
+the C5MK protocol. The radio sampler is a stub.
 
-The real `web_server.cpp` was also run on a PC behind an improvised
-`esp_http_server` shim, with curl and the page in jsdom. That harness was
-**not committed**, so those results cannot be reproduced from this branch. It used
-no real browser, lwIP or Wi-Fi.
+`test/web` serves the real `web_server.cpp` behind a stand-in for ESP-IDF's HTTP
+server. The page part needs Node 18+ and `npm ci` in `test/web/page`; without them
+it says SKIPPED. No real browser, lwIP or Wi-Fi is involved, and neither
+`test/web` nor `test/compat` runs in CI, because both need the legacy checkout.
 
 ## Where to look hardest
 
-1. `src/session/session.cpp`: `Guard` covers seats, lap timers and the RSSI ring,
-   **not** `armed_`, `pending_arm_`, `race_start_ms_`, the threshold pairs or
-   `selected_`, which HTTP/LCD tasks write and the main loop reads. In `update()`,
-   `pending_arm_` is cleared after sending, so a start/stop landing in between is
-   lost to the node. The legacy node only acknowledges ARM/DISARM (it reports
-   passes regardless), so the impact should be small. Not fixed.
-2. `src/settings/settings.cpp` has no lock, and HTTP and LCD tasks both write it.
-   `WebServerManager::battery_` is likewise written by the main loop and read by
-   the HTTP task.
-3. Lock order: UI callbacks run holding `LcdUI::mutex()`, then take the Session
-   guard or the link mutex. Confirm nothing takes them the other way round.
-4. `src/platform/http_request.h`: `stream()` failure paths, and closing the socket
-   by returning `ESP_FAIL`.
-5. Heap on ESP32-C3 and JC2432W328C with four clients: larger Wi-Fi/TCP buffers
+1. `src/session/session.cpp`: `Guard` is a spinlock, so nothing that blocks may run
+   under it. `change_mu_` is taken before it, never inside it.
+2. Lock order: `LcdUI::mutex()`, then `change_mu_`, then the settings mutex or the
+   link mutex, or the `Guard`. Confirm nothing takes them the other way round. The
+   sanitizer run calls Session from a stand-in touchscreen thread; the LVGL code
+   itself is not in it.
+3. `src/platform/http_request.h`: `stream()` failure paths, and closing the socket
+   by returning `ESP_FAIL`. Clearing the trace during a download cuts it off.
+4. Heap on ESP32-C3 and JC2432W328C with four clients: larger Wi-Fi/TCP buffers
    against about 39 KB of static RAM saved. Not measured.
-6. `src/link/sf_link.cpp`: bytes and timings on the wire are meant to be unchanged.
+5. `src/link/sf_link.cpp`: bytes and timings on the wire are meant to be unchanged.
    Compare with `main`.
-7. `data/app.js`: review as a new file.
+6. `data/app.js`: review as a new file.
 
 ## Known issues, deliberately left
 
@@ -121,8 +123,8 @@ rm -f sdkconfig.esp32-* sdkconfig.esp32dev sdkconfig.jc2432w328c sdkconfig.nucle
 Keep `sdkconfig.defaults*` and `sdkconfig.s3-touch`; those are tracked. Flash the
 filesystem image as well as the firmware.
 
-Do not start the first C3 and C6 builds in parallel: two PlatformIO processes
-installing the RISC-V toolchain at once left it broken here.
+Do not start several PlatformIO builds at once unless every tool is installed:
+parallel installs collided here twice. One at a time always worked.
 
 ## Still needs the bench
 
