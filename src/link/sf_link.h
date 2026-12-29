@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <mutex>
 
+#include "config/limits.h"
 #include "link/c5mk_proto.h"
 #include "link/frame.h"
 
@@ -41,14 +42,14 @@ struct SfLinkSnapshot {
   uint8_t seats_active = 0, seats_max = 0;
   uint8_t link_pair = 0;
   uint8_t enter = 0, exit = 0;
-  uint8_t level[8] = {};
-  uint16_t laps[8] = {};
-  uint8_t peak[8] = {};
-  uint32_t pass_ms[8] = {};
+  uint8_t level[cfg::kMaxSeats] = {};
+  uint16_t laps[cfg::kMaxSeats] = {};
+  uint8_t peak[cfg::kMaxSeats] = {};
+  uint32_t pass_ms[cfg::kMaxSeats] = {};
   // Node-clock microseconds of the last PASS enter/peak for each seat.
   // Lap durations come from these deltas: UART jitter cannot reach them.
-  uint32_t pass_us[8] = {};
-  uint16_t mhz[8] = {};
+  uint32_t pass_us[cfg::kMaxSeats] = {};
+  uint16_t mhz[cfg::kMaxSeats] = {};
 };
 
 class SfLink {
@@ -72,21 +73,12 @@ class SfLink {
   bool pushSeatTable();
   bool setFrequency(uint8_t seat, uint16_t mhz);
   bool setThresholds(uint8_t seat, uint8_t enter, uint8_t exit);
-  bool arm();
-  bool disarm();
-  bool timeSync(uint32_t host_us);
+  // Race start / stop. The node times passes either way; ARM only tells it.
+  bool arm() { return setArmed(true); }
+  bool disarm() { return setArmed(false); }
 
-  // Per-seat telemetry from LEVELS/PASS (sflink) or 'M' scan records (c5mk).
-  uint8_t level(uint8_t seat) const;
-  uint16_t laps(uint8_t seat) const;
-  uint8_t peak(uint8_t seat) const;
-  uint32_t lastPassMs(uint8_t seat) const;
+  bool connected() const;
   uint16_t seatMHz(uint8_t seat) const;
-  uint8_t enterThreshold() const;
-  uint8_t exitThreshold() const;
-
-  // Text for a status line, e.g. "RF board: C5 1.3.0 (c5mk) / 8 seats / GPIO23-24".
-  void describe(char* out, unsigned cap) const;
 
  private:
   static void rxTask(void* arg);
@@ -94,6 +86,8 @@ class SfLink {
   void handleC5mkStatus(const c5mk::StatusMsg& msg);
   void handleC5mkScan(const c5mk::ScanRecord& rec);
   void handleC5mkSingle(const c5mk::SingleSample& sample);
+  bool setArmed(bool on);
+  bool isC5mk() const;
   bool send(uint8_t type, const uint8_t* payload, uint8_t len);
   bool sendRaw(const uint8_t* data, size_t len);
   bool sendC5mkQuery(bool leadingNewline);
@@ -113,21 +107,21 @@ class SfLink {
 
   // Latest per-seat telemetry. Written from the RX task, read from anywhere,
   // hence the same mutex as the status.
-  uint8_t active_seats_ = 8;   // host's pilot count, masks the table it sends
-  uint8_t level_[8] = {};
-  uint16_t laps_[8] = {};
-  uint8_t peak_[8] = {};
-  uint32_t pass_ms_[8] = {};
-  uint32_t pass_us_[8] = {};
-  uint16_t mhz_[8] = {};
+  uint8_t active_seats_ = cfg::kMaxSeats;   // host's pilot count, masks the table it sends
+  uint8_t level_[cfg::kMaxSeats] = {};
+  uint16_t laps_[cfg::kMaxSeats] = {};
+  uint8_t peak_[cfg::kMaxSeats] = {};
+  uint32_t pass_ms_[cfg::kMaxSeats] = {};
+  uint32_t pass_us_[cfg::kMaxSeats] = {};
+  uint16_t mhz_[cfg::kMaxSeats] = {};
   uint8_t enter_ = 0;
   uint8_t exit_ = 0;
 
   // C5MK protocol state (members, not rxTask stack, so task stack stays small).
   sflink::Decoder sf_decoder_;
   c5mk::Decoder c5mk_decoder_;
-  c5mk::SeatSmoother c5mk_smoothers_[8];
-  c5mk::SeatPassDetector c5mk_detectors_[8];
+  c5mk::SeatSmoother c5mk_smoothers_[cfg::kMaxSeats];
+  c5mk::SeatPassDetector c5mk_detectors_[cfg::kMaxSeats];
   uint8_t c5mk_want_mask_ = 0;
   bool c5mk_awaiting_scan_ack_ = false;
   bool c5mk_scan_dirty_ = false;

@@ -1,64 +1,53 @@
-#ifndef WEB_SERVER_H
-#define WEB_SERVER_H
+#pragma once
 
-#include "config/config.h"
-#include "platform/hal.h"
-#include "platform/http_request.h"
 #include "esp_http_server.h"
 #include "web/web_api.h"
+#include "web/web_json.h"
 
-// Forward declarations
-class SettingsManager;
-class Session;
-class SfLink;
+class HttpRequest;
 
-// What the web just did to the race. StandaloneMode owns the LCD, so it gets
-// told; without this the touchscreen kept its "ready" screen after a race was
-// started from the page, and its lap counter after the page cleared laps.
-enum class WebRaceEvent : uint8_t { Started, Stopped, Cleared };
-
-// Web server manager for standalone mode.
+// The HTTP server.
 //
-// The HTTP surface is the control API in src/web/web_api.h: every POST path
-// goes through api::dispatch() (WebServerManager is the api::Backend it talks
-// to), and the read endpoints are built by the formatters in web_json.h. The
-// same dispatch and formatters run in `pio test -e native`, so what the host
-// tests pin is what the board serves.
-//
-// 4.x has one state model: Session (the C5 seat layer). Every read here is a
-// projection of it.
+// The surface is the control API in src/web/web_api.h: every POST path goes
+// through api::dispatch() (this class is the api::Backend it talks to), and the
+// reads are built by the formatters in web_json.h / race_export.h. The same
+// code runs in `pio test -e native`, so what the host tests pin is what the
+// board serves. Every read is a projection of Session, the one state model.
 class WebServerManager : private api::Backend {
 public:
-    WebServerManager();
+    // Registers the routes and starts listening. Call after the AP is up.
+    void begin();
 
-    // Initialize web server with routes and start listening.
-    // Must be called after WiFi AP is up.
-    void begin(SettingsManager* settingsManager);
-
-    // Called after a race control action so the LCD can follow the web.
-    void setRaceStateCallback(void (*cb)(WebRaceEvent)) { _raceEventCb = cb; }
-
-    // Route handlers (one per registered URI; the table is in begin()).
-    void handleRoot(HttpRequest* request);
-    void handleGetStatus(HttpRequest* request);
-    void handleGetLaps(HttpRequest* request);
-    void handleGetRSSIHistory(HttpRequest* request);
-    void handleSeatLaps(HttpRequest* request);
-    void handleGetChannels(HttpRequest* request);
-    void handleRaceExport(HttpRequest* request);
-    void handleApiAction(HttpRequest* request);  // every POST control path
-    void handleGetSPIFFSInfo(HttpRequest* request);
-    void handleStyleCSS(HttpRequest* request);
-    void handleAppJS(HttpRequest* request);
-    void handleNotFound(HttpRequest* request);
-
-#if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
-    // Update battery status (called from StandaloneMode polling loop).
-    // This caches battery data so it can be served without reading on-demand.
-    void updateBatteryStatus(float voltage, uint8_t percentage, bool isCharging = false);
-#endif
+    // Latest battery reading, polled by StandaloneMode; served in /api/status.
+    void updateBattery(const api::BatteryStatus& battery);
 
 private:
+    using Handler = void (WebServerManager::*)(HttpRequest&);
+    struct Route {
+        const char* uri;
+        esp_err_t (*entry)(httpd_req_t*);
+    };
+    static const Route kReads[];
+
+    // httpd entry point for one handler; `this` travels in user_ctx.
+    template <Handler H>
+    static esp_err_t serve(httpd_req_t* req);
+
+    void page(HttpRequest& r);
+    void styleCss(HttpRequest& r);
+    void appJs(HttpRequest& r);
+    void status(HttpRequest& r);
+    void laps(HttpRequest& r);
+    void rssiHistory(HttpRequest& r);
+    void seatLaps(HttpRequest& r);
+    void channels(HttpRequest& r);
+    void raceExport(HttpRequest& r);
+    void spiffsInfo(HttpRequest& r);
+    void action(HttpRequest& r);  // every POST control path
+
+    void route(const char* uri, httpd_method_t method, esp_err_t (*entry)(httpd_req_t*));
+    void startMdns();
+
     // --- api::Backend: the firmware side of the control API ----------------
     uint8_t seatCount() const override;
     void startRace() override;
@@ -81,26 +70,7 @@ private:
     uint8_t countdownSeconds() const override;
     bool setCountdownSeconds(uint8_t seconds) override;
 
-    // Resolved per call, never cached: the Session/SfLink singletons register
-    // themselves in begin() and a stale pointer misreports seat counts.
-    static Session* session();
-    static SfLink* link();
-
-    httpd_handle_t _server;
-    SettingsManager* _settingsManager;
-
-    void (*_raceEventCb)(WebRaceEvent) = nullptr;
-
-#if ENABLE_BATTERY_MONITOR && defined(BATTERY_ADC_PIN)
-    // Battery monitoring - cached values (updated via polling in StandaloneMode)
-    float _cachedBatteryVoltage;
-    uint8_t _cachedBatteryPercentage;
-    bool _cachedBatteryCharging;
-    bool _batteryDataValid;  // True when battery data has been read at least once
-#endif
-
-    void sendStoredFile(HttpRequest* request, const char* web_path, const char* content_type,
-                        const char* cache_control);
+    httpd_handle_t server_ = nullptr;
+    api::BatteryStatus battery_;
+    bool has_battery_ = false;
 };
-
-#endif  // WEB_SERVER_H

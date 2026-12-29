@@ -1,63 +1,39 @@
-#ifndef STANDALONE_MODE_H
-#define STANDALONE_MODE_H
+#pragma once
 
-#include "platform/hal.h"
 #include "config/config.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-
-// Forward declarations
-class SettingsManager;
-class WiFiManager;
-class WebServerManager;
+#include "web/web_server.h"
 
 #if ENABLE_BATTERY_MONITOR
-class BatteryMonitor;
+#include "hardware/battery_monitor.h"
 #endif
-
-// What the web just did to the race (declared here, defined in web_server.h);
-// the LCD is owned here, so the server reports back through a callback.
-enum class WebRaceEvent : uint8_t;
-
 #if ENABLE_LCD_UI
 #include "ui/lcd_ui.h"
 #endif
 
+// Wi-Fi, web server, battery and touchscreen: everything around the Session.
+// It holds no race state of its own - the LCD is fed from Session and settings
+// ten times a second, and its buttons write back to the same two places the web
+// API writes to, so neither UI has to be told what the other one did.
 class StandaloneMode {
 public:
-    StandaloneMode();
     void begin();
-    void process();
+    void process();  // main loop
 
 private:
-    // Module managers (using composition)
-    SettingsManager* _settingsManager;
-    WiFiManager* _wifiManager;
-    WebServerManager* _webServer;
+    void updateBattery();
 
+    WebServerManager web_;
 #if ENABLE_BATTERY_MONITOR
-    // Battery monitoring - may be nullptr if BATTERY_ADC_PIN is not defined
-    BatteryMonitor* _batteryMonitor;
+    BatteryMonitor battery_;
 #endif
 
 #if ENABLE_LCD_UI
-    // LCD UI
-    LcdUI* _lcdUI;
-    TaskHandle_t _lcdTaskHandle;
-    // user_prefs::pilotRevision() when the boot welcome was shown; a later
-    // write (the web page changing the count) dismisses the welcome.
-    uint32_t _welcomeRev = 0;
+    void beginLcd();
+    void updateLcd();
 
-    // LCD button callbacks (called from the LCD task)
-    static void lcdStartCallback();
-    static void lcdStopCallback();
-    static void lcdClearCallback();
-    // Web-initiated race actions -> keep the touchscreen in step.
-    static void lcdRaceStateCallback(WebRaceEvent ev);
-    // Threshold +/- on the timer screen (selected seat's pair).
-    static void lcdThresholdCallback(uint8_t enter);
-    static StandaloneMode* _lcdInstance;  // For static callbacks
+    LcdUI* lcd_ = nullptr;     // stays null when the panel did not come up
+    // settings::pilotRevision() when the boot welcome was shown; a later write
+    // (the web page changing the count) dismisses the welcome.
+    uint32_t welcome_rev_ = 0;
 #endif
 };
-
-#endif // STANDALONE_MODE_H

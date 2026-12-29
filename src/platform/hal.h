@@ -6,7 +6,7 @@
 // Timing and GPIO on top of ESP-IDF. This is not the Arduino core.
 
 uint32_t hal_millis();
-uint32_t hal_micros();
+// Sleeps at least `ms` (rounded up to a whole tick), so it always yields the CPU.
 void hal_delay_ms(uint32_t ms);
 void hal_delay_us(uint32_t us);
 
@@ -22,11 +22,7 @@ int hal_adc_read(int pin);
 // 8-bit LEDC duty on a shared 5 kHz timer.
 void hal_pwm_write(int pin, uint8_t duty);
 
-// 8-bit DAC write. Only the original ESP32 has a DAC; other targets ignore the call.
-void hal_dac_write(int pin, uint8_t value);
-
 long hal_map(long x, long in_min, long in_max, long out_min, long out_max);
 
 void log_line(const char* message = "");
-void log_raw(const char* message);
 void log_fmt(const char* fmt, ...);

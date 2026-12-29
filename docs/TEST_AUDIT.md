@@ -48,11 +48,11 @@ The real `src/ui/lcd_ui.cpp` + LVGL built for the host and driven by scripts:
 | Code | Why | What is covered instead |
 |---|---|---|
 | `src/ui/lcd_ui.cpp` | LVGL widget tree on a panel | rendered and steered by `tools/lcd_sim` (checks + goldens); touch feel, panel and backlight need the bench |
-| `src/link/sf_link.cpp` | UART driver + lock-held state machine | byte layouts moved to `frame.h` / `c5mk_proto.h` (tested); the rest needs a UART |
-| `src/session/session.cpp` | FreeRTOS spinlock, SfLink | lap timing in `lap_timer.h`; threshold/seat rules in `settings_rules.h` / `calibration.h`; the API paths are exercised through `test_web_api.cpp` with a fake backend |
+| `src/link/sf_link.cpp` | UART driver + lock-held state machine | byte layouts in `frame.h` / `c5mk_proto.h` (tested); the state machine runs against the real node code in `test/compat/` |
+| `src/session/session.cpp` | FreeRTOS spinlock, SfLink | whole races in `test/compat/`; lap timing in `lap_timer.h`; threshold/seat rules in `settings_rules.h` / `calibration.h`; the API paths are exercised through `test_web_api.cpp` with a fake backend |
 | `src/web/web_server.cpp` | ESP-IDF httpd | validation/formatting moved to `web_api.h` / `web_json.h` (tested); handlers are thin; the page ↔ registry contract is tested |
 | `src/platform/*.cpp` | ESP-IDF wrappers (hal, NVS, SPIFFS, httpd) | query parsing lives in `api::Params` / `json_writer.h` (tested) |
-| `src/settings/settings_manager.cpp`, `wifi_manager.cpp` | NVS / Wi-Fi stack | threshold resolution in `settings_rules.h`; AP SSID rules in `wifi_ap.h` (tested) |
+| `src/settings/settings.cpp`, `wifi_manager.cpp` | NVS / Wi-Fi stack | threshold resolution in `settings_rules.h`; AP SSID rules in `wifi_ap.h` (tested) |
 | `src/hardware/{battery_monitor,CST820,lcd_panel}.cpp` | GPIO/ADC/PWM/SPI/I2C | battery arithmetic in `battery_math.h`; pin maps by the board pin checks |
 | `src/standalone_mode.cpp`, `src/main.cpp` | orchestration | — |
 
@@ -109,7 +109,7 @@ Kept for context — these were found against the 3.x line and fixed there.
 ## Residual risks
 
 - `src/web/web_server.cpp` shares one static response buffer
-  (`JSON_RESPONSE_BUFFER_SIZE`, 32 KB) across handlers; it relies on ESP-IDF's
+  (`WEB_BUFFER_SIZE`, 4 KB, streamed when a body is longer) across handlers; it relies on ESP-IDF's
   httpd running handlers serially (it does by default).
 - The on-device (RF) behaviour is only as good as the C5VTX rig runs — the
   automated layers prove logic and layout, not the radio.

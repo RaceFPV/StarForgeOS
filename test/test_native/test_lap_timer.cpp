@@ -82,10 +82,10 @@ void test_lap_history_is_oldest_first(void) {
     TEST_ASSERT_EQUAL_UINT16(1000, out[0]);
     TEST_ASSERT_EQUAL_UINT16(2000, out[1]);
     TEST_ASSERT_EQUAL_UINT16(3000, out[2]);
-    // A smaller request returns the oldest entries, not the newest.
+    // A smaller request drops the oldest entries, never the lap just flown.
     TEST_ASSERT_EQUAL_UINT8(2, t.history(out, 2));
-    TEST_ASSERT_EQUAL_UINT16(1000, out[0]);
-    TEST_ASSERT_EQUAL_UINT16(2000, out[1]);
+    TEST_ASSERT_EQUAL_UINT16(2000, out[0]);
+    TEST_ASSERT_EQUAL_UINT16(3000, out[1]);
 }
 
 void test_lap_history_wraps(void) {
@@ -133,8 +133,7 @@ void test_lap_peak_is_recorded_with_the_lap(void) {
 
     uint16_t ms[8] = {0};
     uint8_t pk[8] = {0};
-    TEST_ASSERT_EQUAL_UINT8(3, t.history(ms, 8));
-    TEST_ASSERT_EQUAL_UINT8(3, t.historyPeaks(pk, 8));
+    TEST_ASSERT_EQUAL_UINT8(3, t.history(ms, 8, pk));
     TEST_ASSERT_EQUAL_UINT16(6000, ms[0]);
     TEST_ASSERT_EQUAL_UINT8(205, pk[0]);
     TEST_ASSERT_EQUAL_UINT8(190, pk[1]);
@@ -144,8 +143,9 @@ void test_lap_peak_is_recorded_with_the_lap(void) {
     sf::LapTimer z;
     z.onCrossing(1000 * kMs, true, kMinLap);
     z.onCrossing(5000 * kMs, true, kMinLap);
+    uint16_t zm[4] = {0};
     uint8_t zp[4] = {9, 9, 9, 9};
-    TEST_ASSERT_EQUAL_UINT8(1, z.historyPeaks(zp, 4));
+    TEST_ASSERT_EQUAL_UINT8(1, z.history(zm, 4, zp));
     TEST_ASSERT_EQUAL_UINT8(0, zp[0]);
 }
 
@@ -162,4 +162,41 @@ void test_lap_rebase_lets_a_rebooted_node_clock_count_again(void) {
     TEST_ASSERT_EQUAL_UINT16(7000, ms);
     TEST_ASSERT_EQUAL_UINT16(2, t.laps());                            // history survived
     TEST_ASSERT_EQUAL_UINT16(6000, t.bestMs());
+}
+
+// The node's clock is 32 bits of microseconds: it wraps every 71.6 minutes, and
+// every lap after the wrap used to be dropped as "out of order".
+void test_lap_survives_the_node_clock_wrap(void) {
+    sf::LapTimer t;
+    const uint32_t before = 0xFFFFFFFFu - 5000000u;   // 5 s before the wrap
+    uint16_t ms = 0;
+    TEST_ASSERT_FALSE(t.onCrossing(before, true, 3000));
+    TEST_ASSERT_TRUE(t.onCrossing(before + 20000000u, true, 3000, &ms));
+    TEST_ASSERT_EQUAL_UINT16(20000, ms);
+    TEST_ASSERT_TRUE(t.onCrossing(before + 41000000u, true, 3000, &ms));
+    TEST_ASSERT_EQUAL_UINT16(21000, ms);
+    // A late duplicate from before the wrap still counts for nothing.
+    TEST_ASSERT_FALSE(t.onCrossing(before, true, 3000));
+    TEST_ASSERT_EQUAL_UINT16(2, t.laps());
+}
+
+// Asking for fewer laps than there are answers the newest, and says where they
+// sit in the race.
+void test_lap_history_window(void) {
+    sf::LapTimer t;
+    for (uint16_t i = 1; i <= 70; ++i) t.record(i * 100, (uint8_t)i);
+    uint16_t ms[5] = {0};
+    uint8_t pk[5] = {0};
+    sf::LapTimer::Window w;
+    TEST_ASSERT_EQUAL_UINT8(5, t.history(ms, 5, pk, &w));
+    TEST_ASSERT_EQUAL_UINT16(6600, ms[0]);
+    TEST_ASSERT_EQUAL_UINT16(7000, ms[4]);
+    TEST_ASSERT_EQUAL_UINT8(70, pk[4]);
+    TEST_ASSERT_EQUAL_UINT16(66, w.first_lap);
+    TEST_ASSERT_EQUAL_UINT32(65u * 66u / 2u * 100u, w.before_ms);   // laps 1..65
+
+    sf::LapTimer empty;
+    TEST_ASSERT_EQUAL_UINT8(0, empty.history(ms, 5, pk, &w));
+    TEST_ASSERT_EQUAL_UINT16(1, w.first_lap);
+    TEST_ASSERT_EQUAL_UINT32(0, w.before_ms);
 }

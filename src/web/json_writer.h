@@ -10,10 +10,18 @@
 // This class makes the check once. An append that does not fit leaves the
 // buffer exactly as it was, sets ok() false, and makes every later append a
 // no-op, so a truncated JSON body can never be sent by accident.
+//
+// Two extras keep the formatters short and the RAM small:
+//   - the key helpers (kv*, obj, arr) insert the separating comma themselves, so
+//     a formatter is a list of fields rather than a ladder of `if (!w.ch(','))`;
+//   - a writer given a Sink hands the buffer over each time it fills, so a long
+//     response (RSSI trace, race export) needs a few KB instead of one buffer
+//     the size of the document.
 #pragma once
 
 #include <cstdarg>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -21,12 +29,16 @@ namespace api {
 
 class Writer {
  public:
-  Writer(char* buf, size_t cap) : buf_(buf), cap_(cap) {
+  // Takes a full buffer. Returning false (the client went away) fails the writer.
+  using Sink = bool (*)(void* ctx, const char* data, size_t len);
+
+  Writer(char* buf, size_t cap, Sink sink = nullptr, void* ctx = nullptr)
+      : buf_(buf), cap_(cap), sink_(sink), ctx_(ctx) {
     if (buf_ && cap_) buf_[0] = '\0';
   }
 
   bool ok() const { return ok_; }
-  size_t size() const { return len_; }
+  size_t size() const { return len_; }  // bytes still in the buffer
   const char* c_str() const { return (buf_ && cap_) ? buf_ : ""; }
 
   // Append verbatim. Returns false when the text does not fit.
@@ -37,10 +49,12 @@ class Writer {
 
   bool raw(const char* s, size_t n) {
     if (!ok_ || !s) return fail();
-    if (n + 1 > cap_ - len_) return fail();
+    if (n + 1 > cap_ - len_ && !(flush() && n + 1 <= cap_)) return fail();
+    if (n == 0) return true;
     std::memcpy(buf_ + len_, s, n);
     len_ += n;
     buf_[len_] = '\0';
+    last_ = s[n - 1];
     return true;
   }
 
@@ -90,19 +104,50 @@ class Writer {
     return fail();
   }
 
-  // "key":
-  bool key(const char* k) { return str(k) && ch(':'); }
+  // "key": - preceded by a comma unless it opens an object or follows one.
+  bool key(const char* k) { return comma() && str(k) && ch(':'); }
 
   bool kv(const char* k, const char* v) { return key(k) && str(v); }
-  bool kvInt(const char* k, long v) { return key(k) && fmt("%ld", v); }
-  bool kvUInt(const char* k, unsigned long v) { return key(k) && fmt("%lu", v); }
+  bool kvInt(const char* k, long v) { return key(k) && integer(v); }
+  bool kvUInt(const char* k, unsigned long v) { return key(k) && uinteger(v); }
   bool kvBool(const char* k, bool v) { return key(k) && raw(v ? "true" : "false"); }
   bool kvFloat(const char* k, double v) { return key(k) && fmt("%.2f", v); }
 
-  // Writes "," unless `first` is true. Flip `first` afterwards.
-  bool sep(bool first) { return first ? true : ch(','); }
+  // Open an object: as an array element (no key) or as a member.
+  bool obj() { return comma() && ch('{'); }
+  bool obj(const char* k) { return key(k) && ch('{'); }
+  bool arr(const char* k) { return key(k) && ch('['); }
+
+  // Array element.
+  bool value(unsigned long v) { return comma() && uinteger(v); }
+
+  // Bare numbers. vsnprintf per sample dominated the export, so no printf here.
+  bool uinteger(unsigned long v) {
+    char tmp[20];
+    size_t i = sizeof(tmp);
+    do {
+      tmp[--i] = static_cast<char>('0' + v % 10);
+      v /= 10;
+    } while (v);
+    return raw(tmp + i, sizeof(tmp) - i);
+  }
+  bool integer(long v) {
+    if (v >= 0) return uinteger(static_cast<unsigned long>(v));
+    return ch('-') && uinteger(0ul - static_cast<unsigned long>(v));
+  }
 
  private:
+  bool comma() {
+    const bool first = last_ == '\0' || last_ == '{' || last_ == '[' || last_ == ',' || last_ == ':';
+    return first ? ok_ : ch(',');
+  }
+
+  bool flush() {
+    if (!sink_ || len_ == 0 || !sink_(ctx_, buf_, len_)) return false;
+    len_ = 0;
+    return true;
+  }
+
   bool fail() {
     ok_ = false;
     return false;
@@ -110,7 +155,10 @@ class Writer {
 
   char* buf_;
   size_t cap_;
+  Sink sink_;
+  void* ctx_;
   size_t len_ = 0;
+  char last_ = '\0';  // last byte written, for comma(); survives a flush
   bool ok_ = true;
 };
 

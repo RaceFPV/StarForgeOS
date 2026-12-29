@@ -6,8 +6,8 @@
 
 namespace {
 
-constexpr size_t kStatusBuffer = 2048;   // JSON_STATUS_BUFFER_SIZE in web_server.cpp
-constexpr size_t kSeatLapsBuffer = 2048; // handleSeatLaps' static buffer
+constexpr size_t kStatusBuffer = 2048;   // half of WEB_BUFFER_SIZE: one send, never chunked
+constexpr size_t kSeatLapsBuffer = 2048;
 
 api::StatusView fullStatus(void) {
   api::StatusView v;
@@ -172,25 +172,22 @@ void test_status_c5_proto_names(void) {
 }
 
 void test_laps_rows_and_json(void) {
-  const uint32_t ts[] = {10500, 16700, 22800};
+  const uint16_t times[] = {500, 6200, 6100};
   const uint8_t peaks[] = {210, 205, 199};
   api::LapRow rows[3];
-  TEST_ASSERT_EQUAL_UINT(3, api::buildLapRows(ts, peaks, 3, 10000, rows, 3));
-  TEST_ASSERT_EQUAL_UINT32(500, rows[0].lap_time_ms);   // from the race start
-  TEST_ASSERT_EQUAL_UINT32(6200, rows[1].lap_time_ms);
-  TEST_ASSERT_EQUAL_UINT32(6100, rows[2].lap_time_ms);
+  TEST_ASSERT_EQUAL_UINT(3, api::buildLapRows(times, peaks, 3, 1, 10000, rows));
+  TEST_ASSERT_EQUAL_UINT32(500, rows[0].lap_time_ms);
+  TEST_ASSERT_EQUAL_UINT32(10500, rows[0].timestamp_ms);  // cumulative from the start
+  TEST_ASSERT_EQUAL_UINT32(16700, rows[1].timestamp_ms);
+  TEST_ASSERT_EQUAL_UINT32(22800, rows[2].timestamp_ms);
   TEST_ASSERT_EQUAL_UINT16(3, rows[2].lap_number);
   TEST_ASSERT_EQUAL_UINT8(205, rows[1].peak_rssi);
 
-  // A lap timestamp earlier than the start clamps to 0 instead of wrapping.
-  const uint32_t early[] = {9000, 9600};
-  api::LapRow e[2];
-  TEST_ASSERT_EQUAL_UINT(2, api::buildLapRows(early, peaks, 2, 10000, e, 2));
-  TEST_ASSERT_EQUAL_UINT32(0, e[0].lap_time_ms);
-
-  // The output array is a hard cap.
-  api::LapRow one[1];
-  TEST_ASSERT_EQUAL_UINT(1, api::buildLapRows(ts, peaks, 3, 10000, one, 1));
+  // A window that starts mid-race keeps the real lap numbers.
+  api::LapRow late[1];
+  TEST_ASSERT_EQUAL_UINT(1, api::buildLapRows(times, peaks, 1, 51, 90000, late));
+  TEST_ASSERT_EQUAL_UINT16(51, late[0].lap_number);
+  TEST_ASSERT_EQUAL_UINT32(90500, late[0].timestamp_ms);
 
   char buf[512];
   api::Writer w(buf, sizeof(buf));
@@ -310,9 +307,7 @@ void test_rssi_history_json(void) {
     big[i].t = 4294967295u - (uint32_t)i;
     big[i].r = 255;
   }
-  const size_t fit = api::maxRssiHistorySamples(sizeof(bigbuf));
-  TEST_ASSERT_TRUE(fit > 800);
-  TEST_ASSERT_TRUE(fit < 1500);
+  const size_t fit = 1000;
   api::Writer bw(bigbuf, sizeof(bigbuf));
   TEST_ASSERT_TRUE(api::formatRssiHistory(big, fit, bw));
   TEST_ASSERT_TRUE(bw.size() < sizeof(bigbuf));

@@ -4,7 +4,7 @@
 // `enter_rssi` / `exit_rssi`. A board that has never seen a threshold, one
 // written by the old firmware, and one written by this one all come through
 // the same function, which is why it is here and not inline in
-// settings_manager.cpp.
+// settings.cpp.
 #pragma once
 
 #include <cstdint>

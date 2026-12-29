@@ -98,80 +98,74 @@ struct StatusView {
 };
 
 // `seats` (int) is the seat count and `seats_detail[]` the per-seat array.
-// Returns false (writer failed, ok() is false) rather than a short body.
+// The writer is sticky: the first append that does not fit fails everything
+// after it, so one ok() at the end is the whole check.
 inline bool formatStatus(const StatusView& v, Writer& w) {
-  if (!w.ch('{')) return false;
-  if (!w.kv("status", v.racing ? "racing" : "ready")) return false;
-  if (!w.ch(',') || !w.kvUInt("lap_count", v.lap_count)) return false;
-  if (!w.ch(',') || !w.kvUInt("uptime", v.uptime_ms)) return false;
-  if (!w.ch(',') || !w.kvUInt("rssi", v.rssi)) return false;
-  if (!w.ch(',') || !w.kvUInt("frequency", v.frequency)) return false;
-  if (!w.ch(',') || !w.kvUInt("enter_rssi", v.enter_rssi)) return false;
-  if (!w.ch(',') || !w.kvUInt("exit_rssi", v.exit_rssi)) return false;
-  if (!w.ch(',') || !w.kvUInt("threshold", v.enter_rssi)) return false;
-  if (!w.ch(',') || !w.kvBool("crossing", v.crossing)) return false;
+  w.obj();
+  w.kv("status", v.racing ? "racing" : "ready");
+  w.kvUInt("lap_count", v.lap_count);
+  w.kvUInt("uptime", v.uptime_ms);
+  w.kvUInt("rssi", v.rssi);
+  w.kvUInt("frequency", v.frequency);
+  w.kvUInt("enter_rssi", v.enter_rssi);
+  w.kvUInt("exit_rssi", v.exit_rssi);
+  w.kvUInt("threshold", v.enter_rssi);
+  w.kvBool("crossing", v.crossing);
+  w.kv("receiver", v.receiver ? v.receiver : "none");
+  w.kvUInt("seats", v.seats);
+  w.kvBool("receiver_lost", v.receiver_lost);
+  w.kvUInt("seat_count", v.seat_count);
+  w.kvBool("race_active", v.race_active);
+  w.kvUInt("selected_seat", v.selected_seat);
 
-  if (!w.ch(',') || !w.kv("receiver", v.receiver ? v.receiver : "none")) return false;
-  if (!w.ch(',') || !w.kvUInt("seats", v.seats)) return false;
-  if (!w.ch(',') || !w.kvBool("receiver_lost", v.receiver_lost)) return false;
-
-  if (!w.ch(',') || !w.kvUInt("seat_count", v.seat_count)) return false;
-  if (!w.ch(',') || !w.kvBool("race_active", v.race_active)) return false;
-  if (!w.ch(',') || !w.kvUInt("selected_seat", v.selected_seat)) return false;
-  if (!w.ch(',') || !w.key("seats_detail") || !w.ch('[')) return false;
+  w.arr("seats_detail");
   const uint8_t n = v.seat_detail_count > 8 ? 8 : v.seat_detail_count;
   for (uint8_t i = 0; i < n; ++i) {
     const SeatStatus& s = v.seat_detail[i];
-    if (i && !w.ch(',')) return false;
-    if (!w.ch('{')) return false;
-    if (!w.kvUInt("s", s.index)) return false;
-    if (!w.ch(',') || !w.kvUInt("rssi", s.rssi)) return false;
-    if (!w.ch(',') || !w.kvUInt("laps", s.laps)) return false;
-    if (!w.ch(',') || !w.kvUInt("peak", s.peak)) return false;
-    if (!w.ch(',') || !w.kvUInt("mhz", s.mhz)) return false;
-    if (!w.ch(',') || !w.kvUInt("last_lap_ms", s.last_lap_ms)) return false;
-    if (!w.ch(',') || !w.kvUInt("best_lap_ms", s.best_lap_ms)) return false;
-    if (!w.ch(',') || !w.kvUInt("e", s.enter_rssi)) return false;
-    if (!w.ch(',') || !w.kvUInt("x", s.exit_rssi)) return false;
-    if (!w.ch(',') || !w.kvBool("o", s.thr_override)) return false;
-    if (!w.ch('}')) return false;
+    w.obj();
+    w.kvUInt("s", s.index);
+    w.kvUInt("rssi", s.rssi);
+    w.kvUInt("laps", s.laps);
+    w.kvUInt("peak", s.peak);
+    w.kvUInt("mhz", s.mhz);
+    w.kvUInt("last_lap_ms", s.last_lap_ms);
+    w.kvUInt("best_lap_ms", s.best_lap_ms);
+    w.kvUInt("e", s.enter_rssi);
+    w.kvUInt("x", s.exit_rssi);
+    w.kvBool("o", s.thr_override);
+    w.ch('}');
   }
-  if (!w.ch(']')) return false;
+  w.ch(']');
 
   if (v.has_c5) {
-    const char* proto = v.c5.transport == 1 ? "sflink" : (v.c5.transport == 2 ? "c5mk" : "none");
-    if (!w.ch(',') || !w.key("c5") || !w.ch('{')) return false;
-    if (!w.kvBool("connected", v.c5.connected)) return false;
-    if (!w.ch(',') || !w.key("fw") || !w.fmt("\"%u.%u.%u\"", v.c5.fw_major, v.c5.fw_minor,
-                                             v.c5.fw_patch)) {
-      return false;
-    }
-    if (!w.ch(',') || !w.kvUInt("seats_max", v.c5.seats_max)) return false;
-    if (!w.ch(',') || !w.kvUInt("seats_active", v.c5.seats_active)) return false;
-    if (!w.ch(',') || !w.kvUInt("link_pair", v.c5.link_pair)) return false;
-    if (!w.ch(',') || !w.kvUInt("frames_ok", v.c5.frames_ok)) return false;
-    if (!w.ch(',') || !w.kv("proto", proto)) return false;
-    if (!w.ch('}')) return false;
+    w.obj("c5");
+    w.kvBool("connected", v.c5.connected);
+    w.key("fw");
+    w.fmt("\"%u.%u.%u\"", v.c5.fw_major, v.c5.fw_minor, v.c5.fw_patch);
+    w.kvUInt("seats_max", v.c5.seats_max);
+    w.kvUInt("seats_active", v.c5.seats_active);
+    w.kvUInt("link_pair", v.c5.link_pair);
+    w.kvUInt("frames_ok", v.c5.frames_ok);
+    w.kv("proto", v.c5.transport == 1 ? "sflink" : (v.c5.transport == 2 ? "c5mk" : "none"));
+    w.ch('}');
   }
 
   if (v.has_battery) {
-    if (!w.ch(',') || !w.key("battery") || !w.ch('{')) return false;
-    if (!w.kvFloat("voltage", v.battery.voltage)) return false;
-    if (!w.ch(',') || !w.kvUInt("percentage", v.battery.percentage)) return false;
-    if (!w.ch(',') || !w.kvBool("charging", v.battery.charging)) return false;
-    if (!w.ch('}')) return false;
+    w.obj("battery");
+    w.kvFloat("voltage", v.battery.voltage);
+    w.kvUInt("percentage", v.battery.percentage);
+    w.kvBool("charging", v.battery.charging);
+    w.ch('}');
   }
 
-  if (!w.ch(',') || !w.kvBool("audio_enabled", v.audio_enabled)) return false;
-  if (!w.ch(',') || !w.kv("view", v.view ? v.view : "pilots")) return false;
-  if (!w.ch(',') || !w.kvBool("pilots_chosen", v.pilots_chosen)) return false;
-  if (!w.ch(',') || !w.kvBool("pilots_ask", v.pilots_ask)) return false;
-  if (!w.ch(',') || !w.kvBool("pilots_pending", v.pilots_pending)) return false;
-  if (!w.ch(',') || !w.kvUInt("countdown", v.countdown)) return false;
-  if (v.firmware) {
-    if (!w.ch(',') || !w.kv("firmware", v.firmware)) return false;
-  }
-  if (!w.ch('}')) return false;
+  w.kvBool("audio_enabled", v.audio_enabled);
+  w.kv("view", v.view ? v.view : "pilots");
+  w.kvBool("pilots_chosen", v.pilots_chosen);
+  w.kvBool("pilots_ask", v.pilots_ask);
+  w.kvBool("pilots_pending", v.pilots_pending);
+  w.kvUInt("countdown", v.countdown);
+  if (v.firmware) w.kv("firmware", v.firmware);
+  w.ch('}');
   return w.ok();
 }
 
@@ -184,70 +178,61 @@ struct LapRow {
   uint8_t peak_rssi = 0;
 };
 
-// The first lap is measured from the race start, every later one from the lap
-// before it. A timestamp that predates the start (a lap that arrived before
-// the clock was set) clamps to 0 rather than wrapping to 4 294 967 295 ms.
-inline uint32_t lapTimeMs(uint32_t timestamp_ms, uint32_t previous_ms) {
-  return timestamp_ms >= previous_ms ? timestamp_ms - previous_ms : 0;
-}
-
-inline size_t buildLapRows(const uint32_t* timestamps_ms, const uint8_t* peaks, size_t count,
-                           uint32_t race_start_ms, LapRow* out, size_t cap) {
-  if (!timestamps_ms || !peaks || !out) return 0;
-  const size_t n = count < cap ? count : cap;
-  for (size_t i = 0; i < n; ++i) {
-    LapRow& r = out[i];
-    r.lap_number = static_cast<uint16_t>(i + 1);
-    r.timestamp_ms = timestamps_ms[i];
-    r.peak_rssi = peaks[i];
-    if (i == 0) {
-      r.lap_time_ms = lapTimeMs(timestamps_ms[0], race_start_ms);
-    } else {
-      r.lap_time_ms = lapTimeMs(timestamps_ms[i], timestamps_ms[i - 1]);
-    }
+// Rows for the last `count` laps of a pilot (oldest first), for /api/laps and
+// the export alike. `first_lap` is the 1-based number of the first one and
+// `start_ms` the clock at which it began, so a lap keeps its real number and
+// time after older ones have dropped out of the window.
+inline size_t buildLapRows(const uint16_t* times_ms, const uint8_t* peaks, size_t count,
+                           uint16_t first_lap, uint32_t start_ms, LapRow* out) {
+  if (!times_ms || !peaks || !out) return 0;
+  uint32_t t = start_ms;
+  for (size_t i = 0; i < count; ++i) {
+    t += times_ms[i];
+    out[i].lap_number = static_cast<uint16_t>(first_lap + i);
+    out[i].timestamp_ms = t;
+    out[i].lap_time_ms = times_ms[i];
+    out[i].peak_rssi = peaks[i];
   }
-  return n;
+  return count;
 }
 
 inline bool formatLaps(const LapRow* rows, size_t count, Writer& w) {
-  if (!w.ch('[')) return false;
+  w.ch('[');
   for (size_t i = 0; i < count; ++i) {
-    const LapRow& r = rows[i];
-    if (i && !w.ch(',')) return false;
-    if (!w.ch('{')) return false;
-    if (!w.kvUInt("lap_number", r.lap_number)) return false;
-    if (!w.ch(',') || !w.kvUInt("timestamp_ms", r.timestamp_ms)) return false;
-    if (!w.ch(',') || !w.kvUInt("peak_rssi", r.peak_rssi)) return false;
-    if (!w.ch(',') || !w.kvUInt("lap_time_ms", r.lap_time_ms)) return false;
-    if (!w.ch('}')) return false;
+    w.obj();
+    w.kvUInt("lap_number", rows[i].lap_number);
+    w.kvUInt("timestamp_ms", rows[i].timestamp_ms);
+    w.kvUInt("peak_rssi", rows[i].peak_rssi);
+    w.kvUInt("lap_time_ms", rows[i].lap_time_ms);
+    w.ch('}');
   }
-  return w.ch(']') && w.ok();
+  w.ch(']');
+  return w.ok();
 }
 
 // --- /api/seat_laps ---------------------------------------------------------
 
 struct SeatLapsView {
+  static constexpr uint8_t kMax = 20;
   uint8_t seat = 0;
   uint8_t count = 0;
-  uint16_t laps[20];
+  uint16_t laps[kMax];
 };
 
 inline bool formatSeatLaps(const SeatLapsView* seats, size_t count, Writer& w) {
-  if (!w.raw("{\"seats\":[") ) return false;
+  w.obj();
+  w.arr("seats");
   for (size_t i = 0; i < count; ++i) {
     const SeatLapsView& s = seats[i];
-    if (i && !w.ch(',')) return false;
-    if (!w.ch('{') || !w.kvUInt("s", s.seat) || !w.ch(',') || !w.key("laps") || !w.ch('[')) {
-      return false;
-    }
-    const uint8_t n = s.count > 20 ? 20 : s.count;
-    for (uint8_t k = 0; k < n; ++k) {
-      if (k && !w.ch(',')) return false;
-      if (!w.fmt("%u", s.laps[k])) return false;
-    }
-    if (!w.raw("]}")) return false;
+    w.obj();
+    w.kvUInt("s", s.seat);
+    w.arr("laps");
+    const uint8_t n = s.count > SeatLapsView::kMax ? SeatLapsView::kMax : s.count;
+    for (uint8_t k = 0; k < n; ++k) w.value(s.laps[k]);
+    w.raw("]}");
   }
-  return w.raw("]}") && w.ok();
+  w.raw("]}");
+  return w.ok();
 }
 
 // --- /api/get_channels ------------------------------------------------------
@@ -273,29 +258,23 @@ inline bool formatChannels(const char* band, Writer& w) {
     }
     if (only < 0) return false;
   }
-  if (!w.ch('{')) return false;
-  if (only >= 0) {
-    if (!w.kv("band", sf::bandName(only)) || !w.ch(',')) return false;
-  }
-  if (!w.key("bands") || !w.ch('{')) return false;
-  bool first_band = true;
+  w.obj();
+  if (only >= 0) w.kv("band", sf::bandName(only));
+  w.obj("bands");
   for (uint8_t b = 0; b < sf::kBandCount; ++b) {
     if (only >= 0 && b != only) continue;
-    if (!first_band && !w.ch(',')) return false;
-    first_band = false;
-    if (!w.key(sf::bandName(b)) || !w.ch('[')) return false;
+    w.arr(sf::bandName(b));
     for (uint8_t c = 0; c < sf::kChannelsPerBand; ++c) {
-      if (c && !w.ch(',')) return false;
-      // channel label: band letter + 1-based number, e.g. "R3"
-      if (!w.ch('{') || !w.key("channel") || !w.fmt("\"%s%u\"", sf::bandName(b), c + 1)) {
-        return false;
-      }
-      if (!w.ch(',') || !w.kvUInt("frequency", sf::kBandTable[b][c])) return false;
-      if (!w.ch('}')) return false;
+      w.obj();
+      w.key("channel");  // band name + 1-based number, e.g. "R3"
+      w.fmt("\"%s%u\"", sf::bandName(b), c + 1);
+      w.kvUInt("frequency", sf::kBandTable[b][c]);
+      w.ch('}');
     }
-    if (!w.ch(']')) return false;
+    w.ch(']');
   }
-  return w.ch('}') && w.ch('}') && w.ok();
+  w.raw("}}");
+  return w.ok();
 }
 
 // --- /api/rssi_history ------------------------------------------------------
@@ -305,31 +284,38 @@ struct RssiRow {
   uint16_t r = 0;
 };
 
-// Worst-case JSON for one sample: {"t":4294967295,"r":255} is 27 bytes plus the
-// separating comma. The old handler budgeted 20 bytes a sample and therefore
-// believed 1 633 samples would fit a 32 KB buffer; at the top of the range
-// they need 45 KB, and the loop stopped mid-array.
-inline constexpr size_t kRssiSampleJsonBytes = 30;
+// Where the samples of a trace come from. The firmware reads them out of the
+// Session ring one at a time while the response streams, so a full trace needs
+// no copy; a plain array converts implicitly. at() answering false means the
+// sample is gone (the trace was cleared mid-response) and fails the response.
+struct RssiSource {
+  bool (*at)(const void* ctx, size_t i, RssiRow& out) = nullptr;
+  const void* ctx = nullptr;
 
-// How many samples fit in `cap` bytes of response buffer (64 bytes of header).
-inline size_t maxRssiHistorySamples(size_t cap) {
-  if (cap <= 64 + kRssiSampleJsonBytes) return 0;
-  return (cap - 64) / kRssiSampleJsonBytes;
-}
+  RssiSource() = default;
+  RssiSource(bool (*fn)(const void*, size_t, RssiRow&), const void* c) : at(fn), ctx(c) {}
+  RssiSource(const RssiRow* rows)
+      : at([](const void* c, size_t i, RssiRow& out) {
+          out = static_cast<const RssiRow*>(c)[i];
+          return true;
+        }),
+        ctx(rows) {}
+};
 
-inline bool formatRssiHistory(const RssiRow* rows, size_t count, Writer& w) {
-  if (!w.raw("{\"count\":") || !w.fmt("%lu", static_cast<unsigned long>(count)) ||
-      !w.raw(",\"samples\":[")) {
-    return false;
+inline bool formatRssiHistory(const RssiSource& rows, size_t count, Writer& w) {
+  w.obj();
+  w.kvUInt("count", count);
+  w.arr("samples");
+  RssiRow r;
+  for (size_t i = 0; i < count && w.ok(); ++i) {
+    if (!rows.at || !rows.at(rows.ctx, i, r)) return false;
+    w.obj();
+    w.kvUInt("t", r.t);
+    w.kvUInt("r", r.r);
+    w.ch('}');
   }
-  for (size_t i = 0; i < count; ++i) {
-    if (i && !w.ch(',')) return false;
-    if (!w.ch('{') || !w.kvUInt("t", rows[i].t) || !w.ch(',') || !w.kvUInt("r", rows[i].r) ||
-        !w.ch('}')) {
-      return false;
-    }
-  }
-  return w.raw("]}") && w.ok();
+  w.raw("]}");
+  return w.ok();
 }
 
 }  // namespace api

@@ -1,1122 +1,699 @@
-// Race Timer JavaScript
-class RaceTimer {
-    constructor() {
-        this.socket = null;
-        this.isConnected = false;
-        this.raceActive = false;
-        this.laps = [];
-        this.currentStatus = {};
-        this.audioEnabled = true;
-        this.audioInitialised = false;  // until /api/status reports audio_enabled
-        this.viewInitialised = false;   // until the stored view arrives in /api/status
-        this.speechSynthesis = window.speechSynthesis;
-        this.lastLapCount = null;  // Track last known lap count to avoid unnecessary /api/laps calls
-        this.countdownSeconds = 5;  // /api/status countdown: 5, 10 or 15
-
-        // RSSI Graph variables
-        this.rssiHistory = [];
-        this.maxHistory = 150; // 150 points for scrolling graph
-        this.rssiCanvas = null;
-        this.rssiCtx = null;
-
-        this.initializeUI();
-        this.initializeCanvas();
-        this.loadChannels();
-        this.connectWebSocket();
-    }
-    
-    initializeCanvas() {
-        this.rssiCanvas = document.getElementById('rssiCanvas');
-        if (this.rssiCanvas) {
-            this.rssiCtx = this.rssiCanvas.getContext('2d');
-            // Set canvas size to match display size
-            const container = this.rssiCanvas.parentElement;
-            this.rssiCanvas.width = container.clientWidth;
-            this.rssiCanvas.height = container.clientHeight;
-            
-            console.log('Canvas initialized:', this.rssiCanvas.width, 'x', this.rssiCanvas.height);
-            
-            // Start drawing loop
-            this.drawGraph();
-        } else {
-            console.error('RSSI Canvas not found');
-        }
-    }
-    
-    async loadChannels() {
-        try {
-            console.log('Loading channels from API...');
-            const response = await fetch('/api/get_channels');
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            const data = await response.json();
-            console.log('Channels loaded:', data);
-            this.populateChannels(data);
-        } catch (error) {
-            console.error('Error loading channels:', error);
-            // Set a fallback message
-            const channelSelect = document.getElementById('channelSelect');
-            if (channelSelect) {
-                channelSelect.innerHTML = '<option value="">Error loading channels</option>';
-            }
-        }
-    }
-    
-    populateChannels(data) {
-        const bandSelect = document.getElementById('bandSelect');
-        const channelSelect = document.getElementById('channelSelect');
-        
-        if (!bandSelect || !channelSelect) {
-            console.error('Band or channel select elements not found');
-            return;
-        }
-        
-        if (!data.bands) {
-            console.error('No bands data in response:', data);
-            channelSelect.innerHTML = '<option value="">No channels available</option>';
-            return;
-        }
-        
-        // Store channel data
-        this.channelData = data.bands;
-
-        // Build the band list from what the firmware actually has. The page used
-        // to carry its own four names (Raceband/Fatshark/Boscam_A/Boscam_E), so
-        // LowRace and Boscam B were unreachable from the web at all.
-        const names = Object.keys(this.channelData);
-        const keep = bandSelect.value;
-        bandSelect.innerHTML = '';
-        names.forEach((name) => {
-            const option = document.createElement('option');
-            option.value = name;
-            option.textContent = name;
-            bandSelect.appendChild(option);
-        });
-        if (keep && names.indexOf(keep) >= 0) bandSelect.value = keep;
-
-        // Populate channels for selected band
-        const updateChannelOptions = (bandName) => {
-            const channels = this.channelData[bandName] || [];
-            channelSelect.innerHTML = '';
-            
-            if (channels.length === 0) {
-                channelSelect.innerHTML = '<option value="">No channels for this band</option>';
-                return;
-            }
-            
-            channels.forEach(ch => {
-                const option = document.createElement('option');
-                option.value = ch.frequency;
-                option.textContent = `${ch.channel} (${ch.frequency} MHz)`;
-                channelSelect.appendChild(option);
-            });
-            
-            console.log(`Populated ${channels.length} channels for ${bandName}`);
-        };
-        
-        // Initial population
-        updateChannelOptions(bandSelect.value);
-        
-        // Store reference for global function
-        this.updateChannelOptions = updateChannelOptions;
-    }
-    
-    initializeUI() {
-        // One threshold slider (the ENTER level; the board derives the exit
-        // level 6 below). A drag must not be overruled by the 250 ms poll.
-        const thresholdSlider = document.getElementById('thresholdSlider');
-        if (thresholdSlider) {
-            thresholdSlider.addEventListener('input', () => {
-                this._thrBusyAt = Date.now();
-                this.updateThresholdLines();
-            });
-        }
-
-        // Remember when the band/channel selects are being used, so a status
-        // poll does not rebuild the channel list under an open dropdown.
-        ['bandSelect', 'channelSelect'].forEach((id) => {
-            const el = document.getElementById(id);
-            if (!el) return;
-            ['pointerdown', 'touchstart', 'keydown', 'focus', 'change'].forEach((ev) =>
-                el.addEventListener(ev, () => { this._selectBusyAt = Date.now(); }));
-        });
-
-        // Initialize threshold line positions
-        this.updateThresholdLines();
-    }
-
-    // The threshold slider follows the board: a change picked on the
-    // touchscreen's config page (or in another browser) arrives as enter_rssi
-    // in /api/status. One number on the page - the exit level is shown
-    // read-only (the board derives it a fixed gap below). A slider being
-    // dragged is left alone for a moment.
-    syncThresholdSlider(data) {
-        if (Date.now() - (this._thrBusyAt || 0) < 1500) return;
-        if (typeof data.enter_rssi !== 'number') return;
-        const s = document.getElementById('thresholdSlider');
-        const v = document.getElementById('thresholdValue');
-        const x = document.getElementById('exitThresholdValue');
-        if (!s) return;
-        if (Number(s.value) !== Number(data.enter_rssi)) {
-            s.value = String(data.enter_rssi);
-            if (v) v.textContent = String(data.enter_rssi);
-            this.updateThresholdLines();
-        }
-        if (x && typeof data.exit_rssi === 'number' &&
-            x.textContent !== String(data.exit_rssi)) {
-            x.textContent = String(data.exit_rssi);
-        }
-    }
-    
-    connectWebSocket() {
-        // Use HTTP polling instead of WebSocket for standalone mode
-        console.log('Starting HTTP polling mode...');
-        this.setConnectionStatus(true);
-        this.startPolling();
-    }
-    
-    startPolling() {
-        // Poll for updates every 250ms
-        this.pollInterval = setInterval(() => {
-            this.updateData();
-        }, 250);
-        console.log('Polling started');
-    }
-    
-    stopPolling() {
-        if (this.pollInterval) {
-            clearInterval(this.pollInterval);
-            this.pollInterval = null;
-        }
-    }
-    
-    async updateData() {
-        try {
-            // Get status (always fetch - it's small and changes frequently)
-            const statusResponse = await fetch('/api/status');
-            const status = await statusResponse.json();
-            this.updateStatus(status);
-            
-            // Only fetch laps if lap count changed (optimization: laps array is large)
-            const currentLapCount = status.lap_count || 0;
-            if (this.lastLapCount === null || this.lastLapCount !== currentLapCount) {
-                // Lap count changed or first load - fetch full lap data
-                const lapsResponse = await fetch('/api/laps');
-                const laps = await lapsResponse.json();
-                this.updateLaps(laps);
-                this.lastLapCount = currentLapCount;
-            }
-            // else: lap count unchanged, skip expensive /api/laps call
-            
-        } catch (error) {
-            console.error('Error updating data:', error);
-            this.setConnectionStatus(false);
-        }
-    }
-    
-    setConnectionStatus(connected) {
-        this.isConnected = connected;
-        const statusDot = document.getElementById('statusDot');
-        const statusText = document.getElementById('statusText');
-        
-        console.log('Setting connection status:', connected, 'Elements:', {statusDot, statusText});
-        
-        if (statusDot && statusText) {
-            if (connected) {
-                statusDot.className = 'status-dot connected';
-                statusText.textContent = 'Connected';
-            } else {
-                statusDot.className = 'status-dot connecting';
-                statusText.textContent = 'Connecting...';
-            }
-        } else {
-            console.error('Status elements not found in DOM');
-        }
-    }
-    
-// ---- Multi-pilot (C5 daughterboard) ----------------------------------------
-// Rendered only when /api/status reports seat_count > 1, so a single-RX5808
-// build keeps exactly the page it has today.
+// StarForge race timer page.
 //
-// Tiles are built with DOM calls and textContent rather than innerHTML: the
-// values are numeric and come from our own firmware, but there is no reason to
-// hand the browser an HTML parser for them.
-renderSeats(data) {
-    const seats = Array.isArray(data.seats_detail) ? data.seats_detail : null;
-    const n = Number(data.seat_count) || 0;
-    const panel = document.getElementById('seatsPanel');
-    const grid = document.getElementById('seatsGrid');
-    if (!panel || !grid) return;
+// The board is the only source of truth: updateData() polls /api/status and
+// every control follows what comes back, so the touchscreen and any number of
+// browsers stay in step. Sections: helpers, RaceTimer (polling and drawing),
+// race countdown/finish overlays, the window handlers index.html calls, and the
+// firmware badge.
 
-    if (!seats || n <= 1) {
-        panel.style.display = 'none';
-        this.applyView(n);
-        return;
-    }
-    panel.style.display = document.body.classList.contains('view-pilots') ? '' : 'none';
-    this.applyView(n);
+const POLL_MS = 250;            // while the page is visible
+const POLL_HIDDEN_MS = 1000;    // in the background: keep announcing laps
+const POLL_MAX_MS = 2000;       // retry pace while the board does not answer
+const REQUEST_TIMEOUT_MS = 6000; // longer than a calibration holds the server
+const BUSY_MS = 1500;           // leave a control alone this long after a touch
+const EXIT_GAP = 6;             // the board derives exit = threshold - 6
 
-    if (grid.children.length !== seats.length) {
-        while (grid.firstChild) grid.removeChild(grid.firstChild);
-        seats.forEach(function (s) {
-            const idx = Number(s.s) || 0;
+// ---- helpers ----------------------------------------------------------------
 
-            const tile = document.createElement('div');
-            tile.className = 'seat-tile';
-            tile.id = 'seat-' + idx;
-            tile.addEventListener('click', function () {
-                if (window.raceTimer) window.raceTimer.selectSeat(idx);
-            });
+const $ = (id) => document.getElementById(id);
 
-            const head = document.createElement('div');
-            head.className = 'seat-head';
-            const name = document.createElement('span');
-            name.className = 'seat-name';
-            name.textContent = 'P' + (idx + 1);
-            const freq = document.createElement('span');
-            freq.className = 'seat-freq';
-            freq.textContent = s.mhz ? String(s.mhz) : '--';
-            head.appendChild(name);
-            head.appendChild(freq);
-
-            const rssi = document.createElement('div');
-            rssi.className = 'seat-rssi';
-            rssi.id = 'seat-rssi-' + idx;
-            rssi.textContent = String(s.rssi | 0);
-
-            const bar = document.createElement('div');
-            bar.className = 'seat-bar';
-            const fill = document.createElement('div');
-            fill.className = 'seat-fill';
-            fill.id = 'seat-fill-' + idx;
-            bar.appendChild(fill);
-
-            const laps = document.createElement('div');
-            laps.className = 'seat-laps';
-            const lapNum = document.createElement('span');
-            lapNum.id = 'seat-laps-' + idx;
-            lapNum.textContent = String(s.laps | 0);
-            laps.appendChild(lapNum);
-
-            const times = document.createElement('div');
-            times.className = 'seat-times';
-            times.id = 'seat-times-' + idx;
-            times.textContent = '--';
-            laps.appendChild(document.createTextNode(' laps'));
-
-            tile.appendChild(head);
-            tile.appendChild(rssi);
-            tile.appendChild(bar);
-            tile.appendChild(laps);
-            tile.appendChild(times);
-            grid.appendChild(tile);
-        });
-    }
-
-    seats.forEach(function (s) {
-        const idx = Number(s.s) || 0;
-        const fill = document.getElementById('seat-fill-' + idx);
-        const rssi = document.getElementById('seat-rssi-' + idx);
-        const laps = document.getElementById('seat-laps-' + idx);
-        const times = document.getElementById('seat-times-' + idx);
-        const tile = document.getElementById('seat-' + idx);
-        if (fill) fill.style.width = Math.max(0, Math.min(100, ((Number(s.rssi) || 0) / 255) * 100)) + '%';
-        if (rssi) rssi.textContent = String(Number(s.rssi) || 0);
-        if (laps) laps.textContent = String(Number(s.laps) || 0);
-        if (times) {
-            const best = Number(s.best_lap_ms) || 0;
-            const lastMs = Number(s.last_lap_ms) || 0;
-            times.textContent = best
-                ? 'best ' + fmtLap(best) + (lastMs ? '  ·  last ' + fmtLap(lastMs) : '')
-                : '--';
-        }
-        if (tile) {
-            const last = tile.dataset.laps !== undefined ? parseInt(tile.dataset.laps, 10) : -1;
-            if (last >= 0 && (Number(s.laps) || 0) > last) {
-                tile.classList.add('seat-pass');
-                setTimeout(function () { tile.classList.remove('seat-pass'); }, 700);
-            }
-            tile.dataset.laps = String(Number(s.laps) || 0);
-        }
-    });
+// Writing textContent redraws even when nothing changed, and this runs 4x/s.
+function setText(el, text) {
+    if (el && el.textContent !== String(text)) el.textContent = String(text);
 }
 
-    // A C5 makes the pilot board the page. The timer stays one tap away, and
-    // the choice is remembered - but only once a multi-seat link has been seen.
-    applyView(n) {
-        const toggle = document.getElementById('viewToggle');
-        if (toggle) toggle.style.display = n > 1 ? '' : 'none';
-        if (n <= 1) {
-            document.body.classList.remove('view-pilots');
-            return;
-        }
-        if (this.viewInitialised) return;
-        this.viewInitialised = true;
-        // The firmware remembers the choice (POST /api/view) and reports it in
-        // /api/status; localStorage is only a fallback for an older board.
-        const status = this.currentStatus || {};
-        const saved = status.view || localStorage.getItem('sfos_view');
-        this.setView(saved === 'timer' ? 'timer' : 'pilots', false);
+function setValue(el, value) {
+    if (el && el !== document.activeElement && el.value !== String(value)) el.value = String(value);
+}
+
+function show(el, visible, display = '') {
+    const want = visible ? display : 'none';
+    if (el && el.style.display !== want) el.style.display = want;
+}
+
+function make(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+}
+
+function clearChildren(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+// One request. A phone that drops off the Wi-Fi leaves fetch() pending for
+// minutes, so every request has a deadline.
+async function request(path, options, timeout = REQUEST_TIMEOUT_MS) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeout);
+    try {
+        const response = await fetch(path, Object.assign({ signal: abort.signal }, options));
+        // Read here, not in the caller: the deadline covers the body too.
+        const body = await response.blob();
+        return { ok: response.ok, status: response.status, body: body };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function getJson(path) {
+    const r = await request(path);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return JSON.parse(await new Response(r.body).text());
+}
+
+// Every control on the page goes through here. Resolves to the board's answer
+// ({error: "..."} for a refusal) or null when it did not answer.
+async function post(path, params) {
+    try {
+        const r = await request(path, { method: 'POST', body: new URLSearchParams(params || {}) });
+        return JSON.parse(await new Response(r.body).text());
+    } catch (error) {
+        console.error('POST ' + path + ' failed:', error);
+        return null;
+    }
+}
+
+// Lap times come from the firmware in milliseconds.
+function fmtLap(ms) {
+    const m = Math.floor(ms / 60000);
+    const sec = ((ms % 60000) / 1000).toFixed(3);
+    return m ? m + ':' + sec.padStart(6, '0') : sec;
+}
+
+function fmtClock(ms) {
+    const m = Math.floor(ms / 60000);
+    const s = Math.floor(ms / 1000) % 60;
+    const hundredths = Math.floor((ms % 1000) / 10);
+    return m + ':' + String(s).padStart(2, '0') + '.' + String(hundredths).padStart(2, '0');
+}
+
+// ---- the page ---------------------------------------------------------------
+
+class RaceTimer {
+    constructor() {
+        this.currentStatus = {};
+        this.raceActive = false;
+        this.starting = false;          // countdown on screen, race not armed yet
+        this.selectedSeat = null;
+        this.audioEnabled = true;
+        this.audioInitialised = false;  // until /api/status reports audio_enabled
+        this.viewInitialised = false;   // until the stored view arrives
+        this.countdownSeconds = 5;
+        this.channelData = null;
+
+        this.laps = [];                 // the selected pilot's
+        this.lapsKey = null;            // what this.laps was fetched for
+        this.lapsSeat = null;
+        this.seatLapsKey = null;
+        this.busyAt = {};               // control group -> when it was last touched
+
+        this.rssiHistory = [];
+        this.maxHistory = 150;
+        this.rssiCanvas = $('rssiCanvas');
+
+        this.watchControls();
+        window.addEventListener('resize', () => this.drawGraph());
+        this.loadChannels();
+        this.poll();
     }
 
-    selectSeatLocal(idx) {
-        const changed = this.selectedSeat !== idx;
-        this.selectedSeat = idx;
-        document.querySelectorAll('.seat-tile').forEach(function (t) {
-            t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
-        });
-        if (changed) this.applySeatConfig(idx);
+    // --- polling ---
+
+    // Asks again only once the last answer is in. A fixed interval piled up
+    // requests on a slow link, on a server that answers one at a time.
+    async poll() {
+        clearTimeout(this.pollTimer);
+        if (this.polling) return;
+        this.polling = true;
+        const started = Date.now();
+        const ok = await this.updateData();
+        this.polling = false;
+        this.failures = ok ? 0 : (this.failures || 0) + 1;
+        let wait = document.hidden ? POLL_HIDDEN_MS : POLL_MS;
+        if (!ok) wait = Math.min(POLL_MAX_MS, wait * Math.pow(2, this.failures));
+        clearTimeout(this.pollTimer);
+        this.pollTimer = setTimeout(() => this.poll(), Math.max(20, wait - (Date.now() - started)));
     }
 
-    setView(name, persist = true) {
-        const pilots = name === 'pilots';
-        document.body.classList.toggle('view-pilots', pilots);
-        const a = document.getElementById('viewPilots');
-        const b = document.getElementById('viewTimer');
-        if (a) a.classList.toggle('active', pilots);
-        if (b) b.classList.toggle('active', !pilots);
-        const panel = document.getElementById('seatsPanel');
-        if (panel) panel.style.display = pilots ? '' : 'none';
-        localStorage.setItem('sfos_view', pilots ? 'pilots' : 'timer');
-        if (persist) {
-            // One API action per click: the firmware keeps the choice across
-            // reboots and reports it back in /api/status.
-            fetch('/api/view', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: 'view=' + (pilots ? 'pilots' : 'timer')
-            }).catch(function () { /* the view still switches locally */ });
-        }
-    }
+    async updateData() {
+        try {
+            const status = await getJson('/api/status');
+            this.updateStatus(status);
+            this.setConnectionStatus(true);
+            if (!this.channelData) this.loadChannels();
 
-    // Configuration -> Pilots row: one POST carries the select's count and the
-    // "ask at boot" checkbox (which is how a remembered "don't ask again" is
-    // cleared again). setPilots() with no argument is what the page calls.
-    applyPilotConfig() {
-        const sel = document.getElementById('pilotSelect');
-        const ask = document.getElementById('pilotAsk');
-        const parts = [];
-        const n = sel ? Number(sel.value) : 0;
-        if (Number.isInteger(n) && n >= 1 && n <= 8) parts.push('pilots=' + n);
-        if (ask) parts.push('ask=' + (ask.checked ? '1' : '0'));
-        if (!parts.length) return Promise.resolve(null);
-        return this.postPilots(parts.join('&'));
-    }
-
-    // Band select onchange: keep the channel number across bands and retune the
-    // selected pilot to it (the touchscreen's pilot screen does the same, R8 ->
-    // F8). Before this the select only rebuilt its channel list and left the
-    // seat on its old frequency while the dropdown showed the new band's first
-    // channel.
-    bandChanged() {
-        const bandSelect = document.getElementById('bandSelect');
-        const channelSelect = document.getElementById('channelSelect');
-        if (!bandSelect || !channelSelect || !this.channelData) return;
-        const channels = this.channelData[bandSelect.value] || [];
-        if (!channels.length) return;
-        const idx = Math.max(0, Math.min(channels.length - 1, channelSelect.selectedIndex));
-        if (this.updateChannelOptions) this.updateChannelOptions(bandSelect.value);
-        channelSelect.selectedIndex = idx;
-        if (typeof window.setFrequency === 'function') window.setFrequency();
-    }
-
-    // Configuration -> Start countdown (5 / 10 / 15 s before a race starts).
-    applyCountdown() {
-        const sel = document.getElementById('countdownSel');
-        const s = sel ? Number(sel.value) : 0;
-        if (s !== 5 && s !== 10 && s !== 15) return Promise.resolve(null);
-        return fetch('/api/countdown', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'seconds=' + s
-        }).then(function (r) { return r.json(); }).then(function (data) {
-            if (data && typeof data.seconds === 'number' && window.raceTimer) {
-                window.raceTimer.countdownSeconds = data.seconds;
+            // The lap list belongs to the selected pilot: fetch it when that
+            // pilot's count moves or another pilot is selected.
+            const seat = Number(status.selected_seat) || 0;
+            const own = this.seatStatus(seat);
+            const key = seat + ':' + (own ? own.laps : status.lap_count);
+            if (key !== this.lapsKey) {
+                this.updateLaps(await getJson('/api/laps'), seat);
+                this.lapsKey = key;
             }
-            return data;
-        }).catch(function (e) { console.error('Error setting countdown:', e); });
-    }
-
-    // Boot "How many pilots?" prompt button (the same question as the
-    // touchscreen welcome): the count, plus the same "don't ask again" answer
-    // when its box is ticked. Unticked leaves sfos/pilots_ask alone, so the
-    // question is asked again at the next boot.
-    setPilotCount(value) {
-        const n = Number(value);
-        if (!Number.isInteger(n) || n < 1 || n > 8) return Promise.resolve(null);
-        let body = 'pilots=' + n;
-        const remember = document.getElementById('pilotWelcomeRemember');
-        if (remember && remember.checked) body += '&ask=0';
-        return this.postPilots(body);
-    }
-
-    // The firmware persists the count, sends only that many seats to the
-    // daughterboard, and reports it back as seat_count + pilots_ask.
-    postPilots(body) {
-        return fetch('/api/pilots', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: body
-        }).then(function (r) { return r.json(); }).then(function (data) {
-            if (data && data.pilots) {
-                const welcome = document.getElementById('pilotWelcome');
-                if (welcome) welcome.style.display = 'none';
-                const sel = document.getElementById('pilotSelect');
-                if (sel) sel.value = String(data.pilots);
-            }
-            if (data && typeof data.ask === 'boolean') {
-                const ask = document.getElementById('pilotAsk');
-                if (ask) ask.checked = data.ask;
-            }
-            return data;
-        }).catch(function (e) { console.error('Error setting pilots:', e); });
-    }
-
-    // Web-side selection: the firmware's selected seat is set by
-    // the touchscreen. Highlighting here keeps the board readable.
-    selectSeat(idx) {
-        this.selectedSeat = idx;
-        // Tell the firmware, so the touchscreen and the web agree on the pilot.
-        fetch('/api/select_seat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'seat=' + idx
-        }).catch(function () { /* the highlight is local if this fails */ });
-        const tiles = document.querySelectorAll('.seat-tile');
-        tiles.forEach(function (t) {
-            t.classList.toggle('seat-selected', t.id === 'seat-' + idx);
-        });
-        this.applySeatConfig(idx);
-    }
-
-    // Follow the selected pilot: the band/channel selectors show the frequency
-    // that seat is actually on, not whatever the page happened to load with.
-    applySeatConfig(idx) {
-        const data = this.currentStatus;
-        if (!data || !data.seats_detail || !this.channelData) return;
-        if (!Number.isInteger(Number(idx))) return;
-        const seat = data.seats_detail.find(function (s) { return Number(s.s) === Number(idx); });
-        if (!seat || !seat.mhz) return;
-        const mhz = Number(seat.mhz);
-        const bandSelect = document.getElementById('bandSelect');
-        const channelSelect = document.getElementById('channelSelect');
-        if (!bandSelect || !channelSelect) return;
-
-        let bandName = null;
-        for (const name in this.channelData) {
-            const hit = this.channelData[name].some(function (ch) {
-                return Number(ch.frequency) === mhz;
-            });
-            if (hit) { bandName = name; break; }
+            await this.updateSeatLaps(status);
+            return true;
+        } catch (error) {
+            this.setConnectionStatus(false);
+            return false;
         }
-        if (!bandName) return;
-
-        // Called on every poll now, so a retune from the touchscreen's pilot
-        // screen shows up here too. A select the user is mid-way through is
-        // left alone for a moment (otherwise its options would be rebuilt under
-        // an open dropdown).
-        const busy = Date.now() - (this._selectBusyAt || 0) < 1500;
-        if (bandSelect.value !== bandName) {
-            if (busy) return;
-            bandSelect.value = bandName;
-            if (this.updateChannelOptions) this.updateChannelOptions(bandName);
-        }
-        if (!busy && channelSelect.value !== String(mhz)) channelSelect.value = String(mhz);
     }
 
-    // Per-pilot lap lists. Refetched only when the total lap count moves, so a
-    // 1 Hz poll does not drag eight arrays down every time.
-    renderSeatLaps(data) {
-        const panel = document.getElementById('seatLapsPanel');
-        const grid = document.getElementById('seatLapsGrid');
-        if (!panel || !grid) return;
-        const n = Number(data.seat_count) || 0;
-        const pilots = document.body.classList.contains('view-pilots');
-        if (n <= 1 || !pilots) {
-            panel.style.display = 'none';
-            return;
-        }
-        let total = 0;
-        (data.seats_detail || []).forEach(function (s) { total += Number(s.laps) || 0; });
-        if (total === this._lapTotal && grid.children.length) {
-            panel.style.display = '';
-            return;
-        }
-        this._lapTotal = total;
-
-        fetch('/api/seat_laps').then(function (r) { return r.json(); }).then(function (d) {
-            while (grid.firstChild) grid.removeChild(grid.firstChild);
-            (d.seats || []).forEach(function (seat) {
-                if (!seat.laps || !seat.laps.length) return;
-                const row = document.createElement('div');
-                row.className = 'seat-lap-row';
-                const name = document.createElement('div');
-                name.className = 'seat-lap-name';
-                name.textContent = 'P' + (Number(seat.s) + 1);
-                row.appendChild(name);
-                const list = document.createElement('div');
-                list.className = 'seat-lap-times';
-                list.textContent = seat.laps.map(fmtLap).join('  ·  ');
-                row.appendChild(list);
-                grid.appendChild(row);
-            });
-            if (!grid.children.length) {
-                const none = document.createElement('div');
-                none.className = 'seat-lap-none';
-                none.textContent = 'No laps yet — start a race and break the gate.';
-                grid.appendChild(none);
-            }
-            panel.style.display = '';
-        }).catch(function () { panel.style.display = 'none'; });
+    setConnectionStatus(connected) {
+        if (this.isConnected === connected) return;
+        this.isConnected = connected;
+        $('statusDot').className = 'status-dot ' + (connected ? 'connected' : 'connecting');
+        setText($('statusText'), connected ? 'Connected' : 'Connecting...');
     }
 
-    // Per-pilot thresholds (Configuration -> Per-pilot thresholds): each seat
-    // has its own ENTER/EXIT pair in seats_detail (e/x/o) that overrides the
-    // global sliders; o says the seat carries its own pair. Hidden with one
-    // pilot, where the global pair is the only pair there is.
-    renderSeatThresholds(data) {
-        const row = document.getElementById('seatThrRow');
-        const list = document.getElementById('seatThrList');
-        if (!row || !list) return;
-        const seats = Array.isArray(data.seats_detail) ? data.seats_detail : null;
-        const n = Number(data.seat_count) || 0;
-        if (!seats || n <= 1) {
-            row.style.display = 'none';
-            return;
-        }
-        row.style.display = '';
-
-        if (list.children.length !== seats.length) {
-            while (list.firstChild) list.removeChild(list.firstChild);
-            seats.forEach(function (s) {
-                const idx = Number(s.s) || 0;
-                const item = document.createElement('div');
-                item.className = 'seat-thr-item';
-                item.id = 'seat-thr-' + idx;
-
-                const name = document.createElement('span');
-                name.className = 'seat-thr-name';
-                name.textContent = 'P' + (idx + 1);
-                item.appendChild(name);
-
-                const enter = document.createElement('input');
-                enter.type = 'number';
-                enter.min = '7';
-                enter.max = '255';
-                enter.step = '5';
-                enter.title = 'Threshold (ENTER level; exit follows 6 below)';
-                enter.className = 'seat-thr-in';
-                enter.id = 'seat-thr-e-' + idx;
-                item.appendChild(enter);
-
-                // Read-only: the exit level the board derives from the number above.
-                const exit = document.createElement('span');
-                exit.className = 'seat-thr-sep';
-                exit.id = 'seat-thr-x-' + idx;
-                exit.title = 'EXIT level the board derives (threshold - 6)';
-                item.appendChild(exit);
-
-                const set = document.createElement('button');
-                set.className = 'btn btn-info seat-thr-btn';
-                set.id = 'seat-thr-set-' + idx;
-                set.textContent = 'Set';
-                set.addEventListener('click', function () {
-                    if (window.raceTimer) window.raceTimer.applySeatThreshold(idx);
-                });
-                item.appendChild(set);
-
-                const reset = document.createElement('button');
-                reset.className = 'btn btn-secondary seat-thr-btn';
-                reset.id = 'seat-thr-reset-' + idx;
-                reset.textContent = 'Use global';
-                reset.addEventListener('click', function () {
-                    if (window.raceTimer) window.raceTimer.clearSeatThreshold(idx);
-                });
-                item.appendChild(reset);
-
-                list.appendChild(item);
-            });
-        }
-
-        seats.forEach(function (s) {
-            const idx = Number(s.s) || 0;
-            const item = document.getElementById('seat-thr-' + idx);
-            const enter = document.getElementById('seat-thr-e-' + idx);
-            const exit = document.getElementById('seat-thr-x-' + idx);
-            const reset = document.getElementById('seat-thr-reset-' + idx);
-            const own = !!s.o;
-            if (item) item.classList.toggle('seat-thr-own', own);
-            // Never overwrite a field the user is typing into.
-            if (enter && document.activeElement !== enter && typeof s.e === 'number') {
-                enter.value = String(s.e);
-                enter.classList.remove('seat-thr-bad');
-            }
-            if (exit && typeof s.x === 'number') {
-                exit.textContent = 'exit ' + s.x;
-            }
-            if (reset) reset.disabled = !own;
-        });
+    seatStatus(idx) {
+        return (this.currentStatus.seats_detail || []).find((s) => Number(s.s) === Number(idx));
     }
 
-    // POST /api/set_threshold with seat=N stores that pilot's own pair.
-    applySeatThreshold(idx) {
-        const enter = document.getElementById('seat-thr-e-' + idx);
-        if (!enter) return Promise.resolve(null);
-        const e = Number(enter.value);
-        if (!Number.isInteger(e) || e < 7 || e > 255) {
-            enter.classList.add('seat-thr-bad');
-            return Promise.resolve(null);
-        }
-        enter.classList.remove('seat-thr-bad');
-        // One number: the board derives the pilot's exit level (threshold - 6).
-        return fetch('/api/set_threshold', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'seat=' + idx + '&threshold=' + e
-        }).then(function (r) { return r.json(); }).catch(function (err) {
-            console.error('Error setting seat threshold:', err);
-        });
+    // A control the user is in the middle of must not be overruled by the poll.
+    watchControls() {
+        const watch = (group, ids, events) => ids.forEach((id) => events.forEach((ev) =>
+            $(id).addEventListener(ev, () => { this.busyAt[group] = Date.now(); })));
+        watch('threshold', ['thresholdSlider'], ['input', 'change']);
+        watch('channel', ['bandSelect', 'channelSelect'],
+            ['pointerdown', 'touchstart', 'keydown', 'focus', 'change']);
     }
 
-    // clear=1 drops the override: the seat follows the global pair again.
-    clearSeatThreshold(idx) {
-        return fetch('/api/set_threshold', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'seat=' + idx + '&clear=1'
-        }).then(function (r) { return r.json(); }).catch(function (err) {
-            console.error('Error clearing seat threshold:', err);
-        });
+    busy(group) {
+        return Date.now() - (this.busyAt[group] || 0) < BUSY_MS;
     }
 
     updateStatus(data) {
         this.currentStatus = data;
+        const seats = data.seats_detail || [];
+        const multi = Number(data.seat_count) > 1;
+
         updateFirmwareBadge(data.firmware);
-        this.renderSeats(data);
-        this.renderSeatThresholds(data);
+        this.applyView(multi);
+        this.renderSeats(seats, multi);
+        this.renderSeatThresholds(seats, multi);
+        this.followSeat(Number(data.selected_seat) || 0);
 
-        // Outside renderSeats on purpose: that method returns early in several
-        // cases, and these two must run on every poll.
-        if (typeof data.selected_seat === 'number') this.selectSeatLocal(data.selected_seat);
-        // Every poll: the selectors keep showing the frequency the selected
-        // pilot is actually on, including a retune made on the touchscreen.
-        this.applySeatConfig(this.selectedSeat);
-        this.renderSeatLaps(data);
+        // Configuration follows the board: a change made on the touchscreen or
+        // in another browser shows up here on the next poll.
+        setValue($('pilotSelect'), data.seat_count);
+        if ($('pilotAsk') !== document.activeElement) $('pilotAsk').checked = !!data.pilots_ask;
+        this.countdownSeconds = Number(data.countdown) || 5;
+        setValue($('countdownSel'), this.countdownSeconds);
+        if (!this.busy('threshold')) this.setThreshold(data.enter_rssi, data.exit_rssi);
 
-        // The Configuration select follows the board (a count changed on the
-        // touchscreen shows up here on the next poll).
-        const pilotSelect = document.getElementById('pilotSelect');
-        if (pilotSelect && Number(data.seat_count) > 0 &&
-            pilotSelect.value !== String(data.seat_count) && document.activeElement !== pilotSelect) {
-            pilotSelect.value = String(data.seat_count);
-        }
+        this.renderPilotPrompt(data);
+        this.renderRace(data.status === 'racing');
+        this.renderBattery(data.battery);
+        setText($('lapCount'), data.lap_count || 0);
 
-        // "Ask at boot" mirrors the device's welcome-screen setting, so ticking
-        // "don't ask again" on the touchscreen unticks this box here.
-        const pilotAsk = document.getElementById('pilotAsk');
-        if (pilotAsk && typeof data.pilots_ask === 'boolean' &&
-            document.activeElement !== pilotAsk) {
-            pilotAsk.checked = data.pilots_ask;
-        }
-
-        // "Start countdown" follows the board the same way: a pick on the
-        // touchscreen's config page shows up here on the next poll.
-        if (typeof data.countdown === 'number') {
-            this.countdownSeconds = data.countdown;
-            const cdSel = document.getElementById('countdownSel');
-            if (cdSel && document.activeElement !== cdSel &&
-                cdSel.value !== String(data.countdown)) {
-                cdSel.value = String(data.countdown);
-            }
-        }
-
-        // The threshold slider follows the board too (touchscreen ±, another
-        // browser, calibration).
-        this.syncThresholdSlider(data);
-
-        // Boot "How many pilots?" prompt: the same question the touchscreen
-        // welcome asks, raised while /api/status reports pilots_pending (not
-        // answered since boot). Answering in either place clears the flag, so
-        // the next poll takes the prompt down; nothing waits on it. Older
-        // firmware has no pilots_pending and falls back to its first-run
-        // pilots_chosen:false rule.
-        const pilotWelcome = document.getElementById('pilotWelcome');
-        if (pilotWelcome) {
-            let pending;
-            if (typeof data.pilots_pending === 'boolean') pending = data.pilots_pending;
-            else if (typeof data.pilots_chosen === 'boolean') pending = !data.pilots_chosen;
-            if (pending === true) {
-                if (pilotWelcome.style.display !== 'flex') {
-                    const remember = document.getElementById('pilotWelcomeRemember');
-                    if (remember) remember.checked = false;
-                    pilotWelcome.style.display = 'flex';
-                }
-                // Highlight the remembered count, like the touchscreen welcome.
-                const current = Number(data.seat_count) || 0;
-                pilotWelcome.querySelectorAll('.pilot-count-btn').forEach(function (b, i) {
-                    b.classList.toggle('current', i + 1 === current);
-                });
-            } else if (pending === false) {
-                pilotWelcome.style.display = 'none';
-            }
-        }
-
-        // Store RSSI for graphing
-        const rssiValue = data.rssi || data.current_rssi || 0;
-        this.rssiHistory.push(rssiValue);
-
-        // Keep history limited
-        if (this.rssiHistory.length > this.maxHistory) {
-            this.rssiHistory.shift();
-        }
-
-        // Audio is a device setting now (POST /api/audio). Adopt what the board
-        // reports the first time, so the button matches after a reload.
+        // The board remembers the audio setting; adopt it once per page load.
         if (!this.audioInitialised && typeof data.audio_enabled === 'boolean') {
             this.audioInitialised = true;
             this.audioEnabled = data.audio_enabled;
             this.applyAudioUi();
         }
 
-        // Update race state indicator
-        const isRacing = data.status === 'racing';
-        const wasRacing = this.raceActive;
-        this.raceActive = isRacing;
-        this.updateRaceStatusIndicator(isRacing, wasRacing);
-        
-        // Update button state based on race status
-        const startBtn = document.getElementById('startBtn');
-        const stopBtn = document.getElementById('stopBtn');
-        if (startBtn) {
-            startBtn.disabled = isRacing;
-            startBtn.textContent = isRacing ? 'Race started' : '▶ Start Race';
-        }
-        if (stopBtn) {
-            stopBtn.disabled = !isRacing;
-        }
+        this.rssiHistory.push(data.rssi || 0);
+        if (this.rssiHistory.length > this.maxHistory) this.rssiHistory.shift();
+        this.drawGraph();
+    }
 
-        // Update lap count
-        const lapCount = document.getElementById('lapCount');
-        if (lapCount) {
-            lapCount.textContent = data.lap_count || 0;
-        }
-        
-        // Update RSSI displays (if they exist)
-        const currentRssi = document.getElementById('currentRssi');
-        if (currentRssi) {
-            currentRssi.textContent = rssiValue;
-        }
-        
-        const peakRssi = document.getElementById('peakRssi');
-        if (peakRssi) {
-            peakRssi.textContent = data.peak_rssi || 0;
-        }
-        
-        // Update RSSI bar (if it exists)
-        const rssiFill = document.getElementById('rssiFill');
-        if (rssiFill) {
-            const rssiPercent = Math.min(rssiValue / 255 * 100, 100);
-            rssiFill.style.width = rssiPercent + '%';
-        }
-        
-        // Show crossing state
-        const statusItems = document.querySelectorAll('.status-item, .stat-card');
-        if (data.crossing) {
-            statusItems.forEach(item => item.classList.add('crossing'));
-        } else {
-            statusItems.forEach(item => item.classList.remove('crossing'));
-        }
-        
-        // Update battery status if available
-        if (data.battery) {
-            const batteryCard = document.getElementById('batteryCard');
-            const batteryPercentage = document.getElementById('batteryPercentage');
-            const batteryVoltage = document.getElementById('batteryVoltage');
-            
-            if (batteryCard) {
-                batteryCard.style.display = '';
-                
-                if (batteryPercentage) {
-                    const percentage = data.battery.percentage || 0;
-                    batteryPercentage.textContent = percentage + '%';
-                    
-                    // Color code battery level
-                    if (percentage > 50) {
-                        batteryPercentage.style.color = '#4ade80'; // Green
-                    } else if (percentage > 20) {
-                        batteryPercentage.style.color = '#fbbf24'; // Yellow
-                    } else {
-                        batteryPercentage.style.color = '#ef4444'; // Red
-                    }
-                }
-                
-                if (batteryVoltage) {
-                    const voltage = data.battery.voltage || 0;
-                    let voltageText = voltage.toFixed(2) + 'V';
-                    
-                    if (data.battery.charging) {
-                        voltageText += ' ⚡';
-                    }
-                    batteryVoltage.textContent = voltageText;
-                }
-            }
-        } else {
-            // Hide battery card if not available
-            const batteryCard = document.getElementById('batteryCard');
-            if (batteryCard) {
-                batteryCard.style.display = 'none';
-            }
+    // The boot "How many pilots?" prompt: the touchscreen welcome's question,
+    // raised while it is unanswered since boot. Answering on either side takes it
+    // down on the next poll. Older firmware only has pilots_chosen.
+    renderPilotPrompt(data) {
+        const prompt = $('pilotWelcome');
+        const pending = typeof data.pilots_pending === 'boolean'
+            ? data.pilots_pending : data.pilots_chosen === false;
+        if (pending && prompt.style.display !== 'flex') $('pilotWelcomeRemember').checked = false;
+        show(prompt, pending, 'flex');
+        if (!pending) return;
+        prompt.querySelectorAll('.pilot-count-btn').forEach((b, i) =>
+            b.classList.toggle('current', i + 1 === Number(data.seat_count)));
+    }
+
+    renderRace(racing) {
+        const was = this.raceActive;
+        this.raceActive = racing;
+        const start = $('startBtn');
+        start.disabled = racing || this.starting;
+        setText(start, racing ? 'Race started' : (this.starting ? 'Starting...' : '▶ Start Race'));
+        $('stopBtn').disabled = !racing;
+
+        const state = racing ? 'race-active' : 'race-stopped';
+        const badge = $('raceStatus');
+        if (badge.classList.contains(state)) return;
+        badge.className = 'race-status ' + state;
+        $('raceStatusIndicator').className = 'race-status-indicator ' + (racing ? 'racing' : 'stopped');
+        setText($('raceStatusText'), racing ? 'Racing' : 'Ready');
+        document.body.classList.toggle('race-active', racing);
+        document.body.classList.toggle('race-stopped', !racing);
+        if (was && !racing) {
+            badge.classList.add('race-stopped-flash');
+            setTimeout(() => badge.classList.remove('race-stopped-flash'), 1000);
         }
     }
-    
-    updateRaceStatusIndicator(isRacing, wasRacing) {
-        const raceStatusIndicator = document.getElementById('raceStatusIndicator');
-        const raceStatusText = document.getElementById('raceStatusText');
-        const raceStatus = document.getElementById('raceStatus');
-        const container = document.body;
-        
-        if (!raceStatusIndicator || !raceStatusText || !raceStatus) {
+
+    renderBattery(battery) {
+        show($('batteryCard'), !!battery);
+        if (!battery) return;
+        const pct = battery.percentage || 0;
+        const el = $('batteryPercentage');
+        setText(el, pct + '%');
+        el.style.color = pct > 50 ? '#4ade80' : (pct > 20 ? '#fbbf24' : '#ef4444');
+        setText($('batteryVoltage'), (battery.voltage || 0).toFixed(2) + 'V' + (battery.charging ? ' ⚡' : ''));
+    }
+
+    // --- pilot tiles ---
+    // Built with createElement and textContent, never innerHTML.
+
+    renderSeats(seats, multi) {
+        const grid = $('seatsGrid');
+        show($('seatsPanel'), multi && document.body.classList.contains('view-pilots'));
+        if (!multi) return;
+
+        if (grid.children.length !== seats.length) {
+            clearChildren(grid);
+            this.tiles = seats.map((s) => this.makeTile(Number(s.s)));
+            this.tiles.forEach((t) => grid.appendChild(t.root));
+        }
+        seats.forEach((s, i) => {
+            const t = this.tiles[i];
+            setText(t.freq, s.mhz || '--');
+            setText(t.rssi, s.rssi);
+            t.fill.style.width = Math.min(100, (s.rssi / 255) * 100) + '%';
+            setText(t.laps, s.laps);
+            setText(t.times, s.best_lap_ms
+                ? 'best ' + fmtLap(s.best_lap_ms) + (s.last_lap_ms ? '  ·  last ' + fmtLap(s.last_lap_ms) : '')
+                : '--');
+            t.root.classList.toggle('seat-selected', Number(s.s) === Number(this.currentStatus.selected_seat));
+            if (t.lapCount !== undefined && s.laps > t.lapCount) {
+                t.root.classList.add('seat-pass');
+                setTimeout(() => t.root.classList.remove('seat-pass'), 700);
+            }
+            t.lapCount = s.laps;
+        });
+    }
+
+    makeTile(idx) {
+        const t = { root: make('div', 'seat-tile') };
+        const add = (parent, key, tag, className, text) => {
+            t[key] = make(tag, className, text);
+            parent.appendChild(t[key]);
+            return t[key];
+        };
+        t.root.addEventListener('click', () => this.selectSeat(idx));
+        const head = add(t.root, 'head', 'div', 'seat-head');
+        add(head, 'name', 'span', 'seat-name', 'P' + (idx + 1));
+        add(head, 'freq', 'span', 'seat-freq');
+        add(t.root, 'rssi', 'div', 'seat-rssi');
+        add(add(t.root, 'bar', 'div', 'seat-bar'), 'fill', 'div', 'seat-fill');
+        const laps = add(t.root, 'lapRow', 'div', 'seat-laps');
+        add(laps, 'laps', 'span');
+        laps.appendChild(document.createTextNode(' laps'));
+        add(t.root, 'times', 'div', 'seat-times');
+        return t;
+    }
+
+    // Tapping a tile picks the pilot on the board too, so the touchscreen and
+    // the web agree on whom the settings act.
+    selectSeat(idx) {
+        this.currentStatus.selected_seat = idx;
+        this.renderSeats(this.currentStatus.seats_detail || [], true);
+        this.followSeat(idx);
+        post('/api/select_seat', { seat: idx }).then(() => this.poll());
+    }
+
+    // The band/channel selectors and the graph belong to the selected pilot.
+    followSeat(idx) {
+        if (this.selectedSeat !== idx) {
+            this.selectedSeat = idx;
+            this.rssiHistory = [];      // one trace, one pilot
+            this.busyAt.channel = 0;
+        }
+        this.showFrequency();
+    }
+
+    // Laps by pilot, refetched only when some count moves.
+    async updateSeatLaps(data) {
+        const seats = data.seats_detail || [];
+        const visible = Number(data.seat_count) > 1 && document.body.classList.contains('view-pilots');
+        show($('seatLapsPanel'), visible);
+        const key = seats.map((s) => s.laps).join(',');
+        if (visible && key !== this.seatLapsKey) {
+            this.renderSeatLaps((await getJson('/api/seat_laps')).seats || []);
+            this.seatLapsKey = key;     // only now: a failed fetch is retried
+        }
+    }
+
+    renderSeatLaps(seats) {
+        const grid = $('seatLapsGrid');
+        clearChildren(grid);
+        seats.filter((s) => s.laps && s.laps.length).forEach((s) => {
+            const row = make('div', 'seat-lap-row');
+            row.appendChild(make('div', 'seat-lap-name', 'P' + (Number(s.s) + 1)));
+            row.appendChild(make('div', 'seat-lap-times', s.laps.map(fmtLap).join('  ·  ')));
+            grid.appendChild(row);
+        });
+        if (!grid.children.length) {
+            grid.appendChild(make('div', 'seat-lap-none',
+                'No laps yet — start a race and break the gate.'));
+        }
+    }
+
+    // --- views ---
+
+    // The pilot board is the page once there is more than one pilot; the timer
+    // stays one tap away. The board remembers the choice.
+    applyView(multi) {
+        show($('viewToggle'), multi);
+        if (!multi) {
+            document.body.classList.remove('view-pilots');
+            this.viewInitialised = false;
+        } else if (!this.viewInitialised) {
+            this.viewInitialised = true;
+            this.setView(this.currentStatus.view === 'timer' ? 'timer' : 'pilots', false);
+        }
+    }
+
+    setView(name, persist = true) {
+        const pilots = name === 'pilots';
+        document.body.classList.toggle('view-pilots', pilots);
+        $('viewPilots').classList.toggle('active', pilots);
+        $('viewTimer').classList.toggle('active', !pilots);
+        show($('seatsPanel'), pilots);
+        this.drawGraph();
+        if (persist) {
+            post('/api/view', { view: pilots ? 'pilots' : 'timer' });
+            this.poll();
+        }
+    }
+
+    // --- pilots, countdown ---
+
+    async postPilots(params) {
+        const data = await post('/api/pilots', params);
+        if (!data || data.error) return;
+        show($('pilotWelcome'), false);
+        if (data.pilots) $('pilotSelect').value = String(data.pilots);
+        if (typeof data.ask === 'boolean') $('pilotAsk').checked = data.ask;
+    }
+
+    async applyCountdown() {
+        const data = await post('/api/countdown', { seconds: $('countdownSel').value });
+        if (data && data.seconds) this.countdownSeconds = data.seconds;
+    }
+
+    // --- band / channel ---
+
+    // The firmware's band table (config/bands.h) is the only copy of the names
+    // and frequencies.
+    async loadChannels() {
+        if (this.loadingChannels) return;
+        this.loadingChannels = true;
+        try {
+            const bands = (await getJson('/api/get_channels')).bands;
+            const select = $('bandSelect');
+            clearChildren(select);
+            Object.keys(bands).forEach((name) => select.appendChild(new Option(name, name)));
+            this.channelData = bands;
+            this.fillChannels();
+            this.showFrequency();
+        } catch (error) {
+            console.error('Error loading channels:', error);    // the next poll retries
+        }
+        this.loadingChannels = false;
+    }
+
+    fillChannels() {
+        const select = $('channelSelect');
+        clearChildren(select);
+        (this.channelData[$('bandSelect').value] || []).forEach((ch) =>
+            select.appendChild(new Option(ch.channel + ' (' + ch.frequency + ' MHz)', ch.frequency)));
+    }
+
+    // Show the frequency the selected pilot is actually on.
+    showFrequency() {
+        const seat = this.seatStatus(this.selectedSeat);
+        const mhz = Number((seat && seat.mhz) || this.currentStatus.frequency);
+        if (!this.channelData || !mhz || this.busy('channel')) return;
+        const on = (name) => (this.channelData[name] || []).some((ch) => ch.frequency === mhz);
+        const bandSelect = $('bandSelect');
+        // Several bands share frequencies: keep the shown one when it fits.
+        if (!on(bandSelect.value)) {
+            const band = Object.keys(this.channelData).find(on);
+            if (!band) return;
+            bandSelect.value = band;
+            this.fillChannels();
+        }
+        if ($('channelSelect').value !== String(mhz)) $('channelSelect').value = String(mhz);
+    }
+
+    // A new band keeps the channel number (R8 -> F8), like the touchscreen's
+    // band row, and tunes the pilot to it.
+    bandChanged() {
+        if (!this.channelData) return;
+        const select = $('channelSelect');
+        const idx = Math.max(0, select.selectedIndex);
+        this.fillChannels();
+        select.selectedIndex = Math.min(idx, select.options.length - 1);
+        this.applyFrequency();
+    }
+
+    applyFrequency() {
+        const frequency = Number($('channelSelect').value);
+        if (!frequency) return;
+        if (Number(this.currentStatus.seat_count) > 1) {
+            post('/api/set_seat_frequency', { seat: this.selectedSeat || 0, frequency: frequency });
+        } else {
+            post('/api/set_frequency', { frequency: frequency });
+        }
+    }
+
+    // --- thresholds ---
+    // One number on screen: the slider is the level a pass must reach (ENTER);
+    // the exit level is shown read-only.
+
+    setThreshold(enter, exit) {
+        if (typeof enter !== 'number') return;
+        const slider = $('thresholdSlider');
+        if (slider.value !== String(enter)) slider.value = String(enter);
+        setText($('thresholdValue'), enter);
+        if (typeof exit === 'number') setText($('exitThresholdValue'), exit);
+    }
+
+    previewThreshold(value) {
+        setText($('thresholdValue'), value);
+        setText($('exitThresholdValue'), Math.max(0, Number(value) - EXIT_GAP));
+        this.drawGraph();
+    }
+
+    async applyThreshold() {
+        const data = await post('/api/set_threshold', { threshold: $('thresholdSlider').value });
+        if (data && !data.error) this.setThreshold(data.enter_rssi, data.exit_rssi);
+    }
+
+    async calibrate() {
+        const out = $('calibrateResult');
+        const button = $('calibrateBtn');
+        button.disabled = true;
+        setText(out, 'measuring...');
+        const d = await post('/api/calibrate');
+        button.disabled = false;
+        if (!d || d.error) {
+            setText(out, d ? d.error : 'failed');
             return;
         }
-        
-        if (isRacing) {
-            // Race is active
-            raceStatusIndicator.className = 'race-status-indicator racing';
-            raceStatusText.textContent = 'Racing';
-            raceStatus.className = 'race-status race-active';
-            container.classList.add('race-active');
-            container.classList.remove('race-stopped');
-        } else {
-            // Race is stopped/ready
-            raceStatusIndicator.className = 'race-status-indicator stopped';
-            raceStatusText.textContent = 'Ready';
-            raceStatus.className = 'race-status race-stopped';
-            container.classList.add('race-stopped');
-            container.classList.remove('race-active');
-            
-            // If race just stopped (was racing before), add a flash effect
-            if (wasRacing) {
-                raceStatus.classList.add('race-stopped-flash');
-                setTimeout(() => {
-                    raceStatus.classList.remove('race-stopped-flash');
-                }, 1000);
-            }
-        }
+        this.setThreshold(d.enter_rssi, d.exit_rssi);
+        setText(out, 'floor ' + d.floor_rssi + ' -> ' + d.enter_rssi + ' (exit ' + d.exit_rssi + ')' +
+            (d.warning === 'floor_high' ? '  (floor looks high - was a VTX on?)' : ''));
     }
-    
-    updateLaps(laps) {
-        // Check for new laps by comparing with previous lap count
-        const previousLapCount = this.laps.length;
-        const currentLapCount = laps.length;
 
-        if (currentLapCount > previousLapCount) {
-            // New lap detected - announce it
-            const newLap = laps[laps.length - 1];
-            if (this.audioEnabled && newLap.lap_time_ms > 0) {
-                // Pass the correct lap number (currentLapCount) since this.laps hasn't been updated yet
-                this.announceLapTime(newLap, currentLapCount);
-            }
+    // One row per pilot: its own threshold (seats_detail e/x, o = has its own),
+    // overriding the global one. Hidden with one pilot.
+    renderSeatThresholds(seats, multi) {
+        show($('seatThrRow'), multi);
+        if (!multi) return;
+        const list = $('seatThrList');
+        if (list.children.length !== seats.length) {
+            clearChildren(list);
+            this.thrRows = seats.map((s) => this.makeThresholdRow(Number(s.s)));
+            this.thrRows.forEach((r) => list.appendChild(r.root));
         }
+        seats.forEach((s, i) => {
+            const row = this.thrRows[i];
+            row.root.classList.toggle('seat-thr-own', !!s.o);
+            if (document.activeElement !== row.enter) {     // not while typing in it
+                setValue(row.enter, s.e);
+                row.enter.classList.remove('seat-thr-bad');
+            }
+            setText(row.exit, 'exit ' + s.x);
+            row.reset.disabled = !s.o;
+        });
+    }
 
-        // Update laps array
+    makeThresholdRow(idx) {
+        const row = {
+            root: make('div', 'seat-thr-item'),
+            enter: make('input', 'seat-thr-in'),
+            exit: make('span', 'seat-thr-sep'),
+            set: make('button', 'btn btn-info seat-thr-btn', 'Set'),
+            reset: make('button', 'btn btn-secondary seat-thr-btn', 'Use global'),
+        };
+        Object.assign(row.enter, {
+            type: 'number', min: '7', max: '255', step: '5',
+            title: 'Threshold (ENTER level; exit follows ' + EXIT_GAP + ' below)',
+        });
+        row.exit.title = 'EXIT level the board derives (threshold - ' + EXIT_GAP + ')';
+        row.set.addEventListener('click', () => {
+            const e = Number(row.enter.value);
+            const valid = Number.isInteger(e) && e > EXIT_GAP && e <= 255;
+            row.enter.classList.toggle('seat-thr-bad', !valid);
+            if (valid) post('/api/set_threshold', { seat: idx, threshold: e });
+        });
+        row.reset.addEventListener('click', () => post('/api/set_threshold', { seat: idx, clear: 1 }));
+        row.root.appendChild(make('span', 'seat-thr-name', 'P' + (idx + 1)));
+        [row.enter, row.exit, row.set, row.reset].forEach((el) => row.root.appendChild(el));
+        return row;
+    }
+
+    // --- lap list ---
+
+    updateLaps(laps, seat) {
+        const newest = laps[laps.length - 1];
+        const before = this.laps[this.laps.length - 1];
+        // Only a lap added to the list already on screen is news: not the first
+        // load, and not the laps of a pilot who has just been selected.
+        const fresh = this.lapsSeat === seat && newest &&
+            newest.lap_number > (before ? before.lap_number : 0);
         this.laps = laps;
-        
-        // Update lastLapCount to match current count
-        this.lastLapCount = laps.length;
-
-        this.updateLapDisplay();
+        this.lapsSeat = seat;
+        if (fresh && this.audioEnabled && newest.lap_time_ms > 0) this.announceLap(newest);
+        this.renderLaps();
     }
-    
-    clearLaps() {
-        // Clear laps and reset lap count tracking
+
+    renderLaps() {
+        const times = this.laps.map((l) => l.lap_time_ms).filter((ms) => ms > 0);
+        const best = times.length ? Math.min(...times) : 0;
+        const last = this.laps.length ? this.laps[this.laps.length - 1].lap_time_ms : 0;
+        const clock = (ms) => (ms > 0 ? fmtClock(ms) : '--:--');
+        // The board's own best also covers laps that have left the list.
+        const own = this.seatStatus(this.lapsSeat);
+        const overall = (best && own && own.best_lap_ms) || best;
+        setText($('bestLap'), clock(Math.min(overall, best)));
+        setText($('lastLap'), clock(last));
+
+        const list = $('laps');
+        clearChildren(list);
+        if (!this.laps.length) list.appendChild(make('div', 'no-laps', 'No laps recorded yet'));
+        this.laps.slice().reverse().forEach((lap) => {
+            const item = make('div', 'lap-item' + (lap.lap_time_ms === best && best ? ' best' : ''));
+            const left = make('div');
+            left.appendChild(make('div', 'lap-number', 'Lap ' + lap.lap_number));
+            left.appendChild(make('div', 'lap-info', 'Peak: ' + (lap.peak_rssi || 0)));
+            item.appendChild(left);
+            item.appendChild(make('div', 'lap-time', clock(lap.lap_time_ms)));
+            list.appendChild(item);
+        });
+    }
+
+    async clearLaps() {
+        const data = await post('/api/clear_laps');
+        if (!data || data.error) return;
         this.laps = [];
-        this.lastLapCount = 0;
-        this.updateLapDisplay();
+        this.renderLaps();
+        this.lapsKey = this.seatLapsKey = null;
+        this.poll();
     }
 
-    updateLapDisplay() {
-        const lapList = document.getElementById('laps');
-        
-        if (!lapList) return;
-        
-        if (this.laps.length === 0) {
-            lapList.innerHTML = '<div class="no-laps">No laps recorded yet</div>';
-            const bestCard = document.getElementById('bestLap');
-            const lastCard = document.getElementById('lastLap');
-            if (bestCard) bestCard.textContent = '--:--';
-            if (lastCard) lastCard.textContent = '--:--';
-            return;
-        }
-        
-        // Find best lap
-        const validLaps = this.laps.filter(lap => lap.lap_time_ms > 0);
-        const bestLap = validLaps.length > 0 ? 
-            Math.min(...validLaps.map(lap => lap.lap_time_ms)) : null;
+    // --- RSSI graph ---
+    // Drawn when there is something new, not 60 times a second, and only while
+    // the canvas is on screen.
 
-        // Best Lap and Last Lap were only fed by the WebSocket-era addLap(),
-        // which HTTP polling never calls: both cards read "--:--" for a whole
-        // race. Write them here, on the poll that delivers the laps.
-        const bestCard = document.getElementById('bestLap');
-        if (bestCard) bestCard.textContent = bestLap ? this.formatTime(bestLap) : '--:--';
-        const last = this.laps[this.laps.length - 1];
-        const lastCard = document.getElementById('lastLap');
-        if (lastCard) {
-            lastCard.textContent = (last && last.lap_time_ms > 0)
-                ? this.formatTime(last.lap_time_ms) : '--:--';
-        }
-        
-        lapList.innerHTML = this.laps.slice().reverse().map((lap, index) => {
-            const lapNumber = this.laps.length - index;
-            const isBest = lap.lap_time_ms === bestLap && lap.lap_time_ms > 0;
-            const lapTime = lap.lap_time_ms > 0 ? this.formatTime(lap.lap_time_ms) : '--:--';
-            
-            return `
-                <div class="lap-item ${isBest ? 'best' : ''}">
-                    <div>
-                        <div class="lap-number">Lap ${lapNumber}</div>
-                        <div class="lap-info">Peak: ${lap.rssi_peak || lap.peak_rssi || 0}</div>
-                    </div>
-                    <div class="lap-time">${lapTime}</div>
-                </div>
-            `;
-        }).join('');
-    }
-    
-    updateThresholdLines() {
-        // Threshold lines are drawn on canvas in drawGraph()
-        // This function triggers a redraw when thresholds change
-        // The canvas reads directly from the slider values
-    }
-    
     drawGraph() {
-        if (!this.rssiCanvas || !this.rssiCtx) {
-            return;
-        }
-        
-        const ctx = this.rssiCtx;
-        const width = this.rssiCanvas.width;
-        const height = this.rssiCanvas.height;
-        
-        // Clear canvas
-        ctx.fillStyle = '#0a0e27';
-        ctx.fillRect(0, 0, width, height);
-        
-        // Draw grid lines
-        ctx.strokeStyle = 'rgba(255, 123, 0, 0.1)';
-        ctx.lineWidth = 1;
-        
-        // Horizontal grid lines
-        for (let i = 0; i <= 4; i++) {
-            const y = (height / 4) * i;
+        const canvas = this.rssiCanvas;
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!width || !height || document.hidden) return;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        const yOf = (rssi) => height - (rssi / 255) * height;
+        const horizontal = (y) => {
             ctx.beginPath();
             ctx.moveTo(0, y);
             ctx.lineTo(width, y);
             ctx.stroke();
-        }
-        
-        // Threshold lines: the one number the user sets (ENTER) and the exit
-        // level the board derives a fixed gap below it (threshold - 6).
-        const tSlider = document.getElementById('thresholdSlider');
-        const enterRssi = tSlider ? parseInt(tSlider.value) : 120;
-        const exitRssi = Math.max(0, enterRssi - 6);
-        const enterRssiY = height - (enterRssi / 255) * height;
-        ctx.strokeStyle = 'rgba(255, 170, 0, 0.8)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(0, enterRssiY);
-        ctx.lineTo(width, enterRssiY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        
-        // Exit level (derived 6 below the threshold)
-        const exitRssiY = height - (exitRssi / 255) * height;
-        ctx.strokeStyle = 'rgba(255, 100, 0, 0.8)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(0, exitRssiY);
-        ctx.lineTo(width, exitRssiY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        
-        // Draw labels for thresholds
-        ctx.fillStyle = 'rgba(255, 170, 0, 0.9)';
+        };
+
+        ctx.fillStyle = '#0a0e27';
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeStyle = 'rgba(255, 123, 0, 0.1)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 4; i++) horizontal((height / 4) * i);
+
         ctx.font = '10px "Courier New", monospace';
         ctx.textAlign = 'left';
-        ctx.fillText('Enter', 5, enterRssiY - 3);
-        
-        ctx.fillStyle = 'rgba(255, 100, 0, 0.9)';
-        ctx.fillText('Exit', 5, exitRssiY - 3);
-        
-        // Draw RSSI line
-        if (this.rssiHistory.length > 1) {
-            ctx.strokeStyle = '#ff7b00';
-            ctx.lineWidth = 2;
+        ctx.lineWidth = 2;
+        const enter = Number($('thresholdSlider').value);
+        [['Enter', enter, '255, 170, 0', [5, 5]],
+         ['Exit', Math.max(0, enter - EXIT_GAP), '255, 100, 0', [3, 3]]].forEach((line) => {
+            const y = yOf(line[1]);
+            ctx.strokeStyle = 'rgba(' + line[2] + ', 0.8)';
+            ctx.setLineDash(line[3]);
+            horizontal(y);
+            ctx.fillStyle = 'rgba(' + line[2] + ', 0.9)';
+            ctx.fillText(line[0], 5, y - 3);
+        });
+        ctx.setLineDash([]);
+
+        const points = this.rssiHistory;
+        if (points.length > 1) {
+            const step = width / this.maxHistory;
+            const start = (this.maxHistory - points.length) * step;
             ctx.beginPath();
-            
-            const pointSpacing = width / this.maxHistory;
-            
-            // Calculate offset so graph scrolls from right to left
-            const startOffset = Math.max(0, this.maxHistory - this.rssiHistory.length);
-            
-            for (let i = 0; i < this.rssiHistory.length; i++) {
-                const rssi = this.rssiHistory[i];
-                const x = (startOffset + i) * pointSpacing;
-                const y = height - (rssi / 255) * height;
-                
-                if (i === 0) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-            }
-            
-            ctx.stroke();
-            
-            // Draw glow effect
+            points.forEach((rssi, i) => ctx.lineTo(start + i * step, yOf(rssi)));
+            ctx.strokeStyle = '#ff7b00';
             ctx.shadowColor = '#ff7b00';
             ctx.shadowBlur = 10;
             ctx.stroke();
             ctx.shadowBlur = 0;
-            
-            // Fill area under line
-            const lastX = (startOffset + this.rssiHistory.length - 1) * pointSpacing;
-            const lastY = height - (this.rssiHistory[this.rssiHistory.length - 1] / 255) * height;
-            ctx.lineTo(lastX, height);
-            ctx.lineTo(startOffset * pointSpacing, height);
+            ctx.lineTo(start + (points.length - 1) * step, height);
+            ctx.lineTo(start, height);
             ctx.closePath();
-            
             const gradient = ctx.createLinearGradient(0, 0, 0, height);
             gradient.addColorStop(0, 'rgba(255, 123, 0, 0.3)');
             gradient.addColorStop(1, 'rgba(255, 123, 0, 0.0)');
             ctx.fillStyle = gradient;
             ctx.fill();
         }
-        
-        // Draw labels
+
         ctx.fillStyle = '#8b9dc3';
-        ctx.font = '10px "Courier New", monospace';
         ctx.textAlign = 'right';
-        
-        // RSSI scale labels
         ctx.fillText('255', width - 5, 12);
         ctx.fillText('0', width - 5, height - 5);
-        
-        // Continue drawing loop
-        requestAnimationFrame(() => this.drawGraph());
     }
-    
-    formatTime(milliseconds) {
-        const totalSeconds = Math.floor(milliseconds / 1000);
-        const minutes = Math.floor(totalSeconds / 60);
-        const seconds = totalSeconds % 60;
-        const ms = Math.floor((milliseconds % 1000) / 10);
-        
-        return `${minutes}:${seconds.toString().padStart(2, '0')}.${ms.toString().padStart(2, '0')}`;
+
+    // --- audio ---
+
+    speak(text) {
+        if (!window.speechSynthesis) return;
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 1.2;
+        utterance.volume = 0.8;
+        window.speechSynthesis.speak(utterance);
     }
-    
+
+    announceLap(lap) {
+        const others = this.laps.filter((l) => l !== lap && l.lap_time_ms > 0).map((l) => l.lap_time_ms);
+        const best = others.length > 0 && lap.lap_time_ms < Math.min(...others);
+        this.speak('Lap ' + lap.lap_number + ', ' + this.formatTimeForSpeech(lap.lap_time_ms) +
+            (best ? ', new best time!' : ''));
+    }
+
     formatTimeForSpeech(milliseconds) {
         // Convert milliseconds to human-friendly spoken time (whole seconds only for speech)
         // Sub-second precision is only shown in display/logs, not spoken
@@ -1158,409 +735,180 @@ renderSeats(data) {
         
         return timeSpeech;
     }
-    
-    announceLapTime(lapData, lapNumber = null) {
-        if (!this.speechSynthesis) return;
-        
-        // Use provided lap number, or calculate from current laps array
-        // Lap numbers start from 1 (first lap is Lap 1, not Lap 0)
-        if (lapNumber === null) {
-            lapNumber = this.laps.length;
-        }
-        
-        const lapTimeSpeech = this.formatTimeForSpeech(lapData.lap_time_ms);
-        
-        // Create speech text with natural language time
-        let speechText = `Lap ${lapNumber}, ${lapTimeSpeech}`;
-        
-        // Add context about lap performance
-        if (lapNumber > 1) {
-            const validLaps = this.laps.filter(lap => lap.lap_time_ms > 0);
-            if (validLaps.length > 1) {
-                const previousLaps = validLaps.slice(0, -1);
-                const bestTime = Math.min(...previousLaps.map(lap => lap.lap_time_ms));
-                const currentTime = lapData.lap_time_ms;
-                
-                if (currentTime < bestTime) {
-                    speechText += ', new best time!';
-                }
-                // Removed "slower lap" announcement - only announce new best times
-            }
-        }
-        
-        // Speak the announcement
-        const utterance = new SpeechSynthesisUtterance(speechText);
-        utterance.rate = 1.2; // Slightly faster for quick announcements
-        utterance.pitch = 1.0;
-        utterance.volume = 0.8;
-        
-        this.speechSynthesis.speak(utterance);
-    }
-    
-    // Audio On/Off is a device setting (POST /api/audio): the board remembers
-    // it and mutes its own lap announcements; the browser speech follows it.
+
     toggleAudio() {
         this.audioEnabled = !this.audioEnabled;
         this.applyAudioUi();
-        fetch('/api/audio', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'enabled=' + (this.audioEnabled ? 1 : 0)
-        }).catch(function () { /* stays local until the next poll */ });
+        post('/api/audio', { enabled: this.audioEnabled ? 1 : 0 });
     }
 
     applyAudioUi() {
-        const audioButton = document.getElementById('audioToggle');
-        if (audioButton) {
-            audioButton.textContent = this.audioEnabled ? '🔊 Audio On' : '🔇 Audio Off';
-            audioButton.classList.toggle('active', this.audioEnabled);
-        }
+        setText($('audioToggle'), this.audioEnabled ? '🔊 Audio On' : '🔇 Audio Off');
+        $('audioToggle').classList.toggle('active', this.audioEnabled);
     }
 
-    // Test Audio: POST /api/audio/test plays the device tone (where the board
-    // has one) and the browser speaks a sample time.
     testAudio() {
-        fetch('/api/audio/test', { method: 'POST' }).catch(function () {});
-        if (this.speechSynthesis) {
-            const utterance = new SpeechSynthesisUtterance('Audio test, lap time 1 minute 23 seconds');
-            utterance.rate = 1.2;
-            utterance.pitch = 1.0;
-            utterance.volume = 0.8;
-            this.speechSynthesis.speak(utterance);
-        }
+        post('/api/audio/test');
+        this.speak('Audio test, lap time 1 minute 23 seconds');
     }
-    
-    // Download Race Data: the board builds the export (GET /api/race_export) -
-    // laps plus its own 50 Hz RSSI history, in the same JSON/CSV shape the
-    // page used to assemble in the browser.
-    async downloadRaceData(format = 'both') {
+
+    // --- export ---
+
+    // The board builds both files: the selected pilot's laps and RSSI trace.
+    async downloadRaceData() {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
         try {
-            if (format === 'json' || format === 'both') {
-                const r = await fetch('/api/race_export?format=json');
+            for (const format of ['json', 'csv']) {
+                const r = await request('/api/race_export?format=' + format, {}, 30000);
                 if (!r.ok) throw new Error('HTTP ' + r.status);
-                this.saveBlob(await r.text(), 'application/json', `starforge-race-${stamp}.json`);
+                const link = make('a');
+                link.href = URL.createObjectURL(r.body);
+                link.download = 'starforge-race-' + stamp + '.' + format;
+                link.click();
+                // Not right away: some browsers start the download a moment later.
+                setTimeout(() => URL.revokeObjectURL(link.href), 10000);
             }
-            if (format === 'csv' || format === 'both') {
-                const r = await fetch('/api/race_export?format=csv');
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                this.saveBlob(await r.text(), 'text/csv', `starforge-race-${stamp}.csv`);
-            }
-        } catch (e) {
-            console.error('Race export failed:', e);
-            alert('Could not download race data: ' + e.message);
+        } catch (error) {
+            console.error('Race export failed:', error);
+            alert('Could not download race data: ' + error.message);
         }
-    }
-
-    saveBlob(data, type, name) {
-        const blob = new Blob([data], { type });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = name;
-        link.click();
-        URL.revokeObjectURL(url);
     }
 }
 
-// Global functions for button handlers
-let raceTimer;
+// ---- race start / finish ----------------------------------------------------
 
-function startRace() {
-    console.log('Start race clicked - beginning countdown');
-    
-    // Disable start button during countdown
-    const startBtn = document.querySelector('button[onclick="startRace()"]');
-    if (startBtn) {
-        startBtn.disabled = true;
-        startBtn.textContent = 'Starting...';
-    }
-    
-    // Create audio context for beeps
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    
-    // Function to play a beep
-    function playBeep(duration, frequency) {
-        return new Promise((resolve) => {
-            const oscillator = audioContext.createOscillator();
-            const gainNode = audioContext.createGain();
-            
-            oscillator.connect(gainNode);
-            gainNode.connect(audioContext.destination);
-            
-            oscillator.frequency.value = frequency;
-            oscillator.type = 'sine';
-            
-            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
-            
-            oscillator.start(audioContext.currentTime);
-            oscillator.stop(audioContext.currentTime + duration);
-            
-            setTimeout(resolve, duration * 1000);
-        });
-    }
-    
-    // Countdown sequence
-    async function countdown() {
-        // Show countdown overlay
-        const overlay = document.createElement('div');
-        overlay.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.8);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 10000;
-            font-family: 'Courier New', monospace;
-        `;
-        
-        const countdownText = document.createElement('div');
-        countdownText.style.cssText = `
-            font-size: 120px;
-            font-weight: bold;
-            color: #ff7b00;
-            text-shadow: 0 0 30px #ff7b00, 0 0 60px #ff7b00;
-            animation: pulse 0.5s ease-in-out;
-        `;
-        
-        overlay.appendChild(countdownText);
-        document.body.appendChild(overlay);
-        
-        // Countdown: the device's Start countdown setting (5, 10 or 15 s;
-        // /api/status carries it, the select posts it).
-        const startSecs = (window.raceTimer && Number(window.raceTimer.countdownSeconds)) || 5;
-        for (let i = startSecs; i >= 1; i--) {
-            countdownText.textContent = i;
-            countdownText.style.animation = 'none';
-            setTimeout(() => {
-                countdownText.style.animation = 'pulse 0.5s ease-in-out';
-            }, 10);
-            
-            // All countdown beeps are the same
-            await playBeep(0.15, 800);
-            
-            await new Promise(resolve => setTimeout(resolve, 850));
-        }
-        
-        // Show "GO!"
-        countdownText.textContent = 'GO!';
-        countdownText.style.color = '#00ff88';
-        countdownText.style.textShadow = '0 0 30px #00ff88, 0 0 60px #00ff88';
-        await playBeep(0.6, 1200);
-        
-        // Remove overlay after a brief moment
-        await new Promise(resolve => setTimeout(resolve, 500));
-        document.body.removeChild(overlay);
-        
-        // Actually start the race on the backend
-        fetch('/api/start_race', {
-            method: 'POST'
-        })
-        .then(response => response.json())
-        .then(data => {
-            console.log('Race started:', data);
-            // Keep button disabled and change text to "Race started"
-            if (startBtn) {
-                startBtn.disabled = true;
-                startBtn.textContent = 'Race started';
-            }
-            // Race status will be updated on next poll, but set it optimistically
-            if (raceTimer) {
-                raceTimer.updateRaceStatusIndicator(true, raceTimer.raceActive);
-            }
-        })
-        .catch(error => {
-            console.error('Error starting race:', error);
-            // Re-enable button on error so user can try again
-            if (startBtn) {
-                startBtn.disabled = false;
-                startBtn.textContent = '▶ Start Race';
-            }
-        });
-    }
-    
-    countdown();
-}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function stopRace() {
-    console.log('Stop race clicked');
+// One context for the whole page: browsers allow only a handful, and each race
+// used to leave another one open. Sound is optional - no beep, still a race.
+let audioContext = null;
 
-    // Show "Race Finished" overlay
-    async function showRaceFinishedOverlay() {
-        // Create overlay
-        const overlay = document.createElement('div');
-        overlay.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.85);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 10000;
-            font-family: 'Courier New', monospace;
-            opacity: 0;
-            transition: opacity 0.3s ease-in;
-        `;
-        
-        const finishedText = document.createElement('div');
-        finishedText.style.cssText = `
-            font-size: 100px;
-            font-weight: bold;
-            color: #ff7b00;
-            text-shadow: 0 0 40px #ff7b00, 0 0 80px #ff7b00, 0 0 120px rgba(255, 123, 0, 0.5);
-            text-align: center;
-            animation: raceFinishedPulse 0.6s ease-in-out;
-        `;
-        finishedText.textContent = 'RACE FINISHED';
-        
-        overlay.appendChild(finishedText);
-        document.body.appendChild(overlay);
-        
-        // Fade in
-        setTimeout(() => {
-            overlay.style.opacity = '1';
-        }, 10);
-        
-        // Optional: play a brief sound effect
-        try {
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            const oscillator = audioContext.createOscillator();
-            const gainNode = audioContext.createGain();
-            
-            oscillator.connect(gainNode);
-            gainNode.connect(audioContext.destination);
-            
-            oscillator.frequency.value = 600;
-            oscillator.type = 'sine';
-            
-            gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.4);
-            
-            oscillator.start(audioContext.currentTime);
-            oscillator.stop(audioContext.currentTime + 0.4);
-        } catch (e) {
-            // Audio context may not be available, ignore
-            console.log('Audio not available for finish sound');
-        }
-        
-        // Show for 1.5 seconds, then fade out
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        
-        overlay.style.transition = 'opacity 0.4s ease-out';
-        overlay.style.opacity = '0';
-        
-        await new Promise(resolve => setTimeout(resolve, 400));
-        if (document.body.contains(overlay)) {
-            document.body.removeChild(overlay);
-        }
-    }
-
-    // Start the overlay animation
-    showRaceFinishedOverlay();
-
-    fetch('/api/stop_race', {
-        method: 'POST'
-    })
-    .then(response => response.json())
-    .then(data => {
-        console.log('Race stopped:', data);
-        // Re-enable start button and change text back
-        const startBtn = document.getElementById('startBtn');
-        if (startBtn) {
-            startBtn.disabled = false;
-            startBtn.textContent = '▶ Start Race';
-        }
-        // Update race status indicator after overlay starts
-        if (raceTimer) {
-            raceTimer.updateRaceStatusIndicator(false, raceTimer.raceActive);
-        }
-    })
-    .catch(error => {
-        console.error('Error stopping race:', error);
-        // Re-enable start button even on error
-        const startBtn = document.getElementById('startBtn');
-        if (startBtn) {
-            startBtn.disabled = false;
-            startBtn.textContent = '▶ Start Race';
-        }
-        // Update race status indicator even on error
-        if (raceTimer) {
-            raceTimer.updateRaceStatusIndicator(false, raceTimer.raceActive);
-        }
-    });
-}
-
-function resetRace() {
-    if (confirm('Are you sure you want to reset all lap data?')) {
-        fetch('/api/clear_laps', {
-            method: 'POST'
-        })
-        .then(response => response.json())
-        .then(data => {
-            console.log('Race reset:', data);
-            if (raceTimer) {
-                raceTimer.clearLaps();  // Use method to properly reset lastLapCount
-            }
-        })
-        .catch(error => {
-            console.error('Error resetting race:', error);
-        });
+function beep(seconds, frequency, volume = 0.3) {
+    try {
+        audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioContext.state === 'suspended') audioContext.resume();
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const now = audioContext.currentTime;
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + seconds);
+        oscillator.start(now);
+        oscillator.stop(now + seconds);
+    } catch (error) {
+        console.warn('No audio for the beep:', error);
     }
 }
 
-function testAudio() {
-    if (window.raceTimer) window.raceTimer.testAudio();
+// Full-screen message over the page; returns {overlay, text}.
+function showOverlay(shade, size, animation) {
+    const overlay = make('div');
+    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;display:flex;' +
+        'align-items:center;justify-content:center;z-index:10000;' +
+        'font-family:"Courier New",monospace;background:rgba(0,0,0,' + shade + ')';
+    const text = make('div');
+    text.style.cssText = 'font-weight:bold;text-align:center;color:#ff7b00;' +
+        'text-shadow:0 0 30px #ff7b00,0 0 60px #ff7b00;font-size:' + size + ';animation:' + animation;
+    overlay.appendChild(text);
+    document.body.appendChild(overlay);
+    return { overlay: overlay, text: text };
 }
 
-// Initialize when page loads
-document.addEventListener('DOMContentLoaded', () => {
-    console.log('DOM loaded, initializing RaceTimer...');
-    raceTimer = new RaceTimer();
-    window.raceTimer = raceTimer; // Make it globally accessible
-    console.log('RaceTimer initialized:', raceTimer);
-});
+async function startRace() {
+    const rt = window.raceTimer;
+    if (!rt || rt.starting || rt.raceActive) return;
+    rt.starting = true;
+    rt.renderRace(false);
 
-// Handle page visibility changes
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && raceTimer) {
-        // Page became visible, refresh data
-        raceTimer.updateData();
+    const pulse = 'pulse 0.5s ease-in-out';
+    const { overlay, text } = showOverlay(0.8, '120px', pulse);
+    for (let i = rt.countdownSeconds; i >= 1; i--) {
+        text.textContent = i;
+        text.style.animation = 'none';
+        setTimeout(() => { text.style.animation = pulse; }, 10);
+        beep(0.15, 800);
+        await sleep(1000);
     }
-});
+    text.textContent = 'GO!';
+    text.style.color = '#00ff88';
+    text.style.textShadow = '0 0 30px #00ff88, 0 0 60px #00ff88';
+    beep(0.6, 1200);
+    await sleep(1100);
+    overlay.remove();
 
-// Inline onclick handlers in index.html resolve against window, not the class.
-function setView(name) {
-    if (window.raceTimer) window.raceTimer.setView(name);
+    const data = await post('/api/start_race');
+    rt.starting = false;
+    rt.renderRace(!!data && !data.error);
+    if (!data || data.error) alert('The timer did not answer - the race was not started.');
+    rt.poll();
 }
 
-// Inline handlers in index.html resolve against window, not the class.
-// setPilots(n) from the boot prompt buttons posts the count (and "don't ask
-// again" when ticked); setPilots() from the Configuration row posts the select
-// + the "ask at boot" box together.
+async function stopRace() {
+    const rt = window.raceTimer;
+    if (!rt) return;
+    showFinished();
+    const data = await post('/api/stop_race');
+    if (data && !data.error) rt.renderRace(false);
+    else alert('The timer did not answer - the race is still running.');
+    rt.poll();
+}
+
+async function showFinished() {
+    const { overlay, text } = showOverlay(0.85, '100px', 'raceFinishedPulse 0.6s ease-in-out');
+    text.textContent = 'RACE FINISHED';
+    overlay.style.opacity = '0';
+    overlay.style.transition = 'opacity 0.35s ease';
+    setTimeout(() => { overlay.style.opacity = '1'; }, 10);
+    beep(0.4, 600, 0.2);
+    await sleep(1500);
+    overlay.style.opacity = '0';
+    await sleep(400);
+    overlay.remove();
+}
+
+// ---- window handlers --------------------------------------------------------
+// The inline on* attributes in index.html resolve against window. Every one of
+// them has a row in api::kActions (src/web/web_api.h).
+
+const withTimer = (fn) => { if (window.raceTimer) fn(window.raceTimer); };
+
+function toggleConfig() {
+    $('configContent').classList.toggle('collapsed');
+    $('configIcon').classList.toggle('collapsed');
+}
+
+function setView(name) { withTimer((rt) => rt.setView(name)); }
+function toggleAudio() { withTimer((rt) => rt.toggleAudio()); }
+function testAudio() { withTimer((rt) => rt.testAudio()); }
+function downloadRaceData() { withTimer((rt) => rt.downloadRaceData()); }
+function updateChannels() { withTimer((rt) => rt.bandChanged()); }
+function setFrequency() { withTimer((rt) => rt.applyFrequency()); }
+function setCountdown() { withTimer((rt) => rt.applyCountdown()); }
+function updateThresholdVisual(value) { withTimer((rt) => rt.previewThreshold(value)); }
+function updateThresholdServer() { withTimer((rt) => rt.applyThreshold()); }
+function calibrateNow() { withTimer((rt) => rt.calibrate()); }
+
+function clearLaps() {
+    if (confirm('Are you sure you want to clear all lap data?')) withTimer((rt) => rt.clearLaps());
+}
+
+// setPilots(n): a button of the boot prompt - the count, plus the "don't ask
+// again" answer when its box is ticked. setPilots(): the Configuration row - the
+// select and the "ask at boot" box together.
 function setPilots(value) {
-    if (!window.raceTimer) return;
-    if (value === undefined) window.raceTimer.applyPilotConfig();
-    else window.raceTimer.setPilotCount(value);
+    const body = value === undefined
+        ? 'pilots=' + $('pilotSelect').value + '&ask=' + ($('pilotAsk').checked ? '1' : '0')
+        : 'pilots=' + value + ($('pilotWelcomeRemember').checked ? '&ask=0' : '');
+    withTimer((rt) => rt.postPilots(body));
 }
 
-function setCountdown() {
-    if (window.raceTimer) window.raceTimer.applyCountdown();
-}
+document.addEventListener('DOMContentLoaded', () => { window.raceTimer = new RaceTimer(); });
 
-// Lap times come from the firmware in milliseconds.
-function fmtLap(ms) {
-    const m = Math.floor(ms / 60000);
-    const sec = ((ms % 60000) / 1000).toFixed(3);
-    return m ? m + ':' + sec.padStart(6, '0') : sec;
-}
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) withTimer((rt) => rt.poll());
+});
 
 // ---- Firmware version badge --------------------------------------------------
 // /api/status reports `firmware` (SF_FW_VERSION). It is shown in the header so
@@ -1588,7 +936,7 @@ function fwCompare(a, b) {
 }
 
 function updateFirmwareBadge(version) {
-    const el = document.getElementById('fwVersion');
+    const el = $('fwVersion');
     if (!el) return;
     if (version && fwShown !== version) {
         fwShown = version;

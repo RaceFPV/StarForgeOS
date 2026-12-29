@@ -11,10 +11,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "config/config.h"
+
 namespace sf {
 
-inline constexpr uint8_t kApChannel = 1;
-inline constexpr uint8_t kApMaxClients = 4;
 inline constexpr size_t kApPasswordMin = 8;
 inline constexpr size_t kApPasswordMax = 63;
 
@@ -37,8 +37,8 @@ inline void formatApSsid(const char* prefix, uint16_t mac_suffix, char* out, siz
 inline ApSettings buildApSettings(const char* prefix, uint16_t mac_suffix, const char* password) {
     ApSettings s = {};
     formatApSsid(prefix, mac_suffix, s.ssid, sizeof(s.ssid));
-    s.channel = kApChannel;
-    s.max_clients = kApMaxClients;
+    s.channel = WIFI_AP_CHANNEL;
+    s.max_clients = WIFI_AP_MAX_CLIENTS;
     s.open = true;
     if (password && password[0]) {
         const size_t n = strlen(password);

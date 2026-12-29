@@ -10,25 +10,18 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "soc/soc_caps.h"
-
-#if SOC_DAC_SUPPORTED
-#include "driver/dac.h"
-#endif
 
 uint32_t hal_millis() {
     return (uint32_t)(esp_timer_get_time() / 1000);
-}
-
-uint32_t hal_micros() {
-    return (uint32_t)esp_timer_get_time();
 }
 
 void hal_delay_ms(uint32_t ms) {
     if (ms == 0) {
         return;
     }
-    vTaskDelay(pdMS_TO_TICKS(ms));
+    // Round up: at the 100 Hz tick pdMS_TO_TICKS(5) is 0, and vTaskDelay(0) does
+    // not sleep at all - a task pacing itself with it spins and starves the rest.
+    vTaskDelay((ms + portTICK_PERIOD_MS - 1) / portTICK_PERIOD_MS);
 }
 
 void hal_delay_us(uint32_t us) {
@@ -136,24 +129,6 @@ void hal_pwm_write(int pin, uint8_t duty) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
 
-void hal_dac_write(int pin, uint8_t value) {
-#if SOC_DAC_SUPPORTED
-    dac_channel_t channel;
-    if (pin == 25) {
-        channel = DAC_CHANNEL_1;
-    } else if (pin == 26) {
-        channel = DAC_CHANNEL_2;
-    } else {
-        return;
-    }
-    dac_output_enable(channel);
-    dac_output_voltage(channel, value);
-#else
-    (void)pin;
-    (void)value;
-#endif
-}
-
 long hal_map(long x, long in_min, long in_max, long out_min, long out_max) {
     if (in_max == in_min) {
         return out_min;
@@ -163,10 +138,6 @@ long hal_map(long x, long in_min, long in_max, long out_min, long out_max) {
 
 void log_line(const char* message) {
     printf("%s\n", message ? message : "");
-}
-
-void log_raw(const char* message) {
-    printf("%s", message ? message : "");
 }
 
 void log_fmt(const char* fmt, ...) {

@@ -1,22 +1,12 @@
-#ifndef WIFI_MANAGER_H
-#define WIFI_MANAGER_H
+#pragma once
 
-#include "platform/hal.h"
+// The Wi-Fi access point. The SSID is SFOS- plus the last two MAC bytes; the
+// rules (SSID format, password/open) live in settings/wifi_ap.h so the host
+// tests can pin them, the tunables in config/config.h.
+namespace wifi_manager {
 
-// Wi-Fi access point. The SSID is SFOS- plus the last two MAC bytes; the
-// rules (SSID format, password/OPEN) live in settings/wifi_ap.h so the host
-// tests can pin them. setupAP() returns once WIFI_EVENT_AP_START has fired.
-class WiFiManager {
-public:
-    WiFiManager();
+// Brings the AP up at 192.168.4.1. Returns true once WIFI_EVENT_AP_START has
+// fired, false (with the reason logged) when any step failed.
+bool startAccessPoint();
 
-    bool setupAP();
-    bool isUp() const { return _apUp; }
-    const char* getSSID() const { return _apSSID; }
-
-private:
-    char _apSSID[32];
-    bool _apUp = false;
-};
-
-#endif // WIFI_MANAGER_H
+}  // namespace wifi_manager

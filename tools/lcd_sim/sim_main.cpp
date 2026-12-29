@@ -40,8 +40,8 @@
 #include "hardware/CST820.h"
 #include "platform/hal.h"
 #include "hardware/lcd_panel.h"
-#include "platform/spiffs_vfs.h"
-#include "config/config_globals.h"
+#include "settings/settings.h"
+#include "config/config.h"
 #include "config/bands.h"
 
 #include <cstdarg>
@@ -53,24 +53,12 @@
 #include <utility>
 #include <vector>
 
-#include <dirent.h>
 #include <sys/stat.h>
 
 // ---- the clock: lv_conf.h LV_TICK_CUSTOM asks esp_timer_get_time() ----------
 extern "C" {
 int64_t sim_now_us = 0;
 }
-
-// ---- board globals (main.cpp defines these on the device) --------------------
-int8_t g_lcd_i2c_sda = 48;
-int8_t g_lcd_i2c_scl = 47;
-int8_t g_lcd_backlight = 1;
-#if ENABLE_POWER_BUTTON
-uint8_t g_power_button_pin = 0;
-#endif
-#if ENABLE_BATTERY_MONITOR
-uint8_t g_battery_adc_pin = 5;
-#endif
 
 // ---- scripted touch state ----------------------------------------------------
 static bool sim_down = false;
@@ -81,14 +69,14 @@ static int sim_y = 0;
 static uint8_t sim_pilots = 3;
 static uint8_t sim_seat = 0;
 static bool sim_racing = false;
-static bool sim_ask = true;          // user_prefs::askPilotsOnBoot()
+static bool sim_ask = true;          // settings::askPilotsOnBoot()
 static uint8_t sim_threshold = 86;
 // Per-pilot threshold overrides (0 = the pilot follows the global pair);
 // mirrors Session::seatEnterRssi()/seatExitRssi().
 static uint8_t sim_thr_own_e[8] = {0};
 static uint8_t sim_thr_own_x[8] = {0};
 static uint8_t sim_battery_pct = 0;  // 0 = no battery (grey "0%" in the header)
-static uint8_t sim_countdown = 5;    // user_prefs::countdownSeconds()
+static uint8_t sim_countdown = 5;    // settings::countdownSeconds()
 static uint8_t sim_rssi[8] = {132, 96, 64, 0, 0, 0, 0, 0};
 static uint16_t sim_laps[8] = {5, 3, 0, 0, 0, 0, 0, 0};
 static uint16_t sim_last_ms[8] = {6234, 6080, 0, 0, 0, 0, 0, 0};
@@ -120,7 +108,6 @@ static void sim_reset_channel_table() {
 
 // ---- hal / panel / spiffs stubs ----------------------------------------------
 uint32_t hal_millis() { return (uint32_t)(sim_now_us / 1000); }
-uint32_t hal_micros() { return (uint32_t)sim_now_us; }
 void hal_delay_ms(uint32_t ms) { sim_now_us += (int64_t)ms * 1000; }
 void hal_delay_us(uint32_t us) { sim_now_us += us; }
 void hal_gpio_output(int) {}
@@ -130,13 +117,11 @@ void hal_gpio_write(int, int) {}
 int hal_gpio_read(int) { return 0; }
 int hal_adc_read(int) { return 0; }
 void hal_pwm_write(int, uint8_t) {}
-void hal_dac_write(int, uint8_t) {}
 long hal_map(long x, long in_min, long in_max, long out_min, long out_max) {
     if (in_max == in_min) return out_min;
     return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;
 }
 void log_line(const char* message) { fprintf(stderr, "fw| %s\n", message ? message : ""); }
-void log_raw(const char* message) { fprintf(stderr, "fw| %s", message ? message : ""); }
 void log_fmt(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -149,9 +134,12 @@ bool lcd_panel_begin(const LcdPanelPins*) { return true; }
 void lcd_panel_draw(int, int, int, int, const void*) {}
 void lcd_panel_fill(uint16_t) {}
 
-void spiffs_vfs_path(const char* web_path, char* out, size_t out_len) {
-    snprintf(out, out_len, "/tmp/lcdsim_spiffs%s", web_path);
-}
+// The only stored setting lcd_ui.cpp touches itself; it lasts one run.
+static uint8_t sim_brightness = 100;
+namespace settings {
+uint8_t brightness() { return sim_brightness; }
+bool setBrightness(uint8_t percent) { sim_brightness = percent; return true; }
+}  // namespace settings
 
 // ---- CST820 stub: returns the scripted point ---------------------------------
 CST820::CST820(int8_t sda, int8_t scl, int8_t rst, int8_t in)
@@ -676,21 +664,8 @@ static void do_diff(const char* p) {
 }
 
 static void do_spiffs_reset(void) {
-    // Wipe the sim's persisted prefs (brightness.txt and anything else) so two
-    // runs start from the same state.
-    int removed = 0;
-    DIR* d = opendir("/tmp/lcdsim_spiffs");
-    if (d) {
-        struct dirent* e;
-        while ((e = readdir(d))) {
-            if (e->d_name[0] == '.') continue;
-            char path[300];
-            snprintf(path, sizeof path, "/tmp/lcdsim_spiffs/%s", e->d_name);
-            if (remove(path) == 0) ++removed;
-        }
-        closedir(d);
-    }
-    printf("spiffs reset: %d file(s) removed\n", removed);
+    sim_brightness = 100;
+    printf("stored settings reset\n");
 }
 
 static bool run_script_file(const char* path) {

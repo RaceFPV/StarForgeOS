@@ -17,12 +17,7 @@
 
 namespace api {
 
-struct ExportLap {
-  uint16_t lap_number = 0;
-  uint32_t timestamp_ms = 0;
-  uint32_t lap_time_ms = 0;
-  uint8_t peak_rssi = 0;
-};
+using ExportLap = LapRow;
 
 struct ExportView {
   const char* firmware = nullptr;
@@ -35,93 +30,88 @@ struct ExportView {
   uint8_t selected_seat = 0;
   const ExportLap* laps = nullptr;
   size_t lap_count = 0;
-  const RssiRow* rssi = nullptr;
+  RssiSource rssi;
   size_t rssi_count = 0;   // samples included here
   uint32_t rssi_total = 0; // samples the device holds (may be more than included)
 };
 
-// Worst-case widths of the JSON rows, so the handler can size the sample cap
-// against the buffer it actually has instead of assuming 1000 fits.
-inline constexpr size_t kExportLapJsonBytes = 80;
-inline constexpr size_t kExportSampleJsonBytes = 37;  // {"timestamp":4294967295,"rssi":255},
-
-inline size_t maxExportSamples(size_t cap, size_t lap_count) {
-  const size_t fixed = 512 + lap_count * kExportLapJsonBytes;
-  if (cap <= fixed + kExportSampleJsonBytes) return 0;
-  return (cap - fixed) / kExportSampleJsonBytes;
-}
-
 inline bool formatExportJson(const ExportView& v, Writer& w) {
-  if (!w.raw("{\"metadata\":{")) return false;
-  if (!w.kv("exportVersion", "1.0") || !w.ch(',')) return false;
-  if (!w.kv("source", "StarForgeOS") || !w.ch(',')) return false;
-  if (!w.kv("firmware", v.firmware ? v.firmware : "unknown") || !w.ch(',')) return false;
-  if (!w.kv("clock", "uptime_ms") || !w.ch(',')) return false;
-  if (!w.kvUInt("raceStartMs", v.race_start_ms) || !w.ch(',')) return false;
-  if (!w.kvUInt("enterThreshold", v.enter_rssi) || !w.ch(',')) return false;
-  if (!w.kvUInt("exitThreshold", v.exit_rssi) || !w.ch(',')) return false;
-  if (!w.kvUInt("frequency", v.frequency_mhz) || !w.ch(',')) return false;
-  if (!w.kvBool("racing", v.racing) || !w.ch(',')) return false;
-  if (!w.kvUInt("seatCount", v.seat_count) || !w.ch(',')) return false;
-  if (!w.kvUInt("selectedSeat", v.selected_seat) || !w.ch(',')) return false;
-  if (!w.kvUInt("lapCount", v.lap_count) || !w.ch(',')) return false;
-  if (!w.kvUInt("rssiSampleCount", v.rssi_count) || !w.ch(',')) return false;
-  if (!w.kvUInt("rssiSampleTotal", v.rssi_total)) return false;
-  if (!w.raw("},\"laps\":[")) return false;
+  w.obj();
+  w.obj("metadata");
+  w.kv("exportVersion", "1.0");
+  w.kv("source", "StarForgeOS");
+  w.kv("firmware", v.firmware ? v.firmware : "unknown");
+  w.kv("clock", "uptime_ms");
+  w.kvUInt("raceStartMs", v.race_start_ms);
+  w.kvUInt("enterThreshold", v.enter_rssi);
+  w.kvUInt("exitThreshold", v.exit_rssi);
+  w.kvUInt("frequency", v.frequency_mhz);
+  w.kvBool("racing", v.racing);
+  w.kvUInt("seatCount", v.seat_count);
+  w.kvUInt("selectedSeat", v.selected_seat);
+  w.kvUInt("lapCount", v.lap_count);
+  w.kvUInt("rssiSampleCount", v.rssi_count);
+  w.kvUInt("rssiSampleTotal", v.rssi_total);
+  w.ch('}');
 
+  w.arr("laps");
   for (size_t i = 0; i < v.lap_count && v.laps; ++i) {
     const ExportLap& l = v.laps[i];
-    if (i && !w.ch(',')) return false;
-    if (!w.ch('{') || !w.kvUInt("lapNumber", l.lap_number)) return false;
-    if (!w.ch(',') || !w.kvUInt("timestamp", l.timestamp_ms)) return false;
-    if (!w.ch(',') || !w.kvUInt("lapTime", l.lap_time_ms)) return false;
-    if (!w.ch(',') || !w.kvUInt("peakRSSI", l.peak_rssi)) return false;
-    if (!w.ch('}')) return false;
+    w.obj();
+    w.kvUInt("lapNumber", l.lap_number);
+    w.kvUInt("timestamp", l.timestamp_ms);
+    w.kvUInt("lapTime", l.lap_time_ms);
+    w.kvUInt("peakRSSI", l.peak_rssi);
+    w.ch('}');
   }
+  w.ch(']');
 
-  if (!w.raw("],\"rssiHistory\":[")) return false;
-  for (size_t i = 0; i < v.rssi_count && v.rssi; ++i) {
-    if (i && !w.ch(',')) return false;
-    if (!w.ch('{') || !w.kvUInt("timestamp", v.rssi[i].t)) return false;
-    if (!w.ch(',') || !w.kvUInt("rssi", v.rssi[i].r)) return false;
-    if (!w.ch('}')) return false;
+  w.arr("rssiHistory");
+  RssiRow r;
+  for (size_t i = 0; i < v.rssi_count && w.ok(); ++i) {
+    if (!v.rssi.at || !v.rssi.at(v.rssi.ctx, i, r)) return false;
+    w.obj();
+    w.kvUInt("timestamp", r.t);
+    w.kvUInt("rssi", r.r);
+    w.ch('}');
   }
-  return w.raw("]}") && w.ok();
+  w.raw("]}");
+  return w.ok();
 }
 
 inline bool formatExportCsv(const ExportView& v, Writer& w) {
-  if (!w.raw("StarForgeOS Race Data Export\n")) return false;
-  if (!w.raw("Firmware,") || !w.raw(v.firmware ? v.firmware : "unknown") || !w.ch('\n')) {
-    return false;
-  }
-  if (!w.raw("Clock,uptime_ms\n")) return false;
-  if (!w.raw("Race Start (ms),") || !w.fmt("%lu", static_cast<unsigned long>(v.race_start_ms)) ||
-      !w.ch('\n')) {
-    return false;
-  }
-  if (!w.raw("Enter Threshold,") || !w.fmt("%u", v.enter_rssi) || !w.ch('\n')) return false;
-  if (!w.raw("Exit Threshold,") || !w.fmt("%u", v.exit_rssi) || !w.ch('\n')) return false;
-  if (!w.raw("Frequency,") || !w.fmt("%u MHz\n", v.frequency_mhz)) return false;
-  if (!w.raw("Seats,") || !w.fmt("%u", v.seat_count) || !w.ch('\n')) return false;
-  if (!w.raw("Laps,") || !w.fmt("%lu", static_cast<unsigned long>(v.lap_count)) || !w.ch('\n')) {
-    return false;
-  }
-  if (!w.raw("RSSI Samples,") || !w.fmt("%lu\n\n", static_cast<unsigned long>(v.rssi_count))) {
-    return false;
-  }
+  const auto row = [&w](const char* name, unsigned long value) {
+    w.raw(name);
+    w.ch(',');
+    w.uinteger(value);
+    w.ch('\n');
+  };
+  w.raw("StarForgeOS Race Data Export\nFirmware,");
+  w.raw(v.firmware ? v.firmware : "unknown");
+  w.raw("\nClock,uptime_ms\n");
+  row("Race Start (ms)", v.race_start_ms);
+  row("Enter Threshold", v.enter_rssi);
+  row("Exit Threshold", v.exit_rssi);
+  w.fmt("Frequency,%u MHz\n", v.frequency_mhz);
+  row("Seats", v.seat_count);
+  row("Laps", v.lap_count);
+  row("RSSI Samples", v.rssi_count);
 
-  if (!w.raw("LAP DATA\nLap Number,Timestamp (ms),Lap Time (ms),Peak RSSI\n")) return false;
+  w.raw("\nLAP DATA\nLap Number,Timestamp (ms),Lap Time (ms),Peak RSSI\n");
   for (size_t i = 0; i < v.lap_count && v.laps; ++i) {
     const ExportLap& l = v.laps[i];
-    if (!w.fmt("%u,%lu,%lu,%u\n", l.lap_number, static_cast<unsigned long>(l.timestamp_ms),
-               static_cast<unsigned long>(l.lap_time_ms), l.peak_rssi)) {
-      return false;
-    }
+    w.fmt("%u,%lu,%lu,%u\n", l.lap_number, static_cast<unsigned long>(l.timestamp_ms),
+          static_cast<unsigned long>(l.lap_time_ms), l.peak_rssi);
   }
 
-  if (!w.raw("\nRSSI HISTORY\nTimestamp,RSSI\n")) return false;
-  for (size_t i = 0; i < v.rssi_count && v.rssi; ++i) {
-    if (!w.fmt("%lu,%u\n", static_cast<unsigned long>(v.rssi[i].t), v.rssi[i].r)) return false;
+  w.raw("\nRSSI HISTORY\nTimestamp,RSSI\n");
+  RssiRow r;
+  for (size_t i = 0; i < v.rssi_count && w.ok(); ++i) {
+    if (!v.rssi.at || !v.rssi.at(v.rssi.ctx, i, r)) return false;
+    w.uinteger(r.t);
+    w.ch(',');
+    w.uinteger(r.r);
+    w.ch('\n');
   }
   return w.ok();
 }

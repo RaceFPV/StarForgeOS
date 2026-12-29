@@ -39,6 +39,11 @@ void test_lap_history_wraps(void);
 void test_lap_reset_clears_everything(void);
 void test_lap_clamps_long_gap(void);
 void test_lap_peak_is_recorded_with_the_lap(void);
+void test_lap_survives_the_node_clock_wrap(void);
+void test_lap_history_window(void);
+void test_export_streams_through_a_small_buffer(void);
+void test_export_stream_failure_is_reported(void);
+void test_silence_never_goes_negative(void);
 
 // calibration
 void test_calibration_typical_floor(void);
@@ -173,6 +178,11 @@ int main(int, char**) {
     RUN_TEST(test_lap_reset_clears_everything);
     RUN_TEST(test_lap_clamps_long_gap);
     RUN_TEST(test_lap_peak_is_recorded_with_the_lap);
+    RUN_TEST(test_lap_survives_the_node_clock_wrap);
+    RUN_TEST(test_lap_history_window);
+    RUN_TEST(test_export_streams_through_a_small_buffer);
+    RUN_TEST(test_export_stream_failure_is_reported);
+    RUN_TEST(test_silence_never_goes_negative);
     RUN_TEST(test_calibration_typical_floor);
     RUN_TEST(test_calibration_quiet_floor);
     RUN_TEST(test_calibration_high_floor_warns);

@@ -18,7 +18,7 @@ A minor bump for a capability, a patch for a fix. The release tag is `v<x.y.z>`
 
 ## Flow
 
-1. `pio test -e native` — host suite, under a second (114 cases).
+1. `pio test -e native` — host suite, under a second (119 cases).
 2. `tools/build_all_envs.sh` — every firmware environment in `platformio.ini`
    (7 in 4.x).
 3. Commit, push `main` (or the maintenance branch), and wait for **Native Tests**

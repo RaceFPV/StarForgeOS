@@ -10,7 +10,7 @@ environment. Everything else needs the bench.
 pio test -e native
 ```
 
-Runs in under a second (114 cases). This is the layer that should grow: anything
+Runs in under a second (119 cases). This is the layer that should grow: anything
 that can be expressed without a board belongs here, because it runs on every
 change instead of on the bench.
 
@@ -52,6 +52,18 @@ Rules the lap timer encodes — these came out of real failures on the bench:
   corrupt the lap in progress;
 - crossings before the race starts belong to no lap;
 - lap timing runs on the node's clock, so a slow UART cannot stretch a lap.
+
+## Compatibility with the daughterboard firmware
+
+```bash
+test/compat/run.sh [path/to/starforge-legacy]
+```
+
+Links the real `SfLink` + `Session` with the real node code of a
+`starforge-legacy` checkout over a simulated UART and clock: discovery, seat
+table, thresholds, a race across the node's 71.6-minute clock wrap, a node reboot
+and an unplugged node. Run it after any change to `src/link` or `src/session`, on
+either side.
 
 ## 2. LCD simulator — scripted checks for the touchscreen
 

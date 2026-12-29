@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include <string>
+
 #include <cstring>
 
 #include "web/race_export.h"
@@ -102,9 +104,7 @@ void test_export_full_size_fits(void) {
   for (int i = 0; i < 1500; ++i) rssi[i] = {4000000000u, 255};
 
   static char buf[32768];
-  const size_t fit = api::maxExportSamples(sizeof(buf), 50);
-  TEST_ASSERT_TRUE(fit > 700);
-  TEST_ASSERT_TRUE(fit < 1000);
+  const size_t fit = 700;
 
   api::ExportView v;
   v.firmware = "3.1.2";
@@ -143,4 +143,74 @@ void test_export_refuses_small_buffer(void) {
   TEST_ASSERT_FALSE(api::formatExportJson(v, w));
   TEST_ASSERT_FALSE(w.ok());
   TEST_ASSERT_TRUE(strlen(buf) < sizeof(buf));
+}
+
+// The whole trace goes out however long it is: a writer with a sink streams it
+// through a small buffer, and the pieces add up to the same document.
+namespace {
+struct Collect {
+  std::string text;
+  int calls = 0;
+  int fail_at = -1;
+};
+bool collect(void* ctx, const char* data, size_t len) {
+  Collect* c = static_cast<Collect*>(ctx);
+  if (++c->calls == c->fail_at) return false;
+  c->text.append(data, len);
+  return true;
+}
+bool syntheticSample(const void*, size_t i, api::RssiRow& out) {
+  out.t = 1000 + i * 50;
+  out.r = i % 256;
+  return true;
+}
+bool vanishingSample(const void* ctx, size_t i, api::RssiRow& out) {
+  return i < 500 && syntheticSample(ctx, i, out);
+}
+}  // namespace
+
+void test_export_streams_through_a_small_buffer(void) {
+  api::ExportView v;
+  v.rssi = api::RssiSource(syntheticSample, nullptr);
+  v.rssi_count = v.rssi_total = 8000;
+
+  static char big[400000];
+  api::Writer whole(big, sizeof(big));
+  TEST_ASSERT_TRUE(api::formatExportJson(v, whole));
+
+  char small[512];
+  Collect c;
+  api::Writer w(small, sizeof(small), collect, &c);
+  TEST_ASSERT_TRUE(api::formatExportJson(v, w));
+  c.text.append(w.c_str(), w.size());
+  TEST_ASSERT_TRUE(c.calls > 100);
+  TEST_ASSERT_TRUE(c.text == big);
+  TEST_ASSERT_TRUE(c.text.find("{\"timestamp\":400950,\"rssi\":63}]}") != std::string::npos);
+
+  static char big_csv[200000];
+  api::Writer whole_csv(big_csv, sizeof(big_csv));
+  TEST_ASSERT_TRUE(api::formatExportCsv(v, whole_csv));
+  Collect d;
+  api::Writer wc(small, sizeof(small), collect, &d);
+  TEST_ASSERT_TRUE(api::formatExportCsv(v, wc));
+  d.text.append(wc.c_str(), wc.size());
+  TEST_ASSERT_TRUE(d.text == big_csv);
+}
+
+// A client that goes away, or a trace cleared mid-response, fails the document.
+void test_export_stream_failure_is_reported(void) {
+  api::ExportView v;
+  v.rssi = api::RssiSource(syntheticSample, nullptr);
+  v.rssi_count = 8000;
+  char small[512];
+  Collect c;
+  c.fail_at = 3;
+  api::Writer w(small, sizeof(small), collect, &c);
+  TEST_ASSERT_FALSE(api::formatExportJson(v, w));
+  TEST_ASSERT_EQUAL_INT(3, c.calls);   // nothing is sent after the failure
+
+  v.rssi = api::RssiSource(vanishingSample, nullptr);
+  Collect d;
+  api::Writer w2(small, sizeof(small), collect, &d);
+  TEST_ASSERT_FALSE(api::formatExportJson(v, w2));
 }
